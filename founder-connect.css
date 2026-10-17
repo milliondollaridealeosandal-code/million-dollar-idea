@@ -162,12 +162,17 @@
   z-index: 40;
   align-items: flex-start;
 }
-.fc-nav-shell .nav-pill { width: min(1180px, 100%); }
+.fc-nav-shell .nav-pill { width: min(1180px, 100%); min-height: 62px; box-sizing: border-box; overflow: visible; }
+.fc-nav-shell .wordmark,
+.fc-nav-shell .fc-nav,
+.fc-nav-shell .nav-right { position: relative; z-index: 2; }
 .fc-nav {
   display: none;
   align-items: center;
   gap: 2px;
   margin: 0 auto 0 18px;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 .fc-nav a {
   position: relative;
@@ -237,12 +242,18 @@
   color: var(--fc-chalk);
 }
 .fc-mobile-menu a:hover { background: rgba(220, 225, 213, 0.07); }
-.fc-nav-shell .menu-button { display: grid; }
+.fc-nav-shell .menu-button { display: grid; flex: 0 0 auto; }
 
-@media (min-width: 981px) {
+@media (min-width: 900px) {
   .fc-nav { display: flex; }
   .fc-nav-shell .menu-button { display: none; }
   .fc-nav-shell { height: 92px; }
+}
+
+@media (max-width: 899px) {
+  .fc-nav-shell .fc-nav { display: none; }
+  .fc-nav-shell .menu-button { display: grid; }
+  .fc-mobile-menu { left: 0; right: 0; }
 }
 
 /* ── buttons ─────────────────────────────────────────────────────────────── */
