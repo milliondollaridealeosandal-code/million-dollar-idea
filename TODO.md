@@ -1,6 +1,6 @@
 
-## Revenue Lift and heading motion
-- [x] Add an illustrative revenue graph showing a pre-MDI baseline and a post-joining MDI lift.
-- [x] Animate the graph bars and signal line while keeping reduced-motion support.
-- [x] Add staggered word-reveal animation to every h2 and h3 heading.
-- [x] Add breathing nodes and flowing connection lines to the Network Branch map.
+## Freebuff Founder Connect page
+- [x] Keep the existing MILLION DOLLAR IDEA homepage intact.
+- [x] Expose the imported Founder Connect experience at `/founder-connect.html`.
+- [x] Link the homepage Network Branch CTA to Founder Connect.
+- [x] Serve the Founder Connect HTML, CSS, and JS through the local preview.

@@ -1,5 +1,6 @@
 {
   "routes": [
-    { "path": "/", "title": "MILLION DOLLAR IDEA — Home" }
+    { "path": "/", "title": "MILLION DOLLAR IDEA — Home" },
+    { "path": "/founder-connect.html", "title": "Founder Connect — MILLION DOLLAR IDEA" }
   ]
 }

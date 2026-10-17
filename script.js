@@ -1,5 +1,6 @@
 const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const headline = document.querySelector('#headlineText');
+const headlineAccent = document.querySelector('#headlineAccent');
 const stage = document.querySelector('#heroStage');
 const scene = document.querySelector('#barScene');
 const cursor = document.querySelector('.cursor-orb');
@@ -32,18 +33,23 @@ animatedHeadings.forEach((heading) => {
   });
 });
 
-if (headline) {
-  const text = headline.textContent;
-  headline.setAttribute('aria-label', text);
-  headline.textContent = '';
+const animateHeadlinePart = (element, startIndex = 0) => {
+  if (!element) return;
+  const text = element.textContent;
+  element.textContent = '';
   [...text].forEach((character, index) => {
     const glyph = document.createElement('span');
     glyph.className = 'glyph';
     glyph.textContent = character === ' ' ? '\u00a0' : character;
-    glyph.style.transitionDelay = prefersReducedMotion ? '0ms' : `${index * 28}ms`;
-    headline.appendChild(glyph);
+    glyph.style.transitionDelay = prefersReducedMotion ? '0ms' : `${(startIndex + index) * 28}ms`;
+    element.appendChild(glyph);
   });
+};
 
+if (headline) {
+  headline.setAttribute('aria-label', `ecosystem built for ${headlineAccent?.textContent || ''}`.trim());
+  animateHeadlinePart(headline);
+  animateHeadlinePart(headlineAccent, headline.textContent.length + 1);
   requestAnimationFrame(() => {
     document.querySelectorAll('.glyph').forEach((glyph) => glyph.classList.add('is-visible'));
   });

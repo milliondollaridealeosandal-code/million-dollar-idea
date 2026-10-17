@@ -7,6 +7,9 @@ FILES = {
     '/': ROOT / 'index.html',
     '/styles.css': ROOT / 'styles.css',
     '/script.js': ROOT / 'script.js',
+    '/founder-connect.html': ROOT / 'founder-connect.html',
+    '/founder-connect.css': ROOT / 'founder-connect.css',
+    '/founder-connect.js': ROOT / 'founder-connect.js',
     '/chalk-growth.jpg': ROOT / 'public' / 'chalk-growth.jpg',
     '/manus-routes.json': ROOT / 'public' / 'manus-routes.json',
 }
