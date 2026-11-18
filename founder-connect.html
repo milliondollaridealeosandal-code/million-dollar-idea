@@ -1,21 +1,35 @@
 <!doctype html>
 <html lang="en">
   <head>
+  <script src="canonical-origin.js?v=20261029-1"></script>
+
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0b0c0a" />
-    <meta
-      name="description"
-      content="MDI Founder Connect — find people to build with, define a small trial project, and decide what makes sense next. Chalk is a claim, green is proof. A curated Hyderabad cohort."
-    />
-    <title>Founder Connect — MILLION DOLLAR IDEA</title>
+    <meta name="theme-color" content="#0b0d0a" />
+    <title>Founder Connect | Find Startup Teammates — MDI</title>
+    <meta name="description" content="Explore startup opportunities, meet founders, and apply to join early-stage teams through MILLION DOLLAR IDEA Founder Connect." />
+    <meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1" />
+    <link rel="icon" type="image/svg+xml" href="/mdi-logo.svg" />
+    <link rel="canonical" href="https://milliondollaridea.online/founder-connect.html" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="MILLION DOLLAR IDEA" />
+    <meta property="og:title" content="Founder Connect | Find Startup Teammates — MDI" />
+    <meta property="og:description" content="Explore startup opportunities, meet founders, and apply to join early-stage teams through MILLION DOLLAR IDEA Founder Connect." />
+    <meta property="og:url" content="https://milliondollaridea.online/founder-connect.html" />
+    <meta property="og:image" content="https://milliondollaridea.online/social-preview.svg" />
+    <meta property="og:image:alt" content="MILLION DOLLAR IDEA — a founder workspace and startup community" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Founder Connect | Find Startup Teammates — MDI" />
+    <meta name="twitter:description" content="Explore startup opportunities, meet founders, and apply to join early-stage teams through MILLION DOLLAR IDEA Founder Connect." />
+
     <link rel="stylesheet" href="styles.css" />
-    <link rel="stylesheet" href="founder-connect.css" />
-    <script src="founder-connect.js" defer></script>
+    <link rel="stylesheet" href="founder-connect.css?v=0.3.4" />
+    <link rel="stylesheet" href="site-theme.css?v=20261115-1" /><link rel="stylesheet" href="mdi-motion.css?v=20261119-3" /><script defer src="mdi-motion.js?v=20261119-3"></script>
+    <script type="module" src="founder-connect.js?v=20261114-1"></script>
+    <script type="module" src="mdi-access.js?v=20261119-1"></script>
   </head>
   <body class="fc-body">
-    <a class="fc-skip" href="#discover">Skip to ventures and people</a>
-    <div class="cursor-orb" aria-hidden="true"></div>
+    <a class="fc-skip" href="#startups">Skip to startup teams</a>
     <div class="noise" aria-hidden="true"></div>
 
     <div class="fc-wrap">
@@ -25,798 +39,109 @@
             <span class="wordmark-mark" aria-hidden="true"><span></span><span></span><span></span></span>
             <span>MILLION<br /><em>DOLLAR IDEA</em></span>
           </a>
-
-          <nav class="fc-nav" aria-label="Primary">
-            <a href="#discover" class="is-current" aria-current="page">Discover</a>
-            <a href="#trial-projects">Trial projects</a>
-            <a href="#my-ventures" data-soon="My ventures">My ventures</a>
-            <a href="#messages" data-soon="Messages">Messages<span class="fc-nav-dot" aria-hidden="true"></span></a>
-          </nav>
-
-          <div class="nav-right">
-            <button class="fc-avatar" type="button" id="profileButton" aria-label="Open your profile">
-              <span aria-hidden="true">LS</span>
-              <i aria-hidden="true"></i>
-            </button>
-            <button
-              class="menu-button"
-              type="button"
-              id="menuButton"
-              aria-label="Open menu"
-              aria-expanded="false"
-              aria-controls="fcMobileMenu"
-            >
-              <span></span><span></span>
-            </button>
-          </div>
+          <nav class="nav-links" aria-label="Primary navigation" data-mdi-navigation></nav>
+          <a class="auth-nav-link" href="login.html" data-guest-only>Sign in</a>
+          <div class="nav-right"><button class="menu-button" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="siteMenu"><span></span><span></span></button></div>
         </div>
-
-        <div class="fc-mobile-menu" id="fcMobileMenu" hidden>
-          <a href="#discover">Discover</a>
-          <a href="#trial-projects">Trial projects</a>
-          <a href="#my-ventures" data-soon="My ventures">My ventures</a>
-          <a href="#messages" data-soon="Messages">Messages</a>
-          <a href="#chalk-path">How the chalk path works</a>
-          <a href="#safety">Safety and reporting</a>
-        </div>
+        <nav class="site-menu" id="siteMenu" aria-label="Main menu" data-mdi-navigation hidden></nav>
       </header>
 
       <main id="top">
-        <!-- ─────────────────────────────── HERO / MOMENT 1 ─────────────── -->
         <section class="fc-hero" aria-labelledby="heroTitle">
           <div class="fc-hero-copy">
-            <p class="fc-eyebrow">
-              <span class="fc-live-dot" aria-hidden="true"></span>
-              FOUNDER CONNECT <span aria-hidden="true">/</span> HYDERABAD COHORT 001
-            </p>
-
-            <h1 class="fc-hero-title" id="heroTitle">
-              <span class="fc-hero-line">Find the people</span>
-              <span class="fc-hero-line">to <em>build with.<svg class="fc-underline" viewBox="0 0 320 18" preserveAspectRatio="none" aria-hidden="true"><path d="M3 12 C 48 4, 96 15, 142 9 S 238 3, 316 10" /></svg></em></span>
-            </h1>
-
-            <p class="fc-hero-lead">
-              Start with a small, time-boxed project so both people can see how the work feels, what gets
-              delivered, and whether it makes sense to continue.
-            </p>
-
+            <p class="fc-eyebrow"><span class="fc-live-dot" aria-hidden="true"></span> MDI FOUNDER CONNECT</p>
+            <h1 id="heroTitle">Build a startup<br />with the <em>right people.</em></h1>
+            <p class="fc-hero-lead">Meet founders who are building a company and looking for a co-founder or an early team member. Find a startup you believe in, talk with its founder, and join the team if you both agree.</p>
             <div class="fc-hero-actions">
-              <button class="primary-button" type="button" id="postVentureButton">
-                <span>Post a venture</span><b aria-hidden="true">↗</b>
-              </button>
-              <button class="quiet-button" type="button" id="completeProfileButton">
-                Complete your profile <span aria-hidden="true">↓</span>
-              </button>
+              <a class="primary-button" href="#startups"><span>Explore startup teams</span><b aria-hidden="true">↗</b></a>
+              <a class="fc-secondary-button" href="#how-it-works">See how it works <span aria-hidden="true">↓</span></a>
             </div>
-
-            <ul class="fc-hero-facts">
-              <li>Free for founders and contributors</li>
-              <li>Reviewed profiles, curated cohort</li>
-              <li>No paid ranking</li>
-            </ul>
+            <div class="fc-promise-row" aria-label="How MDI Founder Connect works">
+              <span><i class="fc-checkmark" aria-hidden="true"></i> Founder-led startups</span>
+              <span><i class="fc-checkmark" aria-hidden="true"></i> Build with a team</span>
+              <span><i class="fc-checkmark" aria-hidden="true"></i> Both sides choose</span>
+            </div>
           </div>
 
-          <!-- Signature: the chalk line rises and turns green as it lands on a live brief -->
-          <figure class="fc-signature" aria-labelledby="signatureCaption">
-            <div class="fc-signature-head">
-              <span class="fc-mono">THE FIRST TEN SECONDS</span>
-              <span class="fc-sample-chip">PROTOTYPE</span>
+          <aside class="fc-hero-directory" aria-label="Find startup teams">
+            <div class="fc-directory-topline"><span class="fc-mono">FOUNDER-LED STARTUPS</span><a href="#startups">View all teams <span aria-hidden="true">↗</span></a></div>
+            <label class="fc-search fc-hero-search"><span aria-hidden="true">⌕</span><span class="fc-visually-hidden">Search startup teams</span><input id="startupSearch" type="search" placeholder="Search startups, ideas, or skills" autocomplete="off" /></label>
+            <div class="fc-stage-chips" role="group" aria-label="Filter startups by stage">
+              <button type="button" class="is-active" data-stage-chip="all" aria-pressed="true">All</button>
+              <button type="button" data-stage-chip="Idea" aria-pressed="false">Idea</button>
+              <button type="button" data-stage-chip="Build" aria-pressed="false">Build</button>
+              <button type="button" data-stage-chip="MVP" aria-pressed="false">MVP</button>
+              <button type="button" data-stage-chip="Launch" aria-pressed="false">Launch</button>
             </div>
-
-            <div class="fc-signature-stage">
-              <svg class="fc-signature-chart" viewBox="0 0 560 330" aria-hidden="true" focusable="false">
-                <g class="fc-chart-grid">
-                  <path d="M24 286 H536" />
-                  <path d="M24 226 H536" />
-                  <path d="M24 166 H536" />
-                  <path d="M24 106 H536" />
-                  <path d="M24 46 H536" />
-                </g>
-                <path class="fc-hero-seg fc-hero-seg-1" d="M28 292 C 62 292, 74 258, 116 254 S 168 288, 206 274" />
-                <path class="fc-hero-seg fc-hero-seg-2" d="M206 274 C 248 260, 252 214, 292 208 S 344 232, 378 210" />
-                <path class="fc-hero-seg fc-hero-seg-3" d="M378 210 C 418 186, 410 132, 452 118 S 496 96, 522 82" />
-                <g class="fc-hero-node" data-node="1"><circle cx="28" cy="292" r="5" /></g>
-                <g class="fc-hero-node" data-node="2"><circle cx="206" cy="274" r="5" /></g>
-                <g class="fc-hero-node" data-node="3"><circle cx="378" cy="210" r="5" /></g>
-                <g class="fc-hero-node fc-hero-node-end" data-node="4">
-                  <circle cx="522" cy="82" r="15" class="fc-hero-halo" />
-                  <circle cx="522" cy="82" r="6" />
-                </g>
-              </svg>
-
-              <div class="fc-signature-chip">
-                <span class="fc-signature-chip-top">
-                  <i class="fc-tier-icon fc-tier-icon-proven" aria-hidden="true"></i>
-                  EVIDENCE FOUND
-                </span>
-                <strong>CampusSplit</strong>
-                <span>Frontend + design · 6–8 h/week</span>
-                <span class="fc-signature-chip-foot">Prototype · updated 12 Oct</span>
-              </div>
-
-              <span class="fc-signature-axis fc-signature-axis-y">PROOF</span>
-              <span class="fc-signature-axis fc-signature-axis-x">TIME</span>
-            </div>
-
-            <figcaption class="fc-signature-caption" id="signatureCaption">
-              <span>Chalk is a claim. <em>Green is proof.</em></span>
-              <span class="fc-signature-note">Self-declared → checked → verified</span>
-            </figcaption>
-          </figure>
+            <div class="fc-hero-startup-grid" id="heroStartupGrid" aria-live="polite"><p class="fc-hero-listing-state">Finding founder-approved teams…</p></div>
+            <p class="fc-hero-listing-footnote">Listings appear here only when founders choose to share them.</p>
+          </aside>
         </section>
 
-        <!-- ─────────────────────────────── CHALK KEY ───────────────────── -->
-        <section class="fc-key" id="chalk-path" aria-labelledby="keyTitle">
-          <div class="fc-key-head">
-            <h2 id="keyTitle" class="fc-key-title">The Chalk Path</h2>
-            <p>
-              One visual language for trust, used on every card, profile and trial. The line changes
-              shape as well as colour, so it never relies on colour alone.
-            </p>
-          </div>
-
-          <ul class="fc-key-list">
-            <li class="fc-key-item">
-              <span class="fc-key-draw" aria-hidden="true">
-                <svg viewBox="0 0 160 26" preserveAspectRatio="none"><path class="fc-seg fc-seg-claim" d="M4 17 C 34 11, 52 21, 82 13 S 132 9, 156 16" /></svg>
-              </span>
-              <strong>Chalk dashed</strong>
-              <span>Self-declared. The person said so; MDI has not checked.</span>
-            </li>
-            <li class="fc-key-item">
-              <span class="fc-key-draw" aria-hidden="true">
-                <svg viewBox="0 0 160 26" preserveAspectRatio="none"><path class="fc-seg fc-seg-checked" d="M4 17 C 34 11, 52 21, 82 13 S 132 9, 156 16" /><path class="fc-tick" d="M97 8 l5 6 l12 -12" /></svg>
-              </span>
-              <strong>Chalk solid</strong>
-              <span>Platform-checked. Working email, mobile number or a live link.</span>
-            </li>
-            <li class="fc-key-item">
-              <span class="fc-key-draw" aria-hidden="true">
-                <svg viewBox="0 0 160 26" preserveAspectRatio="none"><path class="fc-seg fc-seg-proven" d="M4 17 C 34 11, 52 21, 82 13 S 132 9, 156 16" /><path class="fc-tick fc-tick-green" d="M97 8 l5 6 l12 -12" /></svg>
-              </span>
-              <strong>Growth green</strong>
-              <span>Independently verified, or proven by completed work.</span>
-            </li>
-          </ul>
-        </section>
-
-        <!-- ─────────────────────────────── RELATIONSHIP PATH ───────────── -->
-        <section class="fc-states" aria-labelledby="statesTitle">
-          <div class="fc-states-head">
-            <p class="fc-mono">ONE CONTINUOUS PATH / TWO DECISION POINTS</p>
-            <h2 id="statesTitle">Nothing moves on its own.</h2>
-            <p class="fc-states-lead">Both people agree before each step, and either can decline at either decision point.</p>
-          </div>
-
-          <ol class="fc-state-track">
-            <li class="fc-state is-done">
-              <span class="fc-state-node" aria-hidden="true"><i></i></span>
-              <span class="fc-state-index">01 / EXPLORING</span>
-              <strong>Browse, ask, talk</strong>
-              <p>No commitment and no obligation. Contact details stay private.</p>
-              <small>Not a promise of a role</small>
-            </li>
-            <li class="fc-state is-done">
-              <span class="fc-state-node" aria-hidden="true"><i></i></span>
-              <span class="fc-state-index">02 / TRIAL COLLABORATION</span>
-              <strong>One scoped piece of work</strong>
-              <p>A goal, a deliverable, a time box and check-in dates. Written down before it starts.</p>
-              <small>Not employment and not equity</small>
-            </li>
-            <li class="fc-state">
-              <span class="fc-state-node" aria-hidden="true"><i></i></span>
-              <span class="fc-state-index">03 / FORMAL ROLE</span>
-              <strong>Agreed outside MDI</strong>
-              <p>Document the terms and take your own legal or tax advice. MDI does not decide this.</p>
-              <small>No one-click join, ever</small>
-            </li>
-          </ol>
-        </section>
-
-        <!-- ─────────────────────────────── DISCOVER ────────────────────── -->
-        <section class="fc-discover" id="discover" aria-labelledby="discoverTitle">
-          <div class="fc-section-head">
-            <p class="fc-mono">02 / THE DISCOVERY DESK</p>
-            <div class="fc-section-head-row">
-              <h2 id="discoverTitle">Browse the <em>cohort.</em></h2>
-              <p>
-                Every brief says what work is needed this month, what it asks of you, and how each
-                claim was checked.
-              </p>
-            </div>
-          </div>
-
-          <div class="fc-filterbar" id="filterBar">
-            <div class="fc-filter-row">
-              <div class="fc-seg" role="tablist" aria-label="Browse ventures or people">
-                <button type="button" role="tab" id="tabVentures" aria-selected="true" aria-controls="gridVentures" data-view="ventures">
-                  Ventures <span class="fc-seg-count" data-count="ventures">0</span>
-                </button>
-                <button type="button" role="tab" id="tabPeople" aria-selected="false" aria-controls="gridPeople" data-view="people" tabindex="-1">
-                  People <span class="fc-seg-count" data-count="people">0</span>
-                </button>
-              </div>
-
-              <div class="fc-search">
-                <label class="fc-visually-hidden" for="searchInput">Search ventures and people</label>
-                <span class="fc-search-icon" aria-hidden="true">
-                  <svg viewBox="0 0 20 20"><circle cx="8.5" cy="8.5" r="5.5" /><path d="M13 13 L18 18" /></svg>
-                </span>
-                <input id="searchInput" type="search" placeholder="Search a skill, problem or name" autocomplete="off" spellcheck="false" />
-                <button class="fc-search-clear" type="button" id="searchClear" aria-label="Clear search" hidden>✕</button>
-              </div>
-
-              <button class="fc-filter-toggle" type="button" id="filterToggle" aria-expanded="false" aria-controls="filterFields">
-                Filters <span aria-hidden="true">▾</span>
-              </button>
-            </div>
-
-            <div class="fc-filter-fields" id="filterFields" hidden>
-              <label class="fc-field">
-                <span>Role needed</span>
-                <select id="roleFilter">
-                  <option value="">Any role</option>
-                  <option>Frontend developer</option>
-                  <option>Backend developer</option>
-                  <option>Flutter developer</option>
-                  <option>Product designer</option>
-                  <option>Field researcher</option>
-                  <option>Growth lead</option>
-                  <option>Community lead</option>
-                </select>
-              </label>
-              <label class="fc-field">
-                <span>Skill</span>
-                <select id="skillFilter">
-                  <option value="">Any skill</option>
-                  <option>React</option>
-                  <option>Node</option>
-                  <option>Flutter</option>
-                  <option>Figma</option>
-                  <option>Research</option>
-                  <option>Growth</option>
-                  <option>Telugu</option>
-                </select>
-              </label>
-              <label class="fc-field">
-                <span>Stage</span>
-                <select id="stageFilter">
-                  <option value="">Any stage</option>
-                  <option>Idea</option>
-                  <option>Discovery</option>
-                  <option>Prototype</option>
-                  <option>Pilot</option>
-                </select>
-              </label>
-              <label class="fc-field">
-                <span>Sector</span>
-                <select id="sectorFilter">
-                  <option value="">Any sector</option>
-                  <option>Student life</option>
-                  <option>Health</option>
-                  <option>Agri</option>
-                  <option>Education</option>
-                  <option>Services</option>
-                </select>
-              </label>
-              <label class="fc-field">
-                <span>Commitment</span>
-                <select id="commitmentFilter">
-                  <option value="">Any commitment</option>
-                  <option>4–6 h/week</option>
-                  <option>6–8 h/week</option>
-                  <option>10–15 h/week</option>
-                </select>
-              </label>
-              <label class="fc-field">
-                <span>Working mode</span>
-                <select id="modeFilter">
-                  <option value="">Any mode</option>
-                  <option>Remote</option>
-                  <option>Hybrid</option>
-                  <option>In person</option>
-                </select>
-              </label>
-              <label class="fc-field">
-                <span>Location</span>
-                <select id="locationFilter">
-                  <option value="">Anywhere in the cohort</option>
-                  <option>Gachibowli</option>
-                  <option>Kukatpally</option>
-                  <option>Medchal</option>
-                  <option>Secunderabad</option>
-                </select>
-              </label>
-              <button class="fc-clear" type="button" id="clearFilters">Clear all</button>
-            </div>
-
-            <div class="fc-filter-meta">
-              <p class="fc-result-count" id="resultCount" role="status" aria-live="polite">Showing all ventures</p>
-              <div class="fc-filter-meta-right">
-                <p class="fc-ranking-note">
-                  Ranked by last update. Nobody can pay for placement.
-                  <button class="fc-link-button" type="button" id="legendButton" aria-expanded="false" aria-controls="legendPanel">What the lines mean</button>
-                </p>
-                <div class="fc-states-menu">
-                  <button class="fc-states-button" type="button" id="stateButton" aria-expanded="false" aria-controls="statePopover">
-                    Preview states
-                  </button>
-                  <div class="fc-state-popover" id="statePopover" hidden>
-                    <p class="fc-mono">SCREEN STATES / DISCOVER</p>
-                    <button type="button" data-state="live" class="is-choice is-active">Live cohort</button>
-                    <button type="button" data-state="loading" class="is-choice">Slow network</button>
-                    <button type="button" data-state="empty" class="is-choice">First visit</button>
-                    <button type="button" data-state="nominates" class="is-choice">No matches</button>
-                    <button type="button" data-state="error" class="is-choice">Error</button>
-                    <button type="button" data-state="offline" class="is-choice">Offline</button>
-                    <p class="fc-state-popover-note">Prototype only. Every state is designed, not leftover.</p>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div class="fc-legend" id="legendPanel" hidden>
-              <span class="fc-badge fc-badge-claim"><i aria-hidden="true"></i>Self-declared — the person told us</span>
-              <span class="fc-badge fc-badge-checked"><i aria-hidden="true"></i>Platform-checked — email, mobile or live link</span>
-              <span class="fc-badge fc-badge-proven"><i aria-hidden="true"></i>Independently verified — reviewed by a person</span>
-            </div>
-          </div>
-
-          <div class="fc-results">
-            <div class="fc-grid" id="gridVentures" role="tabpanel" aria-labelledby="tabVentures"></div>
-            <div class="fc-grid" id="gridPeople" role="tabpanel" aria-labelledby="tabPeople" hidden></div>
-            <div class="fc-state-panel" id="statePanel" hidden></div>
-          </div>
-
-          <p class="fc-sample-note">
-            These briefs and profiles are sample content, written to review the flow. They are not real
-            members, and no number on this page is a live metric.
-          </p>
-        </section>
-
-        <!-- ─────────────────────────────── TRIAL / MOMENT 6 ─────────────── -->
-        <section class="fc-trial" id="trial-projects" aria-labelledby="trialTitle">
-          <div class="fc-section-head">
-            <p class="fc-mono">03 / THE CHALK CLOCK</p>
-            <div class="fc-section-head-row">
-              <h2 id="trialTitle">Start with a small, <em>clear trial.</em></h2>
-              <p>
-                A trial is a small, clearly defined piece of work with one deliverable, agreed check-ins,
-                and an end date. Both people review what happened before deciding whether to continue.
-              </p>
-            </div>
-          </div>
-
-          <div class="fc-trial-grid">
-            <article class="fc-clock-card" aria-labelledby="clockTitle">
-              <div class="fc-clock-card-top">
-                <span class="fc-mono">TRIAL 01 / CAMPUSSPLIT × YOU</span>
-                <span class="fc-trial-status" id="trialStatus">In progress</span>
-              </div>
-
-              <div class="fc-clock-stage">
-                <svg class="fc-clock" viewBox="0 0 240 240" role="img" aria-labelledby="clockTitle clockDesc">
-                  <title id="clockTitle">Trial project clock</title>
-                  <desc id="clockDesc">Day 9 of a 14 day trial. Two of three check-ins done.</desc>
-                  <circle class="fc-clock-face" cx="120" cy="120" r="96" />
-                  <circle class="fc-clock-track" cx="120" cy="120" r="96" />
-                  <g class="fc-clock-ticks" aria-hidden="true">
-                    <path d="M120 36 v10" /><path d="M204 120 h-10" /><path d="M120 204 v-10" /><path d="M36 120 h10" />
-                  </g>
-                  <circle class="fc-clock-progress" id="clockProgress" cx="120" cy="120" r="96" />
-                  <g class="fc-clock-checkins" id="clockCheckins" aria-hidden="true">
-                    <circle cx="155" cy="61" r="5" class="is-done" />
-                    <circle cx="62" cy="65" r="5" class="is-done" />
-                    <circle cx="65" cy="176" r="5" />
-                  </g>
-                  <g class="fc-clock-center">
-                    <text id="clockDay" x="120" y="112">Day 9</text>
-                    <text class="fc-clock-of" x="120" y="134">of 14</text>
-                    <text class="fc-clock-label" x="120" y="156">2 OF 3 CHECK-INS</text>
-                  </g>
-                </svg>
-                <div class="fc-clock-meta">
-                  <p><span>GOAL</span>Prove students will reconcile a month of bills</p>
-                  <p><span>DELIVERABLE</span>Working split calculator, tested with five students</p>
-                  <p><span>ENDS</span><em id="clockMetaEnds">24 Oct 2026 · reviewed together, then decide</em></p>
-                </div>
-              </div>
-
-              <div class="fc-clock-states" role="group" aria-label="Preview trial states">
-                <button type="button" data-trial="active" class="is-active">In progress</button>
-                <button type="button" data-trial="notstarted">Not started</button>
-                <button type="button" data-trial="overdue">Overdue</button>
-                <button type="button" data-trial="completed">Completed</button>
-                <button type="button" data-trial="ended">Ended early</button>
-              </div>
-
-              <p class="fc-trial-terms">
-                A trial is not employment, equity or an IP transfer unless you agree that separately in
-                writing. MDI helps scope the work; it does not set the terms.
-              </p>
-            </article>
-
-            <div class="fc-trial-aside">
-              <div class="fc-trial-aside-block">
-                <span class="fc-mono">THE TEMPLATE ASKS FOR</span>
-                <ul class="fc-check-list">
-                  <li>One goal, in plain language</li>
-                  <li>One deliverable you can point at</li>
-                  <li>A time box of 1, 2 or 4 weeks</li>
-                  <li>Check-in dates both people accept</li>
-                  <li>What happens at the end — before it starts</li>
-                </ul>
-              </div>
-
-              <div class="fc-trial-aside-block">
-                <span class="fc-mono">END OF TRIAL</span>
-                <h3>Feedback both ways, then a decision.</h3>
-                <p>
-                  Both people answer the same three questions. Only then is there a conversation about
-                  a longer role — and that conversation happens outside the page.
-                </p>
-                <button class="fc-ghost-button" type="button" id="openTrialButton">Open a trial brief ↗</button>
-              </div>
-
-              <div class="fc-trial-aside-block fc-trial-aside-quiet">
-                <span class="fc-mono">NOT PART OF V1</span>
-                <p>No payments, no equity offers, no investor introductions. Not now, and not as a nudge.</p>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <!-- ─────────────────────────────── SAFETY ───────────────────────── -->
-        <section class="fc-safety" id="safety" aria-labelledby="safetyTitle">
-          <div class="fc-safety-head">
-            <p class="fc-mono">04 / TRUST AND SAFETY</p>
-            <h2 id="safetyTitle">Boring on purpose.</h2>
-            <p>
-              Safety is not a badge in the corner. It is a short list of things that always work,
-              written in the same plain language as everything else.
-            </p>
-            <button class="fc-ghost-button fc-ghost-button-lime" type="button" id="openReportButton">
-              Report something ↗
-            </button>
-          </div>
-
-          <ul class="fc-safety-list">
-            <li><strong>Verified email and mobile</strong><span>Before anyone can send a request.</span></li>
-            <li><strong>Report and block everywhere</strong><span>On every brief, profile and message thread.</span></li>
-            <li><strong>Five requests a day</strong><span>A spam limit, reviewed during the pilot.</span></li>
-            <li><strong>Public name, private identity</strong><span>Your legal name never appears on a card.</span></li>
-            <li><strong>No money talk in public</strong><span>Investment offers and payment requests are flagged.</span></li>
-            <li><strong>A person reads every report</strong><span>New profiles are reviewed before they appear.</span></li>
-          </ul>
-
-          <ol class="fc-report-path" aria-label="What happens after a report">
-            <li><span class="fc-mono">SENT</span><strong>You get a reference</strong><p>No forms asking you to prove you were upset.</p></li>
-            <li><span class="fc-mono">UNDER REVIEW</span><strong>A person checks it</strong><p>Both sides are heard. The content can be hidden meanwhile.</p></li>
-            <li><span class="fc-mono">RESOLVED</span><strong>You hear the outcome</strong><p>And there is an appeal path for impersonation claims.</p></li>
-          </ol>
-        </section>
-
-        <!-- ─────────────────────────────── HOW IT WORKS ─────────────────── -->
         <section class="fc-how" id="how-it-works" aria-labelledby="howTitle">
-          <p class="fc-mono">05 / FROM PROFILE TO FIRST PROJECT</p>
-          <h2 id="howTitle">Small steps, <em>written down.</em></h2>
-          <ol class="fc-how-track">
-            <li>
-              <span class="fc-how-index">01</span>
-              <h3>Show the work</h3>
-              <p>Post a brief or a profile. Every claim carries a line: dashed, solid or green.</p>
-            </li>
-            <li>
-              <span class="fc-how-index">02</span>
-              <h3>Ask for a conversation</h3>
-              <p>One short message, the role you want, five a day. Contact details stay private.</p>
-            </li>
-            <li>
-              <span class="fc-how-index">03</span>
-              <h3>Shake on a trial</h3>
-              <p>Both sides accept. Two chalk lines become one green line, and the clock starts.</p>
-            </li>
-            <li>
-              <span class="fc-how-index">04</span>
-              <h3>Decide together</h3>
-              <p>Finish, give feedback both ways, and only then talk about what comes next.</p>
-            </li>
+          <div class="fc-section-intro">
+            <p class="fc-mono">NO HOURLY HIRING. REAL TEAM BUILDING.</p>
+            <h2 id="howTitle">Here’s how joining works.</h2>
+            <p>Founder Connect is for people who want to build a company together, not take hourly freelance work.</p>
+          </div>
+          <ol class="fc-steps">
+            <li><span class="fc-step-number">01</span><div><h3>A founder shares a startup</h3><p>Only a founder of the company can list its idea, goals, and the kind of teammate they’re looking for.</p></div></li>
+            <li><span class="fc-step-number">02</span><div><h3>You find a team that fits</h3><p>Explore the startup, its stage, the role, and what the team wants to build together.</p></div></li>
+            <li><span class="fc-step-number">03</span><div><h3>You talk, then join together</h3><p>Ask to join the team. The founder reviews your profile. If you both agree, you join as a co-founder or early team member.</p></div></li>
           </ol>
+          <div class="fc-founder-rule"><span class="fc-founder-rule-icon" aria-hidden="true"></span><p><strong>Who can list a startup?</strong> The person listing must be a founder of that company. People looking to join can create a profile and connect with a founder.</p></div>
+          <aside class="fc-journey-card" aria-labelledby="journeyChartTitle">
+            <div class="fc-journey-card-header">
+              <div><p class="fc-mono">THE TEAM JOURNEY · AN ILLUSTRATION</p><h3 id="journeyChartTitle">Four stages. One clear next move.</h3></div>
+              <span class="fc-journey-badge"><i aria-hidden="true"></i> IDEA <b>→</b> LAUNCH</span>
+            </div>
+            <div class="fc-journey-chart" role="img" aria-label="Illustrative startup journey rising through Idea, Build, MVP, and Launch.">
+              <div class="fc-chart-plot" data-draw>
+                <svg class="fc-chart-svg fc-chart-v2" viewBox="0 0 800 190" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+                  <defs><linearGradient id="journeyArea2" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#b9ff3b" stop-opacity=".24"/><stop offset="70%" stop-color="#b9ff3b" stop-opacity=".05"/><stop offset="100%" stop-color="#b9ff3b" stop-opacity="0"/></linearGradient><linearGradient id="journeyLine2" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#7fb22f"/><stop offset="55%" stop-color="#b9ff3b"/><stop offset="100%" stop-color="#e9ffc2"/></linearGradient></defs>
+                  <path class="fc-chart-gridline" vector-effect="non-scaling-stroke" d="M0 40H800M0 88H800M0 136H800"/>
+                  <path class="fc-chart-stem" vector-effect="non-scaling-stroke" d="M100 150V180M300 116V180M500 62V180M700 22V180"/>
+                  <path class="fc-chart-area2" d="M100 150C147 142 233 131 300 116C367 101 433 78 500 62C567 46 653 30 700 22V180H100Z"/>
+                  <path class="fc-chart-glow" vector-effect="non-scaling-stroke" d="M100 150C147 142 233 131 300 116C367 101 433 78 500 62C567 46 653 30 700 22"/>
+                  <path class="fc-chart-line" vector-effect="non-scaling-stroke" d="M100 150C147 142 233 131 300 116C367 101 433 78 500 62C567 46 653 30 700 22"/>
+                </svg>
+                <span class="fc-chart-dot" style="--x:12.5%;--y:78.95%;--i:0" aria-hidden="true"></span>
+                <span class="fc-chart-dot" style="--x:37.5%;--y:61.05%;--i:1" aria-hidden="true"></span>
+                <span class="fc-chart-dot" style="--x:62.5%;--y:32.63%;--i:2" aria-hidden="true"></span>
+                <span class="fc-chart-dot is-goal" style="--x:87.5%;--y:11.58%;--i:3" aria-hidden="true"></span>
+              </div>
+              <div class="fc-chart-stages"><span><b>Idea</b><small>Choose a problem</small></span><span><b>Build</b><small>Make a first version</small></span><span><b>MVP</b><small>Learn from users</small></span><span><b>Launch</b><small>Bring it to market</small></span></div>
+            </div>
+            <p class="fc-journey-caption">A simple path from testing an idea to reaching your first customers.</p>
+          </aside>
+        </section>
+
+        <section class="fc-discover" id="startups" aria-labelledby="discoverTitle">
+          <div class="fc-section-head">
+            <div><p class="fc-mono">01 / FIND YOUR STARTUP TEAM</p><h2 id="discoverTitle">Ideas need <em>people.</em></h2><p>Explore founder-approved listings. Request a conversation directly through MDI.</p></div>
+            <a class="fc-list-button" href="profile.html#founder-profile">List your startup <span aria-hidden="true">↗</span></a>
+          </div>
+          <div class="fc-preview-note" id="directoryStatus" role="status" aria-live="polite"><span class="fc-preview-dot"></span><span>Loading opted-in founder listings…</span></div>
+          <input type="hidden" id="stageFilter" value="all" />
+          <details class="fc-filter-sheet" id="directoryFilters" open><summary><span>Filters</span><span class="fc-filter-count" id="directoryFilterCount">0 active</span></summary><div class="fc-filter-bar">
+            <label class="fc-select-label"><span class="fc-visually-hidden">Filter by role needed</span><select id="roleFilter"><option value="all">Any role</option><option>Software developer</option><option>Marketing / growth</option><option>UI / UX designer</option><option>Product manager</option><option>Market researcher</option><option>Data analyst</option><option>Operations manager</option><option>Finance / accounting</option><option>Sales / business development</option><option>Content / copywriting</option><option>Social media</option><option>Legal / compliance</option></select></label>
+            <label class="fc-select-label"><span class="fc-visually-hidden">Filter by commitment</span><select id="commitmentFilter"><option value="all">Any commitment</option><option>Equity-based</option><option>Paid</option><option>Trial</option><option>Open to discussing</option></select></label>
+            <label class="fc-location-filter"><span class="fc-visually-hidden">Filter by location</span><input id="locationFilter" type="search" placeholder="Location" autocomplete="off" /></label>
+          </div></details>
+          <div class="fc-startup-grid" id="startupGrid" aria-live="polite"></div>
+          <p class="fc-empty" id="emptyState" hidden>No listed startup teams match that search. Try a different idea, role, or stage.</p>
+          <section class="fc-requests" id="requestPanel" hidden aria-labelledby="requestHeading" aria-busy="false"><div class="fc-requests-heading"><div><p class="fc-mono">FOUNDER CONNECT REQUESTS</p><h3 id="requestHeading">People who want to build with you</h3><p class="fc-requests-intro">Review each application, open the applicant’s details, then accept or decline.</p></div><button type="button" class="fc-requests-refresh" id="refreshRequests"><span aria-hidden="true">↻</span> Refresh requests</button></div><div class="fc-request-toolbar"><div class="fc-request-tabs" role="group" aria-label="Filter join requests"><button type="button" class="is-active" data-request-filter="pending" aria-pressed="true">Needs review <span id="pendingRequestCount">0</span></button><button type="button" data-request-filter="history" aria-pressed="false">Reviewed</button></div><p class="fc-request-live-status" id="requestLiveStatus" role="status" aria-live="polite"></p></div><div id="requestList" class="fc-request-list" aria-live="polite"></div></section>
+          <details class="fc-requests fc-applications fc-applications-drawer" id="myApplicationsPanel" hidden aria-labelledby="myApplicationsHeading"><summary><span>My applications</span><span id="myApplicationsSummaryCount">0 updates</span></summary><div class="fc-requests-heading"><div><p class="fc-mono">YOUR FOUNDER CONNECT ACTIVITY</p><h3 id="myApplicationsHeading">Application updates</h3><p class="fc-requests-intro">Track your requests and continue with accepted teams.</p></div></div><div id="myApplicationsList" class="fc-request-list" aria-live="polite"></div></details>
+          <div class="fc-bottom-cta"><div><span class="fc-mono">BUILD SOMETHING THAT’S YOURS</span><h3>Have a startup idea?</h3><p>Founder? Share what you’re building and invite the right people to join your team.</p></div><a class="primary-button" href="signup.html"><span>Join MDI as a founder</span><b aria-hidden="true">↗</b></a></div>
         </section>
       </main>
 
-      <footer class="site-footer fc-footer">
-        <span>© 2026 MILLION DOLLAR IDEA</span>
-        <span class="fc-footer-links">
-          <a href="#safety">Safety guidelines</a>
-          <a href="#privacy" id="privacyLink">Privacy notice</a>
-          <a href="#report" id="footerReport">Report</a>
-          <a href="#contact" id="contactLink">Contact</a>
-        </span>
-        <span>FOUNDER CONNECT / PROTOTYPE 0.2</span>
-      </footer>
+      <footer class="fc-footer"><a class="wordmark" href="index.html"><span class="wordmark-mark" aria-hidden="true"><span></span><span></span><span></span></span><span>MILLION<br /><em>DOLLAR IDEA</em></span></a><span>FOUNDER CONNECT · BUILD WITH INTENT</span><a href="index.html">Back to MDI ↗</a></footer>
     </div>
 
-    <!-- ─────────────────────────────── DETAIL SHEET ──────────────────── -->
-    <div class="fc-scrim" id="panelScrim" hidden></div>
-    <aside class="fc-sheet" id="detailPanel" role="dialog" aria-modal="true" aria-labelledby="panelTitle" hidden>
-      <div class="fc-sheet-head">
-        <span class="fc-mono" id="panelKind">VENTURE BRIEF</span>
-        <button class="fc-icon-button" type="button" data-close-panel aria-label="Close panel">✕</button>
-      </div>
-      <div class="fc-sheet-scroll">
-        <h2 id="panelTitle">Venture</h2>
-        <div id="panelBody"></div>
-      </div>
-      <div class="fc-sheet-actions" id="panelActions"></div>
-    </aside>
-
-    <!-- ─────────────────────────────── CONNECT FLOW ──────────────────── -->
-    <div class="fc-modal" id="connectModal" hidden>
-      <div class="fc-modal-backdrop" data-close-connect></div>
-      <div class="fc-dialog" role="dialog" aria-modal="true" aria-labelledby="connectTitle">
-        <div class="fc-dialog-head">
-          <div class="fc-dialog-head-row">
-            <span class="fc-mono" id="connectKicker">CONNECT / STEP 1 OF 3</span>
-            <button class="fc-icon-button" type="button" data-close-connect aria-label="Close connect flow">✕</button>
-          </div>
-          <h2 id="connectTitle">Request a conversation</h2>
-          <p class="fc-dialog-sub" id="connectSub"></p>
-          <ol class="fc-steps" id="connectSteps" aria-label="Connect progress">
-            <li class="is-current"><span>1</span>Request</li>
-            <li><span>2</span>Conversation</li>
-            <li><span>3</span>Trial project</li>
-          </ol>
-        </div>
-
-        <div class="fc-dialog-body">
-          <!-- STEP 1 -->
-          <div class="fc-step-panel" data-step="1">
-            <form id="requestForm" novalidate>
-              <label class="fc-field fc-field-block">
-                <span>Role you are interested in</span>
-                <select id="requestRole" required></select>
-              </label>
-
-              <label class="fc-field fc-field-block">
-                <span>Short message <em id="messageCount">0 / 400</em></span>
-                <textarea id="requestMessage" rows="5" maxlength="400" required aria-describedby="requestHint"
-                  placeholder="What you can do, what you want to learn, and one question about the work."></textarea>
-                <small class="fc-hint" id="requestHint">At least 40 characters. Specific beats enthusiastic.</small>
-              </label>
-
-              <p class="fc-warn" id="requestWarning" hidden>
-                This looks like an investment or payment offer. Those are not allowed in requests or
-                messages. Take it off the platform.
-              </p>
-
-              <div class="fc-consent">
-                <span class="fc-consent-dot" aria-hidden="true"></span>
-                <p>
-                  Your email and mobile stay private until you both agree to share them. Sending this
-                  does not create a role, a job or a claim on the venture.
-                </p>
-              </div>
-
-              <p class="fc-limits">Five requests a day during the pilot. Quality over volume.</p>
-            </form>
-          </div>
-
-          <!-- STEP 2 / MOMENT 5 -->
-          <div class="fc-step-panel" data-step="2" hidden>
-            <div class="fc-conversation">
-              <div class="fc-conversation-head">
-                <span class="fc-sample-chip">PREVIEW</span>
-                <p>The founder accepted. This is the thread. In this prototype, nothing is really sent.</p>
-              </div>
-
-              <div class="fc-thread">
-                <article class="fc-msg fc-msg-them">
-                  <span class="fc-msg-who">FOUNDER</span>
-                  <p>Thanks for the note. What would you want to build first?</p>
-                  <span class="fc-msg-time">10:42</span>
-                </article>
-                <article class="fc-msg fc-msg-you">
-                  <span class="fc-msg-who">YOU</span>
-                  <p>I can take the split calculator end to end, including the edge cases.</p>
-                  <span class="fc-msg-time">10:51</span>
-                </article>
-                <article class="fc-msg fc-msg-them">
-                  <span class="fc-msg-who">FOUNDER</span>
-                  <p>Good. Before we scope anything — do you want to see the four interviews first?</p>
-                  <span class="fc-msg-time">11:03</span>
-                </article>
-              </div>
-
-              <div class="fc-handshake" id="handshakeStage" aria-labelledby="handshakeTitle">
-                <svg viewBox="0 0 420 120" aria-hidden="true" class="fc-handshake-svg">
-                  <path class="fc-handshake-line fc-handshake-line-a" d="M8 96 C 84 92, 88 34, 168 44" />
-                  <path class="fc-handshake-line fc-handshake-line-b" d="M412 30 C 348 24, 340 86, 252 76" />
-                  <path class="fc-handshake-merge" d="M168 44 C 196 50, 214 62, 252 76" />
-                  <path class="fc-handshake-final" d="M252 76 C 300 74, 344 56, 412 52" />
-                </svg>
-                <div class="fc-handshake-copy">
-                  <h3 id="handshakeTitle">A trial needs both yeses.</h3>
-                  <p id="handshakeText">Both people accept the introduction. Nothing is shared before that.</p>
-                  <button class="fc-ghost-button fc-ghost-button-lime" type="button" id="handshakeButton">
-                    Accept introduction ↗
-                  </button>
-                  <p class="fc-handshake-status" id="handshakeStatus" role="status" aria-live="polite"></p>
-                </div>
-              </div>
-
-              <ul class="fc-thread-rules">
-                <li>No investment offers or payment requests. They are flagged and removed.</li>
-                <li>Report or block from any message. The thread stays for review.</li>
-                <li>Share contact details only when you both agree.</li>
-              </ul>
-            </div>
-          </div>
-
-          <!-- STEP 3 / TRIAL -->
-          <div class="fc-step-panel" data-step="3" hidden>
-            <form id="trialForm" novalidate>
-              <div class="fc-form-grid">
-                <label class="fc-field fc-field-block">
-                  <span>Goal</span>
-                  <input id="trialGoal" type="text" maxlength="120" placeholder="Prove that students will reconcile a month of bills" required />
-                </label>
-                <label class="fc-field fc-field-block">
-                  <span>One deliverable</span>
-                  <input id="trialDeliverable" type="text" maxlength="120" placeholder="Working split calculator, tested with five students" required />
-                </label>
-                <label class="fc-field fc-field-block">
-                  <span>Time box</span>
-                  <select id="trialTimebox">
-                    <option value="1 week">1 week</option>
-                    <option value="2 weeks" selected>2 weeks</option>
-                    <option value="4 weeks">4 weeks</option>
-                  </select>
-                </label>
-                <label class="fc-field fc-field-block">
-                  <span>Check-in dates</span>
-                  <input id="trialCheckins" type="text" maxlength="80" placeholder="Tue and Fri, 7pm" required />
-                </label>
-              </div>
-              <label class="fc-field fc-field-block">
-                <span>What happens at the end</span>
-                <textarea id="trialEnd" rows="3" maxlength="240" required
-                  placeholder="We review the deliverable together and decide whether to continue."></textarea>
-              </label>
-              <p class="fc-trial-terms">
-                A trial project is not employment, equity or an IP transfer unless you agree that
-                separately in writing. MDI helps you scope the work; it does not decide the terms.
-              </p>
-            </form>
-
-            <div class="fc-brief-out" id="trialOutput" hidden>
-              <div class="fc-brief-out-head">
-                <span class="fc-mono">TRIAL BRIEF / DRAFT</span>
-                <span class="fc-badge fc-badge-checked"><i aria-hidden="true"></i>Draft</span>
-              </div>
-              <div id="trialOutputBody"></div>
-              <div class="fc-brief-out-foot">
-                <button class="fc-ghost-button fc-ghost-button-lime" type="button" id="copyBriefButton">Copy brief</button>
-                <span id="copyStatus" role="status" aria-live="polite"></span>
-              </div>
-            </div>
-          </div>
-
-          <!-- STEP 4 -->
-          <div class="fc-step-panel" data-step="4" hidden>
-            <div class="fc-done">
-              <span class="fc-done-mark" aria-hidden="true">
-                <svg viewBox="0 0 48 48"><path d="M8 26 l10 11 l22 -26" /></svg>
-              </span>
-              <h3>On the chalk path.</h3>
-              <p id="doneSummary"></p>
-              <ul class="fc-done-list">
-                <li>Nothing has been sent — this is a prototype.</li>
-                <li>In the pilot build, the founder sees your profile and evidence packet.</li>
-                <li>They can accept, decline or ask for a conversation. Contact details stay hidden until you both agree.</li>
-              </ul>
-              <div class="fc-done-actions">
-                <button class="fc-ghost-button" type="button" data-close-connect>Back to the cohort</button>
-                <button class="fc-ghost-button fc-ghost-button-lime" type="button" id="restartFlow">Start another</button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="fc-dialog-foot">
-          <button class="fc-ghost-button" type="button" id="connectBack" hidden>Back</button>
-          <span class="fc-dialog-foot-note" id="connectFootNote">Step 1 of 3 · Exploring</span>
-          <button class="primary-button" type="button" id="connectNext">
-            <span>Send request</span><b aria-hidden="true">↗</b>
-          </button>
-        </div>
-      </div>
-    </div>
-
-    <!-- ─────────────────────────────── POST A VENTURE ───────────────── -->
-    <div class="fc-modal" id="postModal" hidden>
-      <div class="fc-modal-backdrop" data-close-post></div>
-      <div class="fc-dialog" role="dialog" aria-modal="true" aria-labelledby="postTitle">
-        <div class="fc-dialog-head">
-          <div class="fc-dialog-head-row">
-            <span class="fc-mono">POST A VENTURE / DRAFT</span>
-            <button class="fc-icon-button" type="button" data-close-post aria-label="Close post a venture">✕</button>
-          </div>
-          <h2 id="postTitle">A brief someone can answer</h2>
-          <p class="fc-dialog-sub">About ten minutes. Nothing is published until a person has read it, and every claim starts as chalk.</p>
-        </div>
-        <div class="fc-dialog-body">
-          <form id="postForm" novalidate>
-            <label class="fc-field fc-field-block"><span>Venture name</span><input id="postName" type="text" maxlength="60" placeholder="CampusSplit" required /></label>
-            <label class="fc-field fc-field-block"><span>Problem, in one line</span><input id="postProblem" type="text" maxlength="120" placeholder="Shared hostel bills, split without the group-chat maths." required /></label>
-            <label class="fc-field fc-field-block"><span>Who has this problem</span><input id="postCustomer" type="text" maxlength="120" placeholder="Hostel students sharing expenses in Hyderabad." /></label>
-            <div class="fc-post-grid">
-              <label class="fc-field"><span>Stage</span><select id="postStage"><option>Idea</option><option>Discovery</option><option>Prototype</option><option>Pilot</option></select></label>
-              <label class="fc-field"><span>Sector</span><select id="postSector"><option>Student life</option><option>Health</option><option>Agri</option><option>Education</option><option>Services</option></select></label>
-              <label class="fc-field"><span>Location</span><select id="postLocation"><option>Gachibowli</option><option>Kukatpally</option><option>Medchal</option><option>Secunderabad</option></select></label>
-              <label class="fc-field"><span>Working mode</span><select id="postMode"><option>Hybrid</option><option>Remote</option><option>In person</option></select></label>
-            </div>
-            <label class="fc-field fc-field-block"><span>Next milestone</span><input id="postMilestone" type="text" maxlength="140" placeholder="Twenty students reconcile a month of bills without help." required /></label>
-            <label class="fc-field fc-field-block"><span>Work needed this month</span><textarea id="postWork" rows="2" maxlength="200" placeholder="Ship the calculator, run four walkthroughs, fix what breaks."></textarea></label>
-            <div class="fc-post-grid">
-              <label class="fc-field"><span>Open role</span><input id="postRole" type="text" maxlength="50" placeholder="Frontend developer" required /></label>
-              <label class="fc-field"><span>Hours asked</span><select id="postHours"><option>4–6 h/week</option><option selected>6–8 h/week</option><option>10–15 h/week</option></select></label>
-            </div>
-            <label class="fc-field fc-field-block"><span>What you can offer for a trial</span><input id="postArrangement" type="text" maxlength="140" placeholder="Unpaid two-week trial. Anything longer is written down first." required /></label>
-            <label class="fc-field fc-field-block"><span>Evidence you already have <em>Optional</em></span><input id="postEvidence" type="text" maxlength="80" placeholder="A clickable prototype, four interviews, a live link" /></label>
-            <p class="fc-trial-terms">No investment offers, payment requests or equity promises are allowed in a brief. Every claim is labelled self-declared until MDI checks it.</p>
-          </form>
-        </div>
-        <div class="fc-dialog-foot">
-          <span class="fc-dialog-foot-note" id="postNote">Reviewed manually during the pilot</span>
-          <button class="primary-button" type="button" id="postSubmit"><span>Add draft</span><b aria-hidden="true">↗</b></button>
-        </div>
-      </div>
-    </div>
-
-    <!-- ─────────────────────────────── REPORT ───────────────────────── -->
-    <div class="fc-modal" id="reportModal" hidden>
-      <div class="fc-modal-backdrop" data-close-report></div>
-      <div class="fc-dialog fc-dialog-small" role="dialog" aria-modal="true" aria-labelledby="reportTitle">
-        <div class="fc-dialog-head">
-          <div class="fc-dialog-head-row">
-            <span class="fc-mono">TRUST AND SAFETY</span>
-            <button class="fc-icon-button" type="button" data-close-report aria-label="Close report form">✕</button>
-          </div>
-          <h2 id="reportTitle">Report something</h2>
-          <p class="fc-dialog-sub" id="reportSub">Tell us what happened. A person reads every report.</p>
-        </div>
-        <div class="fc-dialog-body">
-          <form id="reportForm">
-            <fieldset class="fc-radio-set">
-              <legend>What is wrong?</legend>
-              <label><input type="radio" name="reason" value="impersonation" checked /> Impersonation or a false identity</label>
-              <label><input type="radio" name="reason" value="claims" /> Misleading claims or copied work</label>
-              <label><input type="radio" name="reason" value="money" /> Investment offer or payment request</label>
-              <label><input type="radio" name="reason" value="harassment" /> Harassment or unsafe behaviour</label>
-              <label><input type="radio" name="reason" value="spam" /> Spam</label>
-            </fieldset>
-            <label class="fc-field fc-field-block">
-              <span>What should we know? <em>Optional</em></span>
-              <textarea id="reportDetail" rows="4" maxlength="500" placeholder="Dates, links, or anything that helps us check."></textarea>
-            </label>
-          </form>
-          <div class="fc-report-receipt" id="reportReceipt" hidden>
-            <span class="fc-done-mark" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M8 26 l10 11 l22 -26" /></svg></span>
-            <h3>Report received.</h3>
-            <p id="reportReceiptText"></p>
-            <p class="fc-report-ref" id="reportRef"></p>
-          </div>
-        </div>
-        <div class="fc-dialog-foot">
-          <span class="fc-dialog-foot-note">Reviewed manually during the pilot</span>
-          <button class="primary-button" type="button" id="reportSubmit">
-            <span>Send report</span><b aria-hidden="true">↗</b>
-          </button>
-        </div>
-      </div>
-    </div>
-
+    <dialog class="fc-dialog" id="startupDialog" aria-labelledby="dialogTitle">
+      <div id="dialogContent"></div>
+    </dialog>
     <div class="fc-toast" id="toast" role="status" aria-live="polite"></div>
   </body>
 </html>

@@ -1,6 +1,56 @@
 {
   "routes": [
-    { "path": "/", "title": "MILLION DOLLAR IDEA — Home" },
-    { "path": "/founder-connect.html", "title": "Founder Connect — MILLION DOLLAR IDEA" }
+    {
+      "path": "/",
+      "title": "MILLION DOLLAR IDEA | Startup Workspace & Founder Community"
+    },
+    {
+      "path": "/about.html",
+      "title": "Meet the Team of Million Dollar Idea (MDI)"
+    },
+    {
+      "path": "/dashboard.html",
+      "title": "Founder Dashboard | MILLION DOLLAR IDEA"
+    },
+    {
+      "path": "/events.html",
+      "title": "Events | MILLION DOLLAR IDEA"
+    },
+    {
+      "path": "/founder-connect.html",
+      "title": "Founder Connect | Find Startup Teammates \u2014 MDI"
+    },
+    {
+      "path": "/funding.html",
+      "title": "Startup Funding Workspace | MILLION DOLLAR IDEA"
+    },
+    {
+      "path": "/login.html",
+      "title": "Sign in | MILLION DOLLAR IDEA"
+    },
+    {
+      "path": "/onboarding.html",
+      "title": "Set Up Your MDI Profile | MILLION DOLLAR IDEA"
+    },
+    {
+      "path": "/profile.html",
+      "title": "My Profile | MILLION DOLLAR IDEA"
+    },
+    {
+      "path": "/resources.html",
+      "title": "Startup Resources & Founder Guides | MDI"
+    },
+    {
+      "path": "/signup.html",
+      "title": "Create an Account | MILLION DOLLAR IDEA"
+    },
+    {
+      "path": "/team.html",
+      "title": "The Team of Million Dollar Idea | Meet MDI"
+    },
+    {
+      "path": "/workspace.html",
+      "title": "Founder Workspace | MILLION DOLLAR IDEA"
+    }
   ]
 }
