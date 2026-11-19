@@ -1,0 +1,474 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "mdiAdmins": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": false
+      }
+    },
+    "mdiWorkspaces": {
+      ".read": "auth != null && (auth.token.mdiAdmin === true || root.child('mdiAdmins').child(auth.uid).val() === true)",
+      "$uid": {
+        ".read": "auth != null && (auth.uid === $uid && auth.token.mdiPaidMember === true && (auth.token.mdiPaidUntil == null || auth.token.mdiPaidUntil > now) && !root.child('mdiUserTeams').child(auth.uid).exists() || (auth.token.mdiAdmin === true || root.child('mdiAdmins').child(auth.uid).val() === true))",
+        ".write": "auth != null && auth.uid === $uid && auth.token.mdiPaidMember === true && (auth.token.mdiPaidUntil == null || auth.token.mdiPaidUntil > now) && !root.child('mdiUserTeams').child(auth.uid).exists()",
+        ".validate": "newData.hasChildren(['data', 'updatedAt']) && newData.child('data').child('ownerUid').val() === $uid && newData.child('updatedAt').isNumber()"
+      }
+    },
+    "mdiTeamWorkspaces": {
+      "$teamId": {
+        ".read": "auth != null && root.child('mdiTeams').child($teamId).exists() && root.child('mdiTeams').child($teamId).child('status').val() === 'active' && (!root.child('mdiTeams').child($teamId).child('planExpiresAt').exists() || root.child('mdiTeams').child($teamId).child('planExpiresAt').val() > now) && root.child('mdiTeamMembers').child($teamId).child(auth.uid).exists()",
+        ".write": "auth != null && root.child('mdiTeams').child($teamId).exists() && root.child('mdiTeams').child($teamId).child('status').val() === 'active' && (!root.child('mdiTeams').child($teamId).child('planExpiresAt').exists() || root.child('mdiTeams').child($teamId).child('planExpiresAt').val() > now) && root.child('mdiTeamMembers').child($teamId).child(auth.uid).exists()",
+        ".validate": "newData.hasChildren(['data', 'updatedAt']) && newData.child('data').child('ownerUid').val() === $teamId && newData.child('updatedAt').isNumber()"
+      },
+      ".read": "auth != null && (auth.token.mdiAdmin === true || root.child('mdiAdmins').child(auth.uid).val() === true)"
+    },
+    "mdiProfiles": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid && (!data.exists() || newData.child('isFounder').val() === data.child('isFounder').val()) && (data.child('adminStartupStatus').val() !== 'removed' || newData.child('adminStartupStatus').val() === 'removed')",
+        ".validate": "newData.hasChildren(['username', 'displayName', 'isFounder', 'onboardingComplete', 'updatedAt']) && newData.child('username').isString() && newData.child('displayName').isString() && newData.child('isFounder').isBoolean() && newData.child('onboardingComplete').val() === true && newData.child('updatedAt').isNumber() && root.child('mdiUsernameClaims').child(newData.child('username').val()).val() === auth.uid && (!newData.child('email').exists() || newData.child('email').val() === auth.token.email)"
+      }
+    },
+    "mdiUsernameClaims": {
+      "$username": {
+        ".read": "auth != null",
+        ".write": "auth != null && ((newData.exists() && (!data.exists() || data.val() === auth.uid) && newData.val() === auth.uid) || (data.val() === auth.uid && !newData.exists()))",
+        ".validate": "$username.matches(/^[a-z0-9_]{3,20}$/) && newData.isString() && newData.val() === auth.uid"
+      }
+    },
+    "mdiUsernameDirectory": {
+      ".read": "auth != null",
+      "$username": {
+        ".write": "auth != null && root.child('mdiUsernameClaims').child($username).val() === auth.uid && ((!newData.exists()) || newData.child('uid').val() === auth.uid)",
+        ".validate": "newData.hasChildren(['uid', 'username', 'displayName']) && newData.child('username').val() === $username"
+      }
+    },
+    "mdiFounderDirectory": {
+      "$username": {
+        ".write": "auth != null && root.child('mdiProfiles').child(auth.uid).child('adminStartupStatus').val() !== 'removed' && (((root.child('mdiUsernameClaims').child($username).val() === auth.uid && ((!newData.exists() && root.child('mdiProfiles').child(auth.uid).child('listedInFounderConnect').val() !== true) || (root.child('mdiProfiles').child(auth.uid).child('listedInFounderConnect').val() === true && root.child('mdiProfiles').child(auth.uid).child('founderAttested').val() === true && newData.child('username').val() === $username))) || (!newData.exists() && root.child('mdiProfiles').child(auth.uid).child('username').val() !== $username)))",
+        ".validate": "newData.hasChildren(['username', 'displayName', 'startupName', 'founderStage', 'customerProblem', 'lookingFor', 'location', 'commitment', 'updatedAt']) && newData.child('username').val() === $username && newData.child('customerProblem').isString() && newData.child('customerProblem').val().length >= 10 && newData.child('lookingFor').isString() && newData.child('lookingFor').val().length > 0 && newData.child('location').isString() && newData.child('location').val().length > 0 && (newData.child('commitment').val() === 'Equity-based' || newData.child('commitment').val() === 'Paid' || newData.child('commitment').val() === 'Trial' || newData.child('commitment').val() === 'Open to discussing') && (newData.child('teamId').val() === '' || (root.child('mdiTeams').child(newData.child('teamId').val()).child('ownerUid').val() === auth.uid && root.child('mdiTeams').child(newData.child('teamId').val()).child('status').val() === 'active'))",
+        ".read": "root.child('mdiUsernameClaims').child($username).exists() && (root.child('mdiFounderVerifications').child(root.child('mdiUsernameClaims').child($username).val()).child('status').val() === 'approved' || (auth != null && root.child('mdiUsernameClaims').child($username).val() === auth.uid))"
+      }
+    },
+    "mdiFounderVerifications": {
+      ".read": "auth != null && (auth.token.mdiAdmin === true || root.child('mdiAdmins').child(auth.uid).val() === true)",
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": false
+      }
+    },
+    "mdiVerifiedFounders": {
+      ".read": true,
+      "$uid": {
+        ".write": false,
+        "username": {
+          ".write": "auth != null && auth.uid === $uid && data.exists() && root.child('mdiFounderVerifications').child($uid).child('status').val() === 'approved' && root.child('mdiUsernameClaims').child(newData.val()).val() === auth.uid",
+          ".validate": "newData.isString() && newData.val().matches(/^[a-z0-9_]{3,20}$/)"
+        }
+      }
+    },
+    "mdiConnectionRequests": {
+      ".indexOn": [
+        "senderUid",
+        "recipientUid",
+        "teamId"
+      ],
+      ".read": "auth != null && ((query.orderByChild === 'senderUid' || query.orderByChild === 'recipientUid') && query.equalTo === auth.uid)",
+      "$requestId": {
+        ".read": "auth != null && (data.child('senderUid').val() === auth.uid || data.child('recipientUid').val() === auth.uid)",
+        ".write": "auth != null && ((!newData.exists() && data.child('senderUid').val() === auth.uid && data.child('status').val() === 'pending') || (!data.exists() && newData.child('senderUid').val() === auth.uid && newData.child('status').val() === 'pending' && root.child('mdiFounderVerifications').child(newData.child('recipientUid').val()).child('status').val() === 'approved' && newData.child('applicationSkills').exists() && newData.child('applicationSkills').hasChild('0') && !newData.child('applicationSkills').hasChild('8') && newData.child('applicationRole').isString() && newData.child('applicationRole').val().length > 0 && newData.child('application').child('role').val() === newData.child('applicationRole').val() && newData.child('experience').isString() && newData.child('experience').val().length >= 50 && newData.child('experienceYears').isNumber() && newData.child('experienceYears').val() >= 0 && newData.child('experienceYears').val() <= 60 && (!newData.child('workSample').exists() || (newData.child('workSample').child('fileName').isString() && newData.child('workSample').child('fileName').val().length <= 120 && newData.child('workSample').child('attached').val() === true)) && root.child('mdiProfiles').child(auth.uid).child('onboardingComplete').val() === true && root.child('mdiFounderDirectory').child(newData.child('toUsername').val()).child('username').val() === newData.child('toUsername').val() && root.child('mdiUsernameDirectory').child(newData.child('toUsername').val()).child('uid').val() === newData.child('recipientUid').val() && (newData.child('requestType').val() === 'team_join' && newData.child('teamId').val() === root.child('mdiFounderDirectory').child(newData.child('toUsername').val()).child('teamId').val() && root.child('mdiTeams').child(newData.child('teamId').val()).child('ownerUid').val() === newData.child('recipientUid').val() && root.child('mdiTeams').child(newData.child('teamId').val()).child('status').val() === 'active' && (!root.child('mdiTeams').child(newData.child('teamId').val()).child('planExpiresAt').exists() || root.child('mdiTeams').child(newData.child('teamId').val()).child('planExpiresAt').val() > now) || newData.child('requestType').val() === 'team_interest' && newData.child('teamId').val() === '' && root.child('mdiFounderDirectory').child(newData.child('toUsername').val()).child('teamId').val() === '')) || (data.child('recipientUid').val() === auth.uid && newData.child('senderUid').val() === data.child('senderUid').val() && newData.child('recipientUid').val() === data.child('recipientUid').val() && newData.child('teamId').val() === data.child('teamId').val() && newData.child('requestType').val() === data.child('requestType').val() && newData.child('senderUsername').val() === data.child('senderUsername').val() && newData.child('recipientUsername').val() === data.child('recipientUsername').val() && newData.child('experience').val() === data.child('experience').val() && newData.child('applicationRole').val() === data.child('applicationRole').val() && newData.child('application').val() === data.child('application').val() && newData.child('applicationSkills').val() === data.child('applicationSkills').val() && newData.child('experienceYears').val() === data.child('experienceYears').val() && newData.child('applicationProfile').val() === data.child('applicationProfile').val() && newData.child('workSample').val() === data.child('workSample').val() && data.child('status').val() === 'pending' && newData.child('status').val() === 'declined'))",
+        ".validate": "newData.hasChildren(['senderUid', 'recipientUid', 'fromUsername', 'toUsername', 'status', 'createdAt', 'updatedAt']) && (!newData.child('applicationRole').exists() || (newData.child('applicationRole').isString() && newData.child('applicationRole').val().length <= 120)) && (!newData.child('application').exists() || (newData.child('application').child('role').isString() && newData.child('application').child('role').val().length <= 120 && (!newData.child('application').child('portfolioUrl').exists() || (newData.child('application').child('portfolioUrl').isString() && newData.child('application').child('portfolioUrl').val().length <= 500)) && (!newData.child('application').child('linkedinUrl').exists() || (newData.child('application').child('linkedinUrl').isString() && newData.child('application').child('linkedinUrl').val().length <= 500)) && (!newData.child('application').child('githubUrl').exists() || (newData.child('application').child('githubUrl').isString() && newData.child('application').child('githubUrl').val().length <= 500)) && (!newData.child('application').child('hoursPerWeek').exists() || (newData.child('application').child('hoursPerWeek').isNumber() && newData.child('application').child('hoursPerWeek').val() >= 1 && newData.child('application').child('hoursPerWeek').val() <= 80)) && (!newData.child('application').child('startDate').exists() || (newData.child('application').child('startDate').isString() && newData.child('application').child('startDate').val().length === 10)))) && (newData.child('status').val() === 'pending' || newData.child('status').val() === 'accepted' || newData.child('status').val() === 'declined') && (!newData.child('applicationSkills').exists() || (newData.child('applicationSkills').hasChild('0') && !newData.child('applicationSkills').hasChild('8'))) && (!newData.child('workSample').exists() || (newData.child('workSample').child('fileName').isString() && newData.child('workSample').child('attached').val() === true)) && (!newData.child('applicationProfile').exists() || (newData.child('applicationProfile').hasChildren(['displayName', 'username', 'isFounder']) && newData.child('applicationProfile').child('displayName').isString() && newData.child('applicationProfile').child('displayName').val().length <= 80 && newData.child('applicationProfile').child('username').isString() && newData.child('applicationProfile').child('username').val().length <= 20 && newData.child('applicationProfile').child('isFounder').isBoolean() && (!newData.child('applicationProfile').child('skills').exists() || !newData.child('applicationProfile').child('skills').hasChild('32')) && (!newData.child('applicationProfile').child('otherSkill').exists() || newData.child('applicationProfile').child('otherSkill').val().length <= 80)))"
+      }
+    },
+    "mdiTeams": {
+      ".indexOn": [
+        "ownerUid"
+      ],
+      ".read": "auth != null && query.orderByChild === 'ownerUid' && query.equalTo === auth.uid",
+      "$teamId": {
+        ".read": "auth != null && (data.child('ownerUid').val() === auth.uid || root.child('mdiTeamMembers').child($teamId).child(auth.uid).exists())",
+        ".write": "auth != null && auth.token.mdiPaidMember === true && (auth.token.mdiPaidUntil == null || auth.token.mdiPaidUntil > now) && root.child('mdiProfiles').child(auth.uid).child('isFounder').val() === true && (!data.exists() && newData.child('ownerUid').val() === auth.uid || data.child('ownerUid').val() === auth.uid && newData.child('ownerUid').val() === auth.uid && (newData.child('status').val() === data.child('status').val() && newData.child('planCode').val() === data.child('planCode').val() || newData.child('status').val() === 'active' && auth.token.mdiPaidPlan === newData.child('planCode').val()))",
+        ".validate": "newData.hasChildren(['ownerUid', 'name', 'planCode', 'status', 'createdAt']) && (newData.child('planCode').val() === 'builder' || newData.child('planCode').val() === 'builder-pro' || newData.child('planCode').val() === 'startup' || newData.child('planCode').val() === 'startup-pro') && (newData.child('status').val() === 'pending' || newData.child('status').val() === 'active' && auth.token.mdiPaidPlan === newData.child('planCode').val())"
+      }
+    },
+    "mdiTeamMembers": {
+      "$teamId": {
+        ".read": "auth != null && (root.child('mdiTeams').child($teamId).child('ownerUid').val() === auth.uid || data.child(auth.uid).exists())",
+        "$uid": {
+          ".write": "auth != null && ((auth.uid === $uid && !data.exists() && newData.child('role').val() === 'owner' && root.child('mdiTeams').child($teamId).child('ownerUid').val() === auth.uid) || (auth.uid === $uid && data.exists() && data.child('role').val() === 'member' && newData.child('role').val() === 'member' && newData.child('teamId').val() === data.child('teamId').val() && newData.child('joinedAt').val() === data.child('joinedAt').val() && newData.child('invitationId').val() === data.child('invitationId').val() && newData.child('joinRequestId').val() === data.child('joinRequestId').val() && newData.child('founderStage').val() === data.child('founderStage').val() && root.child('mdiTeams').child($teamId).child('status').val() === 'active' && (!root.child('mdiTeams').child($teamId).child('planExpiresAt').exists() || root.child('mdiTeams').child($teamId).child('planExpiresAt').val() > now)) || (auth.uid === $uid && data.exists() && data.child('role').val() === 'owner' && newData.child('role').val() === 'owner' && newData.child('teamId').val() === data.child('teamId').val() && newData.child('joinedAt').val() === data.child('joinedAt').val() && root.child('mdiTeams').child($teamId).child('ownerUid').val() === auth.uid) || (auth.uid === root.child('mdiTeams').child($teamId).child('ownerUid').val() && auth.uid !== $uid && data.exists() && newData.child('role').val() === data.child('role').val() && newData.child('teamId').val() === data.child('teamId').val() && newData.child('joinedAt').val() === data.child('joinedAt').val() && newData.child('invitationId').val() === data.child('invitationId').val() && newData.child('joinRequestId').val() === data.child('joinRequestId').val() && newData.child('username').val() === data.child('username').val() && newData.child('displayName').val() === data.child('displayName').val() && newData.child('jobTitle').val() === data.child('jobTitle').val()))",
+          ".validate": "newData.hasChildren(['teamId', 'role', 'joinedAt']) && newData.child('teamId').val() === $teamId && newData.child('joinedAt').isNumber() && ((newData.child('role').val() === 'owner' && root.child('mdiTeams').child($teamId).child('ownerUid').val() === $uid) || (newData.child('role').val() === 'member' && ((auth.uid === $uid && data.exists() && data.child('role').val() === 'member') || (auth.uid === root.child('mdiTeams').child($teamId).child('ownerUid').val() && data.exists() && data.child('role').val() === 'member') || (auth.uid === $uid && root.child('mdiTeamInvitations').child(newData.child('invitationId').val()).child('recipientUid').val() === auth.uid && root.child('mdiTeamInvitations').child(newData.child('invitationId').val()).child('teamId').val() === $teamId && root.child('mdiTeamInvitations').child(newData.child('invitationId').val()).child('status').val() === 'accepted'))))"
+        }
+      }
+    },
+    "mdiUserTeams": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        "$teamId": {
+          ".write": "auth != null && auth.uid === $uid && ((newData.exists() && root.child('mdiTeamMembers').child($teamId).child($uid).exists() && newData.child('role').val() === root.child('mdiTeamMembers').child($teamId).child($uid).child('role').val()) || (!newData.exists() && root.child('mdiTeams').child($teamId).child('status').val() === 'cancelled'))",
+          ".validate": "newData.hasChildren(['teamId', 'role', 'joinedAt']) && newData.child('teamId').val() === $teamId && newData.child('role').val() === root.child('mdiTeamMembers').child($teamId).child($uid).child('role').val() && newData.child('joinedAt').isNumber()"
+        }
+      }
+    },
+    "mdiTeamInvitations": {
+      ".indexOn": [
+        "senderUid",
+        "recipientUid",
+        "teamId"
+      ],
+      ".read": "auth != null && ((query.orderByChild === 'senderUid' || query.orderByChild === 'recipientUid') && query.equalTo === auth.uid)",
+      "$invitationId": {
+        ".read": "auth != null && (data.child('senderUid').val() === auth.uid || data.child('recipientUid').val() === auth.uid)",
+        ".write": "auth != null && ((!data.exists() && newData.child('senderUid').val() === auth.uid && newData.child('status').val() === 'pending' && auth.token.mdiPaidMember === true && (auth.token.mdiPaidUntil == null || auth.token.mdiPaidUntil > now) && auth.token.mdiPaidPlan === newData.child('planCode').val() && root.child('mdiTeams').child(newData.child('teamId').val()).child('ownerUid').val() === auth.uid && root.child('mdiTeams').child(newData.child('teamId').val()).child('status').val() === 'active' && (!root.child('mdiTeams').child(newData.child('teamId').val()).child('planExpiresAt').exists() || root.child('mdiTeams').child(newData.child('teamId').val()).child('planExpiresAt').val() > now) && root.child('mdiTeams').child(newData.child('teamId').val()).child('planCode').val() === newData.child('planCode').val() && newData.child('recipientUid').val() !== auth.uid && root.child('mdiUsernameDirectory').child(newData.child('recipientUsername').val()).child('uid').val() === newData.child('recipientUid').val()) || (data.child('recipientUid').val() === auth.uid && data.child('status').val() === 'pending' && newData.child('status').val() === 'declined' && newData.child('teamId').val() === data.child('teamId').val() && newData.child('planCode').val() === data.child('planCode').val() && newData.child('senderUid').val() === data.child('senderUid').val() && newData.child('senderUsername').val() === data.child('senderUsername').val() && newData.child('senderName').val() === data.child('senderName').val() && newData.child('recipientUid').val() === auth.uid && newData.child('recipientUsername').val() === data.child('recipientUsername').val() && newData.child('recipientName').val() === data.child('recipientName').val() && newData.child('startupName').val() === data.child('startupName').val() && newData.child('createdAt').val() === data.child('createdAt').val()))",
+        ".validate": "newData.hasChildren(['teamId', 'senderUid', 'recipientUid', 'senderUsername', 'recipientUsername', 'planCode', 'status', 'createdAt']) && (newData.child('status').val() === 'pending' || newData.child('status').val() === 'accepted' || newData.child('status').val() === 'declined') && (newData.child('planCode').val() === 'builder' || newData.child('planCode').val() === 'builder-pro' || newData.child('planCode').val() === 'startup' || newData.child('planCode').val() === 'startup-pro') && newData.child('createdAt').isNumber() && newData.child('updatedAt').isNumber()"
+      }
+    },
+    "mdiEvents": {
+      ".read": "auth != null && (auth.token.mdiAdmin === true || root.child('mdiAdmins').child(auth.uid).val() === true)",
+      ".indexOn": [
+        "slug"
+      ],
+      "$eventId": {
+        ".read": "auth != null && ((auth.token.mdiAdmin === true || root.child('mdiAdmins').child(auth.uid).val() === true) || root.child('mdiEventRegistrations').child(auth.uid).child($eventId).child('status').val() === 'registered')",
+        ".write": "auth != null && (auth.token.mdiAdmin === true || root.child('mdiAdmins').child(auth.uid).val() === true)",
+        ".validate": "newData.hasChildren(['id','title','slug','shortDescription','fullDescription','eventType','category','startDatetime','endDatetime','timezone','status','createdBy','createdAt','updatedAt']) && newData.child('id').val() === $eventId && newData.child('title').isString() && newData.child('title').val().length >= 2 && newData.child('title').val().length <= 120 && newData.child('slug').isString() && newData.child('slug').val().matches(/^[a-z0-9]+(-[a-z0-9]+)*$/) && newData.child('shortDescription').isString() && newData.child('shortDescription').val().length <= 160 && newData.child('fullDescription').isString() && newData.child('fullDescription').val().length <= 1600 && (newData.child('eventType').val() === 'online' || newData.child('eventType').val() === 'offline' || newData.child('eventType').val() === 'hybrid') && (newData.child('category').val() === 'networking' || newData.child('category').val() === 'workshop' || newData.child('category').val() === 'showcase' || newData.child('category').val() === 'mentorship' || newData.child('category').val() === 'demo-day' || newData.child('category').val() === 'investor' || newData.child('category').val() === 'community' || newData.child('category').val() === 'other') && newData.child('startDatetime').isString() && newData.child('endDatetime').isString() && newData.child('timezone').isString() && newData.child('timezone').val().length <= 80 && (newData.child('status').val() === 'draft' || newData.child('status').val() === 'published' || newData.child('status').val() === 'cancelled' || newData.child('status').val() === 'completed') && newData.child('createdBy').val() === auth.uid && newData.child('createdAt').isNumber() && newData.child('updatedAt').isNumber() && (newData.child('status').val() !== 'published' || (newData.child('hostName').isString() && newData.child('hostName').val().length > 0 && newData.child('fullDescription').val().length > 0 && ((newData.child('eventType').val() === 'online' && newData.child('googleMeetUrl').isString() && newData.child('googleMeetUrl').val().matches(/^https:\\/\\/meet\\.google\\.com\\/.+/)) || (newData.child('eventType').val() === 'offline' && newData.child('venueName').isString() && newData.child('venueName').val().length > 0 && newData.child('venueAddress').isString() && newData.child('venueAddress').val().length > 0) || (newData.child('eventType').val() === 'hybrid' && newData.child('venueName').isString() && newData.child('venueName').val().length > 0 && newData.child('venueAddress').isString() && newData.child('venueAddress').val().length > 0 && newData.child('googleMeetUrl').isString() && newData.child('googleMeetUrl').val().matches(/^https:\\/\\/meet\\.google\\.com\\/.+/)))))",
+        "$other": {
+          ".validate": "false"
+        },
+        "hostName": {
+          ".validate": "newData.isString() && newData.val().length <= 120"
+        },
+        "venueName": {
+          ".validate": "newData.isString() && newData.val().length <= 160"
+        },
+        "venueAddress": {
+          ".validate": "newData.isString() && newData.val().length <= 300"
+        },
+        "googleMapsUrl": {
+          ".validate": "newData.isString() && newData.val().length <= 500 && (newData.val() === '' || newData.val().matches(/^https:\\/\\/.+/))"
+        },
+        "googleMeetUrl": {
+          ".validate": "newData.isString() && newData.val().length <= 500 && (newData.val() === '' || newData.val().matches(/^https:\\/\\/meet\\.google\\.com\\/.+/))"
+        },
+        "registrationUrl": {
+          ".validate": "newData.isString() && newData.val().length <= 500 && (newData.val() === '' || newData.val().matches(/^https:\\/\\/.+/))"
+        },
+        "registrationDeadline": {
+          ".validate": "newData.isString() && newData.val().length <= 40"
+        },
+        "capacity": {
+          ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 100000"
+        },
+        "cost": {
+          ".validate": "newData.isString() && newData.val().length <= 80"
+        },
+        "agenda": {
+          ".validate": "newData.isString() && newData.val().length <= 1600"
+        },
+        "instructions": {
+          ".validate": "newData.isString() && newData.val().length <= 1600"
+        },
+        "registrationCount": {
+          ".validate": "newData.isNumber() && newData.val() >= 0"
+        },
+        "publishedAt": {
+          ".validate": "newData.isNumber()"
+        },
+        "id": {
+          ".validate": "newData.isString() && newData.val() === $eventId"
+        },
+        "title": {
+          ".validate": "newData.isString() && newData.val().length >= 2 && newData.val().length <= 120"
+        },
+        "slug": {
+          ".validate": "newData.isString() && newData.val().matches(/^[a-z0-9]+(-[a-z0-9]+)*$/)"
+        },
+        "shortDescription": {
+          ".validate": "newData.isString() && newData.val().length <= 160"
+        },
+        "fullDescription": {
+          ".validate": "newData.isString() && newData.val().length <= 1600"
+        },
+        "eventType": {
+          ".validate": "newData.isString() && (newData.val() === 'online' || newData.val() === 'offline' || newData.val() === 'hybrid')"
+        },
+        "category": {
+          ".validate": "newData.isString() && (newData.val() === 'networking' || newData.val() === 'workshop' || newData.val() === 'showcase' || newData.val() === 'mentorship' || newData.val() === 'demo-day' || newData.val() === 'investor' || newData.val() === 'community' || newData.val() === 'other')"
+        },
+        "startDatetime": {
+          ".validate": "newData.isString() && newData.val().length <= 40"
+        },
+        "endDatetime": {
+          ".validate": "newData.isString() && newData.val().length <= 40"
+        },
+        "timezone": {
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 80"
+        },
+        "status": {
+          ".validate": "newData.isString() && (newData.val() === 'draft' || newData.val() === 'published' || newData.val() === 'cancelled' || newData.val() === 'completed')"
+        },
+        "createdBy": {
+          ".validate": "newData.isString() && newData.val() === auth.uid"
+        },
+        "createdAt": {
+          ".validate": "newData.isNumber()"
+        },
+        "updatedAt": {
+          ".validate": "newData.isNumber()"
+        }
+      }
+    },
+    "mdiPublicEvents": {
+      ".read": true,
+      ".indexOn": [
+        "status",
+        "slug"
+      ],
+      "$eventId": {
+        ".write": "auth != null && (auth.token.mdiAdmin === true || root.child('mdiAdmins').child(auth.uid).val() === true)",
+        ".validate": "newData.hasChildren(['id','title','slug','shortDescription','fullDescription','eventType','category','startDatetime','endDatetime','timezone','status','updatedAt']) && newData.child('id').val() === $eventId && newData.child('title').isString() && newData.child('title').val().length >= 2 && newData.child('title').val().length <= 120 && newData.child('slug').isString() && newData.child('slug').val().matches(/^[a-z0-9]+(-[a-z0-9]+)*$/) && newData.child('shortDescription').isString() && newData.child('shortDescription').val().length <= 160 && newData.child('fullDescription').isString() && newData.child('fullDescription').val().length <= 1600 && (newData.child('eventType').val() === 'online' || newData.child('eventType').val() === 'offline' || newData.child('eventType').val() === 'hybrid') && newData.child('category').isString() && newData.child('startDatetime').isString() && newData.child('endDatetime').isString() && newData.child('timezone').isString() && (newData.child('status').val() === 'published' || newData.child('status').val() === 'cancelled' || newData.child('status').val() === 'completed') && newData.child('updatedAt').isNumber()",
+        "$other": {
+          ".validate": "false"
+        },
+        "hostName": {
+          ".validate": "newData.isString() && newData.val().length <= 120"
+        },
+        "venueName": {
+          ".validate": "newData.isString() && newData.val().length <= 160"
+        },
+        "venueAddress": {
+          ".validate": "newData.isString() && newData.val().length <= 300"
+        },
+        "googleMapsUrl": {
+          ".validate": "newData.isString() && newData.val().length <= 500 && (newData.val() === '' || newData.val().matches(/^https:\\/\\/.+/))"
+        },
+        "registrationUrl": {
+          ".validate": "newData.isString() && newData.val().length <= 500 && (newData.val() === '' || newData.val().matches(/^https:\\/\\/.+/))"
+        },
+        "registrationDeadline": {
+          ".validate": "newData.isString() && newData.val().length <= 40"
+        },
+        "capacity": {
+          ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 100000"
+        },
+        "cost": {
+          ".validate": "newData.isString() && newData.val().length <= 80"
+        },
+        "agenda": {
+          ".validate": "newData.isString() && newData.val().length <= 1600"
+        },
+        "instructions": {
+          ".validate": "newData.isString() && newData.val().length <= 1600"
+        },
+        "registrationCount": {
+          ".validate": "newData.isNumber() && newData.val() >= 0"
+        },
+        "isFull": {
+          ".validate": "newData.isBoolean()"
+        },
+        "publishedAt": {
+          ".validate": "newData.isNumber()"
+        },
+        "id": {
+          ".validate": "newData.isString() && newData.val() === $eventId"
+        },
+        "title": {
+          ".validate": "newData.isString() && newData.val().length >= 2 && newData.val().length <= 120"
+        },
+        "slug": {
+          ".validate": "newData.isString() && newData.val().matches(/^[a-z0-9]+(-[a-z0-9]+)*$/)"
+        },
+        "shortDescription": {
+          ".validate": "newData.isString() && newData.val().length <= 160"
+        },
+        "fullDescription": {
+          ".validate": "newData.isString() && newData.val().length <= 1600"
+        },
+        "eventType": {
+          ".validate": "newData.isString() && (newData.val() === 'online' || newData.val() === 'offline' || newData.val() === 'hybrid')"
+        },
+        "category": {
+          ".validate": "newData.isString() && (newData.val() === 'networking' || newData.val() === 'workshop' || newData.val() === 'showcase' || newData.val() === 'mentorship' || newData.val() === 'demo-day' || newData.val() === 'investor' || newData.val() === 'community' || newData.val() === 'other')"
+        },
+        "startDatetime": {
+          ".validate": "newData.isString() && newData.val().length <= 40"
+        },
+        "endDatetime": {
+          ".validate": "newData.isString() && newData.val().length <= 40"
+        },
+        "timezone": {
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 80"
+        },
+        "status": {
+          ".validate": "newData.isString() && (newData.val() === 'published' || newData.val() === 'cancelled' || newData.val() === 'completed')"
+        },
+        "updatedAt": {
+          ".validate": "newData.isNumber()"
+        },
+        "coverPath": {
+          ".validate": "newData.isString() && newData.val().length <= 1200 && (newData.val() === '' || newData.val().matches(/^https:\\/\\/.+/))"
+        }
+      }
+    },
+    "mdiEventCounts": {
+      "$eventId": {
+        ".read": true,
+        ".write": "false"
+      }
+    },
+    "mdiEventRegistrations": {
+      ".read": "auth != null && (auth.token.mdiAdmin === true || root.child('mdiAdmins').child(auth.uid).val() === true)",
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        "$eventId": {
+          ".write": "false",
+          ".validate": "newData.hasChildren(['name', 'email', 'status', 'registeredAt']) && newData.child('status').val() === 'registered' && newData.child('email').val() === auth.token.email"
+        }
+      },
+      ".write": "false"
+    },
+    "mdiEventRegistrationsByEvent": {
+      "$eventId": {
+        ".read": "auth != null && (auth.token.mdiAdmin === true || root.child('mdiAdmins').child(auth.uid).val() === true)",
+        "$uid": {
+          ".write": "false",
+          ".validate": "newData.hasChildren(['name', 'email', 'status', 'registeredAt']) && newData.child('email').val() === auth.token.email"
+        }
+      },
+      ".write": "false"
+    },
+    "mdiResources": {
+      ".read": "auth != null && (auth.token.mdiAdmin === true || root.child('mdiAdmins').child(auth.uid).val() === true)",
+      ".indexOn": [
+        "status"
+      ],
+      "$resourceId": {
+        ".write": "auth != null && (auth.token.mdiAdmin === true || root.child('mdiAdmins').child(auth.uid).val() === true)",
+        ".validate": "newData.hasChildren(['title', 'description', 'type', 'status', 'updatedAt']) && newData.child('title').isString() && newData.child('description').isString() && newData.child('type').isString() && (newData.child('type').val() === 'pdf' || newData.child('type').val() === 'software') && (newData.child('status').val() === 'draft' || newData.child('status').val() === 'published') && newData.child('updatedAt').isNumber() && (!newData.child('fileData').exists() || newData.child('fileData').val().length <= 3000000)"
+      }
+    },
+    "mdiPublicResources": {
+      ".read": true,
+      "$resourceId": {
+        ".write": "auth != null && (auth.token.mdiAdmin === true || root.child('mdiAdmins').child(auth.uid).val() === true)",
+        ".validate": "newData.hasChildren(['title', 'description', 'type', 'status', 'updatedAt']) && newData.child('status').val() === 'published' && newData.child('title').isString() && newData.child('description').isString() && (newData.child('type').val() === 'pdf' || newData.child('type').val() === 'software') && newData.child('updatedAt').isNumber() && (!newData.child('fileData').exists() || newData.child('fileData').val().length <= 3000000)"
+      }
+    },
+    "mdiEventCapacity": {
+      ".read": "auth != null && (auth.token.mdiAdmin === true || root.child('mdiAdmins').child(auth.uid).val() === true)",
+      ".write": "false",
+      "$eventId": {
+        ".read": "auth != null && (auth.token.mdiAdmin === true || root.child('mdiAdmins').child(auth.uid).val() === true)",
+        ".write": "false"
+      }
+    },
+    "mdiConversations": {
+      "$conversationId": {
+        ".read": "auth != null && data.child('members').child(auth.uid).exists() && root.child('mdiTeams').child(data.child('teamId').val()).child('status').val() === 'active' && (!root.child('mdiTeams').child(data.child('teamId').val()).child('planExpiresAt').exists() || root.child('mdiTeams').child(data.child('teamId').val()).child('planExpiresAt').val() > now) && root.child('mdiTeamMembers').child(data.child('teamId').val()).child(auth.uid).exists()",
+        ".write": "false"
+      }
+    },
+    "mdiConversationMessages": {
+      "$conversationId": {
+        ".read": "auth != null && root.child('mdiConversations').child($conversationId).child('members').child(auth.uid).exists() && root.child('mdiTeams').child(root.child('mdiConversations').child($conversationId).child('teamId').val()).child('status').val() === 'active' && (!root.child('mdiTeams').child(root.child('mdiConversations').child($conversationId).child('teamId').val()).child('planExpiresAt').exists() || root.child('mdiTeams').child(root.child('mdiConversations').child($conversationId).child('teamId').val()).child('planExpiresAt').val() > now) && root.child('mdiTeamMembers').child(root.child('mdiConversations').child($conversationId).child('teamId').val()).child(auth.uid).exists()",
+        ".write": "false"
+      }
+    },
+    "mdiUserConversations": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "false"
+      }
+    },
+    "mdiPlanCatalog": {
+      ".read": true,
+      "$planCode": {
+        ".write": "auth != null && (auth.token.mdiAdmin === true || root.child('mdiAdmins').child(auth.uid).val() === true)",
+        ".validate": "newData.hasChildren(['name', 'priceInr', 'billing', 'summary', 'features', 'enabled', 'updatedAt']) && newData.child('name').isString() && newData.child('name').val().length <= 60 && newData.child('priceInr').isNumber() && newData.child('priceInr').val() >= 0 && newData.child('priceInr').val() <= 10000000 && (newData.child('billing').val() === 'monthly' || newData.child('billing').val() === 'once') && newData.child('summary').isString() && newData.child('summary').val().length <= 220 && newData.child('features').isString() && newData.child('features').val().length <= 1200 && newData.child('enabled').isBoolean() && newData.child('updatedAt').isNumber()"
+      }
+    },
+    "mdiApplicationSamples": {
+      "$requestId": {
+        ".read": "auth != null && (root.child('mdiConnectionRequests').child($requestId).child('senderUid').val() === auth.uid || root.child('mdiConnectionRequests').child($requestId).child('recipientUid').val() === auth.uid || (root.child('mdiConnectionRequests').child($requestId).child('teamId').val() !== '' && root.child('mdiTeams').child(root.child('mdiConnectionRequests').child($requestId).child('teamId').val()).child('status').val() === 'active' && (!root.child('mdiTeams').child(root.child('mdiConnectionRequests').child($requestId).child('teamId').val()).child('planExpiresAt').exists() || root.child('mdiTeams').child(root.child('mdiConnectionRequests').child($requestId).child('teamId').val()).child('planExpiresAt').val() > now) && root.child('mdiTeamMembers').child(root.child('mdiConnectionRequests').child($requestId).child('teamId').val()).child(auth.uid).exists()))",
+        ".write": "auth != null && root.child('mdiConnectionRequests').child($requestId).child('senderUid').val() === auth.uid && root.child('mdiConnectionRequests').child($requestId).child('status').val() === 'pending' && ((!data.exists() && newData.child('ownerUid').val() === auth.uid) || (!newData.exists() && data.child('ownerUid').val() === auth.uid))",
+        ".validate": "newData.hasChildren(['ownerUid', 'fileName', 'dataUri', 'createdAt']) && newData.child('ownerUid').val() === root.child('mdiConnectionRequests').child($requestId).child('senderUid').val() && newData.child('fileName').isString() && newData.child('fileName').val().length <= 120 && newData.child('dataUri').isString() && newData.child('dataUri').val().length <= 2800000 && newData.child('dataUri').val().matches(/^data:application\\/pdf;base64,[A-Za-z0-9+\\/=]+$/) && newData.child('createdAt').isNumber()"
+      }
+    },
+    "mdiMemberships": {
+      ".indexOn": [
+        "currentPeriodEnd"
+      ]
+    },
+    "mdiFeedback": {
+      ".read": "auth != null && (auth.token.mdiAdmin === true || root.child('mdiAdmins').child(auth.uid).val() === true)",
+      ".write": false,
+      ".indexOn": [
+        "updatedAt"
+      ]
+    },
+    "mdiFeedbackRateLimits": {
+      ".read": "auth != null && (auth.token.mdiAdmin === true || root.child('mdiAdmins').child(auth.uid).val() === true)",
+      ".write": false
+    },
+    "mdiCommunityUsernameClaims": {
+      "$username": {
+        ".read": "auth != null",
+        ".write": "auth != null && ((!data.exists() && newData.val() === auth.uid) || (data.val() === auth.uid && newData.val() === auth.uid) || (data.val() === auth.uid && !newData.exists()))",
+        ".validate": "$username.matches(/^[a-z0-9_]{3,24}$/) && (!newData.exists() || (newData.isString() && newData.val() === auth.uid))"
+      }
+    },
+    "mdiCommunityProfiles": {
+      ".read": "auth != null && (auth.token.mdiAdmin === true || root.child('mdiAdmins').child(auth.uid).val() === true)",
+      "$uid": {
+        ".read": "auth != null && (auth.uid === $uid || auth.token.mdiAdmin === true || root.child('mdiAdmins').child(auth.uid).val() === true)",
+        ".write": "auth != null && auth.uid === $uid && newData.exists() && (!data.exists() || (newData.child('uid').val() === data.child('uid').val() && newData.child('email').val() === data.child('email').val() && newData.child('role').val() === data.child('role').val() && newData.child('createdAt').val() === data.child('createdAt').val()))",
+        ".validate": "newData.hasChildren(['uid','name','username','email','phone','role','createdAt','updatedAt']) && newData.child('uid').val() === $uid && newData.child('name').isString() && newData.child('name').val().length >= 2 && newData.child('name').val().length <= 100 && newData.child('username').isString() && newData.child('username').val().matches(/^[a-z0-9_]{3,24}$/) && root.child('mdiCommunityUsernameClaims').child(newData.child('username').val()).val() === $uid && newData.child('email').val() === auth.token.email && newData.child('phone').isString() && newData.child('phone').val().length >= 8 && newData.child('phone').val().length <= 24 && (newData.child('role').val() === 'founder' || newData.child('role').val() === 'teammate') && newData.child('createdAt').isNumber() && newData.child('updatedAt').isNumber() && (newData.child('role').val() !== 'founder' || (newData.child('ideaTitle').isString() && newData.child('ideaTitle').val().length > 0 && newData.child('category').isString() && newData.child('category').val().length > 0 && newData.child('ideaDescription').isString() && newData.child('ideaDescription').val().length >= 20))"
+      }
+    },
+    "mdiCommunityDirectory": {
+      ".read": true,
+      "$uid": {
+        ".write": "auth != null && auth.uid === $uid && newData.exists() && root.child('mdiCommunityProfiles').child($uid).exists() && newData.child('id').val() === $uid && newData.child('uid').val() === $uid && newData.child('name').val() === root.child('mdiCommunityProfiles').child($uid).child('name').val() && newData.child('username').val() === root.child('mdiCommunityProfiles').child($uid).child('username').val() && newData.child('role').val() === root.child('mdiCommunityProfiles').child($uid).child('role').val()",
+        ".validate": "newData.hasChildren(['id','uid','name','username','role','ideaTitle','ideaDescription','category','stage','skills','createdAt','updatedAt']) && newData.child('id').val() === $uid && newData.child('uid').val() === $uid && newData.child('name').isString() && newData.child('name').val().length >= 2 && newData.child('name').val().length <= 100 && newData.child('username').isString() && newData.child('username').val().matches(/^[a-z0-9_]{3,24}$/) && (newData.child('role').val() === 'founder' || newData.child('role').val() === 'teammate') && newData.child('ideaTitle').isString() && newData.child('ideaTitle').val().length <= 100 && newData.child('ideaDescription').isString() && newData.child('ideaDescription').val().length <= 1200 && newData.child('category').isString() && newData.child('category').val().length <= 60 && newData.child('stage').isString() && newData.child('stage').val().length <= 40 && newData.child('skills').exists() && !newData.child('skills').hasChild('32') && newData.child('createdAt').isNumber() && newData.child('updatedAt').isNumber()",
+        "$other": {
+          ".validate": "false"
+        }
+      }
+    },
+    "mdiCommunityApplications": {
+      ".indexOn": [
+        "senderUid",
+        "recipientUid"
+      ],
+      ".read": "auth != null && ((query.orderByChild === 'senderUid' || query.orderByChild === 'recipientUid') && query.equalTo === auth.uid)",
+      "$applicationId": {
+        ".read": "auth != null && (data.child('senderUid').val() === auth.uid || data.child('recipientUid').val() === auth.uid)",
+        ".write": "auth != null && !data.exists() && newData.child('senderUid').val() === auth.uid",
+        ".validate": "newData.hasChildren(['id','senderUid','senderName','senderUsername','recipientUid','recipientName','recipientUsername','startupName','status','experienceYears','skills','contribution','contactMethod','createdAt','updatedAt']) && newData.child('id').val() === $applicationId && newData.child('status').val() === 'pending' && newData.child('experienceYears').isNumber() && newData.child('experienceYears').val() >= 0 && newData.child('experienceYears').val() <= 60 && newData.child('skills').hasChild('0') && !newData.child('skills').hasChild('8') && newData.child('contribution').isString() && newData.child('contribution').val().length >= 12 && newData.child('contribution').val().length <= 1600 && newData.child('createdAt').isNumber() && newData.child('updatedAt').isNumber() && newData.child('senderName').val() === root.child('mdiCommunityProfiles').child(auth.uid).child('name').val() && newData.child('senderUsername').val() === root.child('mdiCommunityProfiles').child(auth.uid).child('username').val() && newData.child('recipientName').val() === root.child('mdiCommunityDirectory').child(newData.child('recipientUid').val()).child('name').val() && newData.child('recipientUsername').val() === root.child('mdiCommunityDirectory').child(newData.child('recipientUid').val()).child('username').val() && root.child('mdiCommunityDirectory').child(newData.child('recipientUid').val()).child('role').val() === 'founder' && root.child('mdiCommunityDirectory').child(newData.child('recipientUid').val()).child('ideaTitle').val() === newData.child('startupName').val() && (!newData.child('workSample').exists() || (newData.child('workSample').child('fileName').isString() && newData.child('workSample').child('fileName').val().length <= 120 && newData.child('workSample').child('dataUri').isString() && newData.child('workSample').child('dataUri').val().length <= 2800000 && newData.child('workSample').child('dataUri').val().matches(/^data:application\\/pdf;base64,[A-Za-z0-9+\\/=]+$/)))",
+        "status": {
+          ".write": "auth != null && data.parent().child('recipientUid').val() === auth.uid && data.val() === 'pending' && (newData.val() === 'accepted' || newData.val() === 'declined')"
+        },
+        "senderRead": {
+          ".write": "auth != null && data.parent().child('senderUid').val() === auth.uid && newData.isBoolean()"
+        },
+        "recipientRead": {
+          ".write": "auth != null && data.parent().child('recipientUid').val() === auth.uid && newData.isBoolean()"
+        },
+        "sharedEmail": {
+          ".write": "auth != null && data.parent().child('senderUid').val() === auth.uid && data.parent().child('status').val() === 'accepted' && data.parent().child('contactMethod').val() === 'email_after_acceptance' && newData.val() === auth.token.email",
+          ".validate": "newData.isString() && newData.val().length <= 254"
+        }
+      }
+    },
+    "mdiEarlyAccessRegistrations": {
+      ".read": "auth != null && (auth.token.mdiAdmin === true || root.child('mdiAdmins').child(auth.uid).val() === true)",
+      ".write": false,
+      ".indexOn": [
+        "createdAt",
+        "email",
+        "paymentStatus"
+      ]
+    }
+  }
+}

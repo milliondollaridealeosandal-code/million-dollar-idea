@@ -519,3 +519,9 @@
 @media(max-width:720px){.fc-how{padding-top:40px;padding-bottom:38px}.fc-steps{margin-top:22px}.fc-steps li,.fc-steps li:first-child,.fc-steps li:last-child{min-height:0}.fc-journey-card{margin-top:20px;padding:18px 16px 15px;border-radius:20px}.fc-journey-card-header{align-items:flex-start;flex-direction:column;gap:12px;padding-bottom:13px}.fc-journey-badge{padding:8px 10px}.fc-journey-chart{padding:12px 0 0}.fc-journey-card .fc-chart-svg{height:116px}.fc-journey-card .fc-chart-stages{gap:4px}.fc-journey-card .fc-chart-stages b{font-size:12px}.fc-journey-card .fc-chart-stages small{max-width:78px;font-size:9px}.fc-journey-caption{margin:12px 0 0;padding-top:10px;font-size:12px}.fc-discover{padding-top:38px;padding-bottom:18px}.fc-bottom-cta{margin-top:28px}.fc-footer{padding-top:16px;padding-bottom:22px}}
 @media(max-width:400px){.fc-journey-card{padding-inline:13px}.fc-journey-card .fc-chart-svg{height:96px}.fc-journey-card .fc-chart-stages small{font-size:8px}}
 @media(prefers-reduced-motion:reduce){.fc-journey-card .fc-chart-track{animation:none;stroke-dashoffset:0}}
+
+/* MDI-verified founder badge */
+.fc-founder-verified.is-verified{display:inline-flex;align-items:center;gap:5px;color:#e6ffbf;border-color:rgba(185,255,59,.55);background:rgba(185,255,59,.1);box-shadow:0 0 14px rgba(185,255,59,.12)}
+.fc-founder-verified.is-verified span{color:#b9ff3b;font-size:10px}
+.fc-verify-notice{display:inline-flex;flex-wrap:wrap;gap:6px;margin-left:10px;padding:4px 10px;border:1px solid rgba(226,180,118,.45);border-radius:999px;background:rgba(226,180,118,.08);color:#f0c98d;font-size:12px}
+.fc-verify-notice a{color:#ffe0ad;font-weight:600;text-decoration:underline;text-underline-offset:2px}

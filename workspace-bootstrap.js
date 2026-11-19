@@ -14,10 +14,10 @@ if (localDemo) {
     saveStatus.textContent = 'Local demo · saved in this browser';
     saveStatus.dataset.syncState = 'saved';
   }
-  import('./workspace.js?v=20261119-1').catch(error => {
+  import('./workspace.js?v=20261119-2').catch(error => {
     console.error('Local demo workspace could not load.', error);
   });
-} else import('./firebase-workspace.js?v=20261119-1').catch(error => {
+} else import('./firebase-workspace.js?v=20261119-2').catch(error => {
   console.error('The workspace could not initialize its Firebase adapter.', error);
   document.querySelector('#workspaceLoading')?.remove();
   const gate = document.createElement('main');

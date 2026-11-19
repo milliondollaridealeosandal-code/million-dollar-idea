@@ -821,11 +821,14 @@
       $('#retryTeam')?.addEventListener('click', () => renderTeamView());
       return;
     }
-    const [snapshotResult, requestsResult, invitationsResult] = await Promise.allSettled([
+    const [snapshotResult, requestsResult, invitationsResult, verificationResult] = await Promise.allSettled([
       team ? service.getTeamDashboardSnapshot(team.id) : Promise.resolve({ members: [] }),
       service.getConnectionRequests(),
-      service.getTeamInvitations()
+      service.getTeamInvitations(),
+      isOwner && service.getMyFounderVerification ? service.getMyFounderVerification() : Promise.resolve(null)
     ]);
+    const founderVerified = verificationResult.status === 'fulfilled' && verificationResult.value?.status === 'approved';
+    const verificationState = verificationResult.status === 'fulfilled' ? verificationResult.value?.status || 'none' : 'unknown';
     if (generation !== teamGeneration || currentView !== 'Team') return;
 
     const members = snapshotResult.status === 'fulfilled' ? (snapshotResult.value.members || []) : [];
@@ -857,7 +860,13 @@
 
       if (isOwner) {
         const reviewable = applicants.filter(item => item.requestType === 'team_join');
-        sections.push(`<section class="team-section" aria-labelledby="teamApplicantsHeading"><div class="team-section-head"><div><span class="mini-label">FROM FOUNDER CONNECT${pendingApplicants.length ? ` · ${pendingApplicants.length} WAITING` : ''}</span><h2 id="teamApplicantsHeading">Applicants</h2><p>People who applied to your startup listing. Adding someone gives them access to this workspace and team chat.</p></div><a class="secondary-button" href="founder-connect.html">Founder Connect ↗</a></div>${reviewable.length ? reviewable.map(item => applicantCard(item, item.status === 'pending')).join('') : '<p class="quiet-empty">No applications yet. When someone applies to your Founder Connect listing, they appear here.</p>'}</section>`);
+        if (!founderVerified) {
+          const verifyCopy = verificationState === 'pending'
+            ? 'MDI is reviewing your founder verification. Your Founder Connect listing is hidden and applicants can be added once you are verified.'
+            : 'Only MDI-verified founders appear on Founder Connect and can add applicants. Request verification from your profile. It takes a few minutes to fill in.';
+          sections.push(`<section class="team-section team-verify-banner" role="note"><div><span class="mini-label">${verificationState === 'pending' ? 'VERIFICATION IN REVIEW' : 'FOUNDER VERIFICATION NEEDED'}</span><h2>${verificationState === 'pending' ? 'Almost there' : 'Get verified to grow your team'}</h2><p>${verifyCopy}</p></div><a class="primary-cta" href="profile.html#founderVerifyPanel">${verificationState === 'pending' ? 'View status ↗' : 'Get verified ↗'}</a></section>`);
+        }
+        sections.push(`<section class="team-section" aria-labelledby="teamApplicantsHeading"><div class="team-section-head"><div><span class="mini-label">FROM FOUNDER CONNECT${pendingApplicants.length ? ` · ${pendingApplicants.length} WAITING` : ''}</span><h2 id="teamApplicantsHeading">Applicants</h2><p>People who applied to your startup listing. Adding someone gives them access to this workspace and team chat.</p></div><a class="secondary-button" href="founder-connect.html">Founder Connect ↗</a></div>${reviewable.length ? reviewable.map(item => applicantCard(item, item.status === 'pending' && founderVerified)).join('') : '<p class="quiet-empty">No applications yet. When someone applies to your Founder Connect listing, they appear here.</p>'}</section>`);
 
         sections.push(`<section class="team-section" aria-labelledby="teamAddHeading"><div class="team-section-head"><div><span class="mini-label">ADD BY USERNAME</span><h2 id="teamAddHeading">Invite someone you know</h2><p>Enter their MDI username. They join after accepting the invitation in their MDI notifications or workspace.</p></div></div><form class="team-invite-form" id="teamInviteForm" novalidate><label class="team-invite-field" for="teamInviteUsername"><span>@</span><input id="teamInviteUsername" name="username" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="username" minlength="3" maxlength="21" required aria-describedby="teamInviteStatus"></label><button class="primary-cta" type="submit"${seatLimit && seatsUsed >= seatLimit ? ' disabled' : ''}>Send invitation ↗</button></form><p id="teamInviteStatus" class="founder-lookup-status" role="status" aria-live="polite">${seatLimit && seatsUsed >= seatLimit ? `All ${seatLimit} seats on this plan are in use.` : ''}</p>${invitesSent.length ? `<div class="team-sent"><span class="mini-label">INVITATIONS WAITING</span>${invitesSent.map(item => `<span class="team-sent-row"><b>@${$name(item.recipientUsername)}</b><small>${$name(item.recipientName || '')} · Sent ${$name(shortDate(item.createdAt))}</small></span>`).join('')}</div>` : ''}</section>`);
       } else {

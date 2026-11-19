@@ -74,7 +74,7 @@ import {
         <div class="fc-card-meta"><span>Industry · ${escapeHTML(sectorTitle(profile.sector) || 'Not shared yet')}</span><span class="fc-stage-pill">Stage ${Math.max(1, stageIndex + 1)} of 4 · ${escapeHTML(stage)}</span></div>
         <h3>${escapeHTML(profile.startupName)}</h3>
         <p class="fc-idea">${escapeHTML(profile.summary || 'Not shared yet')}</p>
-        <div class="fc-founder-line"><span class="fc-founder-avatar" aria-hidden="true">${escapeHTML(initials || 'F')}</span><div><strong>${escapeHTML(profile.displayName)}</strong><small>Founder · ${escapeHTML(posted)}</small></div><span class="fc-founder-verified">FOUNDER</span></div>
+        <div class="fc-founder-line"><span class="fc-founder-avatar" aria-hidden="true">${escapeHTML(initials || 'F')}</span><div><strong>${escapeHTML(profile.displayName)}</strong><small>Founder · ${escapeHTML(posted)}</small></div>${profile.founderVerified ? '<span class="fc-founder-verified is-verified" title="Founder identity checked by MDI"><span aria-hidden="true">✓</span> VERIFIED FOUNDER</span>' : '<span class="fc-founder-verified">FOUNDER</span>'}</div>
         <div class="fc-listing-details"><div><small>PROBLEM TO SOLVE</small><p>${escapeHTML(problem)}</p></div><div class="fc-listing-facts"><span><small>STAGE</small><strong><span class="fc-sr-only">Stage ${Math.max(1, stageIndex + 1)} of 4: </span>${escapeHTML(stage)}</strong></span><span><small>COMMITMENT</small><strong>${escapeHTML(commitment)}</strong></span><span><small>LOCATION</small><strong>${escapeHTML(location)}</strong></span></div></div>
         <div class="fc-cofounder-need"><small>OPEN ROLES</small><div class="fc-role-chips">${roles.length ? roleChips(profile.lookingFor) : '<span class="fc-role-chip is-muted">Not shared yet</span>'}</div></div>
         ${isOwner && missing ? '<p class="fc-listing-private-note" role="status">This listing is incomplete. It stays private until all required details are added.</p>' : ''}
@@ -291,6 +291,13 @@ import {
     }).join('') : '';
   }
 
+  function showVerifyNotice() {
+    if (!directoryLoaded || directoryFailed || directoryStatus.querySelector('.fc-verify-notice')) return;
+    if (currentProfile?.isFounder === true && currentProfile.listedInFounderConnect && !profiles.some(profile => profile.username === currentProfile.username)) {
+      directoryStatus.insertAdjacentHTML('beforeend', '<span class="fc-verify-notice">Your listing is hidden until MDI verifies you. <a href="profile.html#founderVerifyPanel">Get verified ↗</a></span>');
+    }
+  }
+
   async function loadDirectory() {
     if (window.MDI_LOCAL_DEMO) {
       profiles = [{
@@ -316,8 +323,9 @@ import {
       profiles = await listFounderProfiles();
       directoryLoaded = true;
       directoryFailed = false;
-      directoryStatus.innerHTML = `<span class="fc-preview-dot"></span><span><strong>${profiles.length} live founder listing${profiles.length === 1 ? '' : 's'}</strong> · Listings are shared only after founder opt-in.</span>`;
+      directoryStatus.innerHTML = `<span class="fc-preview-dot"></span><span><strong>${profiles.length} verified founder listing${profiles.length === 1 ? '' : 's'}</strong> · Only founders verified by MDI appear here.</span>`;
       render();
+      showVerifyNotice();
       const requestedFounder = new URLSearchParams(location.search).get('founder');
       if (requestedFounder && profiles.some(profile => profile.username === requestedFounder)) showStartup(requestedFounder);
     } catch (error) {
@@ -623,6 +631,7 @@ import {
     if (user) {
       try { currentProfile = await getFounderProfile(user); } catch { currentProfile = null; }
       render();
+      showVerifyNotice();
       await loadRequests();
     } else { currentProfile = null; requestPanel.hidden = true; }
   });

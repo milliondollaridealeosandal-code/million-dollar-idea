@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <script src="canonical-origin.js?v=20261029-1"></script>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0b0d0a">
+  <meta name="robots" content="noindex,nofollow"><title>Founder Connect moderation | MILLION DOLLAR IDEA</title>
+  <link rel="icon" type="image/svg+xml" href="/mdi-logo.svg"><link rel="stylesheet" href="events.css"><link rel="stylesheet" href="admin-events.css"><link rel="stylesheet" href="admin-startups.css"><link rel="stylesheet" href="site-theme.css?v=20261024-5">
+  <script type="module" src="admin-startups.js?v=20261115-1"></script>
+</head>
+<body><div class="events-shell">
+  <header class="events-nav"><a class="events-brand" href="index.html" aria-label="MDI home"><span class="brand-mark"><i></i><i></i><i></i></span><span>MILLION<br><b>DOLLAR IDEA</b></span></a><nav aria-label="Private administration"><a href="admin.html">Overview</a><a href="admin-events.html">Events</a><a aria-current="page" href="admin-startups.html">Startups</a><a href="admin-founders.html">Founders</a><a href="admin-audit.html">Audit log</a></nav><a id="adminAccount" class="events-account" href="login.html?next=admin-startups.html">Sign in ↗</a></header>
+  <section class="admin-gate" id="adminGate" role="status" aria-live="polite">Checking private access…</section>
+  <main id="adminContent" hidden>
+    <section class="events-hero admin-hero"><div><p class="kicker"><i></i> FOUNDER CONNECT</p><h1>Startup<br><em>listings.</em></h1><p>Review public founder listings. Removed startups retain their private founder account and can be restored for 30 days.</p></div><div class="event-stats"><span>LIVE LISTINGS</span><strong id="liveCount">—</strong><small id="removedCount">— removed</small></div></section>
+    <section class="admin-board"><div class="admin-board-head"><div><h2>Startups</h2><p id="startupStatus" role="status">Loading listings…</p></div><div class="startup-filters"><input id="startupSearch" type="search" placeholder="Search name, code, founder" aria-label="Search startups"><select id="statusFilter" aria-label="Filter by status"><option value="all">All statuses</option><option value="live">Live</option><option value="unlisted">Unlisted</option><option value="removed">Removed</option></select></div></div><div id="startupList" class="admin-event-list startup-list"></div></section>
+  </main>
+</div>
+<dialog id="startupActionDialog" class="startup-action-dialog"><form id="startupActionForm"><button class="dialog-close" type="button" id="closeStartupDialog" aria-label="Close">×</button><p class="kicker"><i></i> CONFIRM CHANGE</p><h2 id="dialogTitle">Remove startup?</h2><p id="dialogDescription"></p><div class="startup-remove-fields"><label id="confirmCodeWrap">Type the startup code to confirm<input name="confirmCode" autocomplete="off" required></label><label id="reasonWrap">Reason<select name="reason" required><option value="">Choose a reason</option><option value="spam">Spam</option><option value="fake">Fake listing</option><option value="abuse">Abuse</option><option value="founder_request">Founder request</option><option value="other">Other</option></select></label><label id="noteWrap">Internal note (optional)<textarea name="note" maxlength="500" rows="3"></textarea></label><label>Re-enter admin password<input name="password" type="password" autocomplete="current-password" required></label></div><p id="actionStatus" class="action-status" role="status" aria-live="polite"></p><div class="dialog-actions"><button id="cancelStartupDialog" class="close-admin" type="button">Keep listing</button><button id="confirmStartupAction" class="primary-admin danger-admin" type="submit">Remove startup</button></div></form></dialog>
+<div id="adminToast" class="event-toast" role="status" aria-live="polite"></div></body></html>

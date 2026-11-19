@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <script src="canonical-origin.js?v=20261029-1"></script>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0b0d0a">
+  <meta name="robots" content="noindex,nofollow"><title>Founder verification | MILLION DOLLAR IDEA</title>
+  <link rel="icon" type="image/svg+xml" href="/mdi-logo.svg"><link rel="stylesheet" href="events.css"><link rel="stylesheet" href="admin-events.css"><link rel="stylesheet" href="admin-startups.css"><link rel="stylesheet" href="site-theme.css?v=20261024-5">
+  <style>
+    .verify-row{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr) auto;align-items:start}
+    .verify-row a{color:#d9ff9a;text-decoration:underline;text-decoration-color:rgba(185,255,59,.4);text-underline-offset:3px;word-break:break-all}
+    .verify-row .verify-story{grid-column:1/-1;margin:2px 0 0;padding:10px 12px;border-left:2px solid rgba(185,255,59,.4);border-radius:0 10px 10px 0;background:rgba(255,255,255,.025);color:#cdd4c6;font-size:13px;line-height:1.55;white-space:pre-wrap}
+    .verify-row .verify-history{grid-column:1/-1;margin:0;color:#e2b476;font-size:12px}
+    .verify-row code{font-size:12px}
+    .status-pending{border-color:rgba(226,180,118,.5)!important;color:#f0c98d!important}
+    .status-approved{border-color:rgba(185,255,59,.5)!important;color:#d9ff9a!important}
+    .status-rejected,.status-revoked{border-color:rgba(240,128,112,.5)!important;color:#f6a597!important}
+    .verify-dialog-fields{display:grid;gap:14px;margin:18px 0 6px}
+    .verify-dialog-fields label{display:grid;gap:7px;font-size:13px}
+    .verify-dialog-fields textarea,.verify-dialog-fields input{width:100%;box-sizing:border-box}
+    @media(max-width:860px){.verify-row{grid-template-columns:1fr}}
+  </style>
+  <script type="module" src="admin-founders.js?v=20261119-1"></script>
+</head>
+<body><div class="events-shell">
+  <header class="events-nav"><a class="events-brand" href="index.html" aria-label="MDI home"><span class="brand-mark"><i></i><i></i><i></i></span><span>MILLION<br><b>DOLLAR IDEA</b></span></a><nav aria-label="Private administration"><a href="admin.html">Overview</a><a href="admin-events.html">Events</a><a href="admin-startups.html">Startups</a><a aria-current="page" href="admin-founders.html">Founders</a><a href="admin-audit.html">Audit log</a></nav><a id="adminAccount" class="events-account" href="login.html?next=admin-founders.html">Sign in ↗</a></header>
+  <section class="admin-gate" id="adminGate" role="status" aria-live="polite">Checking private access…</section>
+  <main id="adminContent" hidden>
+    <section class="events-hero admin-hero"><div><p class="kicker"><i></i> FOUNDER CONNECT</p><h1>Founder<br><em>verification.</em></h1><p>Check each founder's details before their startup goes live on Founder Connect. Approving makes their listing visible and lets them add applicants. Every decision is written to the audit log and the founder is notified.</p></div><div class="event-stats"><span>WAITING FOR REVIEW</span><strong id="pendingCount">—</strong><small id="verifiedCount">— verified</small></div></section>
+    <section class="admin-board"><div class="admin-board-head"><div><h2>Requests</h2><p id="verifyStatus" role="status">Loading requests…</p></div><div class="startup-filters"><input id="verifySearch" type="search" placeholder="Search founder, startup, username" aria-label="Search verification requests"><select id="verifyFilter" aria-label="Filter by status"><option value="pending">Waiting for review</option><option value="approved">Verified</option><option value="rejected">Rejected</option><option value="revoked">Revoked</option><option value="all">All</option></select></div></div><div id="verifyList" class="admin-event-list startup-list"></div></section>
+  </main>
+</div>
+<dialog id="verifyDialog" class="startup-action-dialog"><form id="verifyForm" novalidate><button class="dialog-close" type="button" id="closeVerifyDialog" aria-label="Close">×</button><p class="kicker"><i></i> CONFIRM DECISION</p><h2 id="verifyDialogTitle">Approve founder?</h2><p id="verifyDialogDescription"></p><div class="verify-dialog-fields"><label id="verifyNoteWrap">Message to the founder<textarea name="note" maxlength="500" rows="3" placeholder="What is missing or why this decision was made."></textarea></label><label id="verifyPasswordWrap" hidden>Re-enter admin password<input name="password" type="password" autocomplete="current-password"></label></div><p id="verifyActionStatus" class="action-status" role="status" aria-live="polite"></p><div class="dialog-actions"><button id="cancelVerifyDialog" class="close-admin" type="button">Cancel</button><button id="confirmVerifyAction" class="primary-admin" type="submit">Approve</button></div></form></dialog>
+<div id="adminToast" class="event-toast" role="status" aria-live="polite"></div></body></html>

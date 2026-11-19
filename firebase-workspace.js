@@ -205,7 +205,7 @@ if (!firebaseConfigured || !realtimeDatabaseConfigured) {
       if (loading) loading.hidden = true;
       if (shell) shell.hidden = false;
       setCloudSaveStatus(restoredPending ? 'Changes waiting to sync…' : 'All changes saved');
-      await import('./workspace.js?v=20261119-1');
+      await import('./workspace.js?v=20261119-2');
 
       const original = Storage.prototype.setItem;
       Storage.prototype.setItem = function(key, value) {
