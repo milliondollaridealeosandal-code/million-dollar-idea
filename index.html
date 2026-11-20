@@ -25,6 +25,7 @@
     <link rel="stylesheet" href="styles.css?v=20261115-2" />
     <link rel="stylesheet" href="site-theme.css?v=20261115-1" /><link rel="stylesheet" href="mdi-motion.css?v=20261119-3" /><script defer src="mdi-motion.js?v=20261119-3"></script>
     <link rel="stylesheet" href="relay-showcase.css?v=20261115-3" />
+    <link rel="stylesheet" href="home-events.css?v=20261120-2" /><script type="module" src="home-events.js?v=20261120-2"></script>
     <script type="module" src="mdi-access.js?v=20261119-1"></script>
   <script type="application/ld+json">
     {"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://milliondollaridea.online/#organization","name":"MILLION DOLLAR IDEA","url":"https://milliondollaridea.online/","logo":"https://milliondollaridea.online/mdi-logo.svg","description":"A founder workspace and startup community helping people move ideas toward validation and launch.","sameAs":["https://www.instagram.com/milliondollaridea.co/"]},{"@type":"WebSite","@id":"https://milliondollaridea.online/#website","url":"https://milliondollaridea.online/","name":"MILLION DOLLAR IDEA","publisher":{"@id":"https://milliondollaridea.online/#organization"},"inLanguage":"en-IN"}]}
@@ -253,6 +254,35 @@
             <article><span>07 / USAGE &amp; PRIVACY</span><h3>See the limits clearly</h3><p>Show usage when a provider reports it and make data handling easy to understand.</p></article>
           </div>
           <p class="relay-video-note">Relay product clips will be added here.</p>
+        </section>
+
+        <section class="home-events" id="events" aria-labelledby="home-events-heading">
+          <div class="section-kicker"><span>06</span><span class="section-line"></span><span>MDI EVENTS</span></div>
+          <div class="home-events-layout">
+            <div class="home-events-copy">
+              <h2 id="home-events-heading">Meet founders<br /><em>in the room.</em></h2>
+              <p>MDI hosts networking nights, hands-on workshops, demo days and investor sessions, online and in person. Every event is on one calendar.</p>
+              <div class="home-next-event" id="homeNextEvent" aria-live="polite"><span class="home-next-label">NEXT EVENT</span><strong>Loading the calendar…</strong></div>
+              <ol class="home-events-steps">
+                <li><b>01</b><span><strong>Pick an event</strong>See the date, time, mode and seats left.</span></li>
+                <li><b>02</b><span><strong>Choose your plan</strong>Free entry or a paid pass with extras.</span></li>
+                <li><b>03</b><span><strong>Pay securely</strong>Checkout runs on Razorpay with UPI, cards or net banking.</span></li>
+                <li><b>04</b><span><strong>Get your confirmation</strong>An email with everything you need, plus updates if anything changes.</span></li>
+              </ol>
+              <a class="primary-button home-events-cta" href="events.html">See all events <span aria-hidden="true">↗</span></a>
+              <a class="home-prereg" href="pre-register.html"><b>20% OFF</b><span>MDI subscriptions launch soon. Pre-register for ₹2 to lock in 20% off.</span><i aria-hidden="true">↗</i></a>
+            </div>
+            <div class="home-cal-stage" id="homeCalStage">
+              <div class="home-cal" id="homeCal" aria-label="Events calendar">
+                <div class="home-cal-head"><strong id="homeCalMonth">This month</strong><span id="homeCalNote">MDI EVENTS</span></div>
+                <div class="home-cal-week" aria-hidden="true"><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span><span>S</span></div>
+                <div class="home-cal-grid" id="homeCalGrid"></div>
+                <div class="home-cal-legend" aria-hidden="true"><span><i class="online"></i>Online</span><span><i class="offline"></i>In person</span><span><i class="hybrid"></i>Hybrid</span></div>
+              </div>
+              <div class="home-cal-cards" id="homeCalCards"></div>
+              <div class="home-cal-shadow" aria-hidden="true"></div>
+            </div>
+          </div>
         </section>
 
 

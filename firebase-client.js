@@ -102,6 +102,24 @@ async function fetchPublicMdiEvent(slug) {
   return { event: { ...event, registrationCount: count, isFull: event.capacity != null && count >= Number(event.capacity), registered }, registered };
 }
 
+// ₹2 pre-registration for 20% off a future MDI subscription.
+export const getMdiEarlyAccessStatus = () => callMdiBackend('getMdiEarlyAccessStatus');
+export const createMdiEarlyAccessOrder = details => callMdiBackend('createMdiEarlyAccessOrder', details);
+export const verifyMdiEarlyAccessPayment = details => callMdiBackend('verifyMdiEarlyAccessPayment', details);
+
+// Loads Razorpay Checkout on demand (no card data ever touches MDI code).
+export function loadRazorpayCheckout() {
+  if (window.Razorpay) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    script.async = true;
+    script.onload = resolve;
+    script.onerror = () => reject(new Error('Razorpay checkout could not load. Check your connection and retry.'));
+    document.head.append(script);
+  });
+}
+
 export function subscribeAuth(callback) {
   if (!auth) return () => {};
   let unsubscribe = () => {};
@@ -784,7 +802,7 @@ export async function mdiDataRequest(path, method = 'GET', body) {
   }
   if (pathname.startsWith('/api/admin/')) {
     requireSignedIn();
-    const eventPath = /^\/api\/admin\/events(?:\/([A-Za-z0-9_-]+)(?:\/(publish|cancel|complete|registrations))?)?$/.exec(pathname);
+    const eventPath = /^\/api\/admin\/events(?:\/([A-Za-z0-9_-]+)(?:\/(publish|cancel|complete|registrations|broadcast))?)?$/.exec(pathname);
     if (eventPath) {
       const [, eventId = '', suffix = ''] = eventPath;
       if (!eventId && method === 'GET') return callMdiBackend('adminListEvents');
@@ -792,6 +810,7 @@ export async function mdiDataRequest(path, method = 'GET', body) {
       if (eventId && !suffix && method === 'PUT') return callMdiBackend('adminSaveEvent', { ...data, eventId });
       if (eventId && suffix === 'registrations' && method === 'GET') return callMdiBackend('adminEventAction', { eventId, operation: 'registrations' });
       if (eventId && suffix && ['publish', 'cancel', 'complete'].includes(suffix) && method === 'POST') return callMdiBackend('adminEventAction', { eventId, operation: suffix });
+      if (eventId && suffix === 'broadcast' && method === 'POST') return callMdiBackend('adminEventAction', { ...data, eventId, operation: 'broadcast' });
       if (eventId && !suffix && method === 'DELETE') return callMdiBackend('adminEventAction', { eventId, operation: 'delete' });
       throw serviceError('This event action is not available.', 404);
     }
@@ -870,6 +889,11 @@ export async function mdiDataRequest(path, method = 'GET', body) {
   if (eventSlug && method === 'GET') {
     return fetchPublicMdiEvent(eventSlug[1]);
   }
+  const payment = /^\/api\/events\/([^/]+)\/(order|payment)$/.exec(pathname);
+  if (payment && method === 'POST') {
+    if (!user) throw serviceError('Sign in before buying a ticket.', 401);
+    return callMdiBackend(payment[2] === 'order' ? 'createMdiEventOrder' : 'verifyMdiEventPayment', { ...data, eventId: decodeURIComponent(payment[1]) });
+  }
   const register = /^\/api\/events\/([^/]+)\/register$/.exec(pathname);
   if (register) {
     if (!user) throw serviceError('Sign in before changing an event registration.', 401);
@@ -888,14 +912,14 @@ function eventObject(event, includeMeet = false) {
     id, slug, title, shortDescription, fullDescription, eventType, category,
     startDatetime, endDatetime, timezone, venueName, venueAddress,
     googleMapsUrl, registrationUrl, registrationDeadline, hostName, capacity,
-    cost, agenda, status, publishedAt, coverPath, updatedAt
+    cost, agenda, status, publishedAt, coverPath, updatedAt, plans, contactName, contactEmail, contactPhone
   } = event;
   return Object.fromEntries(Object.entries({
     id, slug, title, shortDescription, fullDescription, eventType, category,
     startDatetime, endDatetime, timezone, venueName, venueAddress,
     googleMapsUrl, registrationUrl, registrationDeadline, hostName, capacity,
     cost, agenda, instructions, status, publishedAt, coverPath, updatedAt,
-    registrationCount, isFull
+    plans, contactName, contactEmail, contactPhone, registrationCount, isFull
   }).filter(([, value]) => value !== undefined));
 }
 function validateEvent(value) {

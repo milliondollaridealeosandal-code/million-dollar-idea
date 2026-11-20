@@ -425,8 +425,15 @@ async function verifyMdiEarlyAccessPayment(uid: string, data: any) {
   const payment = await razorpayApi("/payments/" + encodeURIComponent(paymentId), "GET");
   if (payment.order_id !== orderId || Number(payment.amount) !== 200 || payment.currency !== "INR") throw new BackendError(400, "The payment details did not match the ₹2 early-access order.");
   if (payment.status !== "captured") throw new BackendError(409, "Payment is still being confirmed. Your feedback is saved; refresh and retry shortly.");
-  await write(recordPath, { ...record, paymentStatus: "paid", razorpayPaymentId: paymentId, paidAt: Date.now(), updatedAt: Date.now() });
-  return { paid: true, message: "Your ₹2 pre-registration is complete. You’ll have a chance to receive up to 30% off a future MDI subscription." };
+  await write(recordPath, { ...record, paymentStatus: "paid", razorpayPaymentId: paymentId, discountPercent: 20, paidAt: Date.now(), updatedAt: Date.now() });
+  await sendMdiEmail(record.email, "You're pre-registered: 20% off MDI", `Hi ${record.name},\n\nThanks for pre-registering with MILLION DOLLAR IDEA. Your ₹2 payment is confirmed (payment ID ${paymentId}).\n\nYou've locked in 20% off your first MDI subscription. We'll email you when plans open, and the discount will be applied to this account (${record.email}).`, "https://milliondollaridea.online/pre-register.html", "View your pre-registration");
+  return { paid: true, message: "Your ₹2 pre-registration is complete. You’ve locked in 20% off your first MDI subscription when plans launch." };
+}
+
+async function getMdiEarlyAccessStatus(uid: string) {
+  const record = await read("mdiEarlyAccessRegistrations/" + uid);
+  if (!record) return { status: "none" };
+  return { status: record.paymentStatus === "paid" ? "paid" : "pending", name: text(record.name, 100), email: text(record.email, 254), paidAt: Number(record.paidAt) || null, discountPercent: record.paymentStatus === "paid" ? Number(record.discountPercent) || 20 : 20 };
 }
 
 async function hmacHex(secret: string, value: string) {
@@ -1360,12 +1367,15 @@ async function publicEventDetails(request: Request, slug: string) {
   if (!id || !publicEvent || (publicEvent as any).status === "draft") throw new BackendError(404, "This event is not available.");
   let identity: { uid: string } | null = null;
   if (request.headers.has("Authorization")) identity = await authenticate(request);
-  const registration = identity ? await read(`mdiEventRegistrations/${identity.uid}/${id}`) : null;
+  const [registration, pending] = identity ? await Promise.all([read(`mdiEventRegistrations/${identity.uid}/${id}`), read(`mdiEventPendingOrders/${identity.uid}/${id}`)]) : [null, null];
   const registered = registration?.status === "registered";
   const privateEvent = registered ? await read("mdiEvents/" + id) : null;
   const count = await read("mdiEventCounts/" + id);
   const event = { ...(publicEvent as any), ...(registered && privateEvent ? { googleMeetUrl: privateEvent.googleMeetUrl, instructions: privateEvent.instructions } : {}), registrationCount: Number(count?.count ?? count) || 0 };
   event.isFull = event.capacity != null && event.registrationCount >= Number(event.capacity);
+  event.registered = registered;
+  if (registered) event.myRegistration = { planName: text(registration.planName, 60) || "General entry", amountInr: Number(registration.amountInr) || 0, paymentStatus: text(registration.paymentStatus, 20) || "free", email: text(registration.email, 254) };
+  else if (pending?.orderId) event.pendingPayment = { orderId: text(pending.orderId, 100), planName: text(pending.planName, 60), amountInr: Number(pending.amountInr) || 0 };
   return { event, registered };
 }
 
@@ -1378,8 +1388,11 @@ function validateAdminEvent(value: any) {
     registrationUrl: str("registrationUrl"), hostName: str("hostName"), coverPath: str("coverPath"),
     capacity: value?.capacity === "" || value?.capacity == null ? null : Number(value.capacity),
     registrationDeadline: str("registrationDeadline"), cost: str("cost") || "Free", agenda: str("agenda"), instructions: str("instructions"),
+    contactName: text(value?.contactName, 100), contactEmail: text(value?.contactEmail, 254).toLowerCase(), contactPhone: text(value?.contactPhone, 24),
+    plans: validateEventPlans(value?.plans),
     status: str("status") || "draft"
   };
+  event.cost = eventCostLabel(event.plans);
   if (event.title.length < 2 || event.title.length > 120) throw new BackendError(400, "Event title must be 2–120 characters.");
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(event.slug) || event.slug.length > 150) throw new BackendError(400, "Use a URL slug with lowercase letters, numbers, and hyphens.");
   if (!event.shortDescription || event.shortDescription.length > 160 || !event.fullDescription || event.fullDescription.length > 1600) throw new BackendError(400, "Add a short description under 160 characters and full details under 1,600 characters.");
@@ -1395,10 +1408,254 @@ function validateAdminEvent(value: any) {
   for (const key of ["googleMapsUrl", "registrationUrl"]) if (event[key] && !/^https:\/\//i.test(event[key])) throw new BackendError(400, "Event links must use HTTPS.");
   if (event.googleMeetUrl && !/^https:\/\/meet\.google\.com\//i.test(event.googleMeetUrl)) throw new BackendError(400, "Use a Google Meet link over HTTPS.");
   if (event.coverPath && (!/^https:\/\//i.test(event.coverPath) || event.coverPath.length > 1200)) throw new BackendError(400, "Event cover images must use a secure HTTPS link.");
+  if (event.contactEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(event.contactEmail)) throw new BackendError(400, "Enter a valid contact email.");
+  if (event.contactPhone && !/^\+?[0-9 ().-]{8,24}$/.test(event.contactPhone)) throw new BackendError(400, "Enter a valid contact phone number.");
   if (event.status === "published" && !event.hostName) throw new BackendError(400, "Add an event host before publishing.");
+  if (event.status === "published" && !event.contactEmail && !event.contactPhone) throw new BackendError(400, "Add a contact email or phone number before publishing.");
   if (event.status === "published" && ["offline", "hybrid"].includes(event.eventType) && (!event.venueName || !event.venueAddress)) throw new BackendError(400, "Add the venue name and address before publishing.");
   if (event.status === "published" && ["online", "hybrid"].includes(event.eventType) && !event.googleMeetUrl) throw new BackendError(400, "Add the Google Meet link before publishing.");
   return event;
+}
+
+const EVENT_STAGES: Record<string, string> = { exploring: "Exploring, no idea yet", idea: "Has an idea", building: "Building the product", launched: "Launched with users", growing: "Growing / raising funds" };
+const MAX_EVENT_PRICE_INR = 500000;
+
+function validateEventPlans(value: unknown) {
+  const rows = Array.isArray(value) ? value : [];
+  if (rows.length > 10) throw new BackendError(400, "Add up to 10 ticket plans.");
+  const seen = new Set<string>();
+  const plans = rows.map((row: any, index: number) => {
+    const name = text(row?.name, 60);
+    const priceInr = Number(row?.priceInr);
+    if (name.length < 2) throw new BackendError(400, `Ticket plan ${index + 1} needs a name.`);
+    if (!Number.isInteger(priceInr) || priceInr < 0 || priceInr > MAX_EVENT_PRICE_INR) throw new BackendError(400, `Ticket plan “${name}” needs a whole-rupee price between ₹0 and ₹5,00,000.`);
+    let id = text(row?.id, 40).toLowerCase();
+    if (!/^[a-z0-9-]{3,40}$/.test(id) || seen.has(id)) id = "plan-" + crypto.randomUUID().slice(0, 8);
+    seen.add(id);
+    return { id, name, priceInr, description: text(row?.description, 200) };
+  });
+  return plans.length ? plans : [{ id: "general", name: "General entry", priceInr: 0, description: "" }];
+}
+
+function eventPlans(event: any) {
+  return Array.isArray(event?.plans) && event.plans.length ? event.plans : [{ id: "general", name: "General entry", priceInr: 0, description: "" }];
+}
+
+function inr(amount: number) { return "₹" + Number(amount).toLocaleString("en-IN"); }
+
+function eventCostLabel(plans: any[]) {
+  const prices = plans.map((plan) => Number(plan.priceInr) || 0);
+  const paid = prices.filter((price) => price > 0);
+  if (!paid.length) return "Free";
+  if (prices.length === 1) return inr(prices[0]);
+  return prices.includes(0) ? "Free · paid plans from " + inr(Math.min(...paid)) : "From " + inr(Math.min(...paid));
+}
+
+function eventWhen(event: any) {
+  try {
+    const zone = event.timezone || "Asia/Kolkata";
+    const day = new Intl.DateTimeFormat("en-IN", { dateStyle: "full", timeZone: zone }).format(new Date(event.startDatetime));
+    const time = (value: string) => new Intl.DateTimeFormat("en-IN", { timeStyle: "short", timeZone: zone }).format(new Date(value));
+    return `${day}, ${time(event.startDatetime)} – ${time(event.endDatetime)} (${zone})`;
+  } catch { return String(event.startDatetime || ""); }
+}
+
+function eventLink(event: any) { return "https://milliondollaridea.online/events.html?event=" + encodeURIComponent(event.slug || ""); }
+
+function eventContactLine(event: any) {
+  const parts = [event.contactName, event.contactEmail, event.contactPhone].map((part) => text(part, 254)).filter(Boolean);
+  return parts.length ? "Questions? Contact " + parts.join(" · ") : "";
+}
+
+function readRegistrant(data: any, user: any) {
+  const name = text(data.name || user?.displayName || "", 100);
+  const email = text(data.email || user?.email || "", 254).toLowerCase();
+  const phone = text(data.phone, 24);
+  const stage = text(data.stage, 20);
+  const ideaSummary = text(data.ideaSummary, 400);
+  if (name.length < 2) throw new BackendError(400, "Enter your full name.");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new BackendError(400, "Enter a valid email address for your registration.");
+  if (!/^\+?[0-9 ().-]{8,24}$/.test(phone)) throw new BackendError(400, "Enter a valid phone number.");
+  if (!EVENT_STAGES[stage]) throw new BackendError(400, "Choose where you are with your startup.");
+  return { name, email, phone, stage, ideaSummary };
+}
+
+async function openEventForRegistration(id: string, uid: string) {
+  const [privateEvent, publicEvent, existing] = await Promise.all([read("mdiEvents/" + id), read("mdiPublicEvents/" + id), read(`mdiEventRegistrations/${uid}/${id}`)]);
+  const event = privateEvent || publicEvent;
+  if (!event || event.status !== "published") throw new BackendError(409, "This event is not open for registration.");
+  if (event.registrationDeadline && Date.parse(event.registrationDeadline) < Date.now()) throw new BackendError(409, "The registration deadline has passed.");
+  if (Date.parse(event.endDatetime || "") < Date.now()) throw new BackendError(409, "This event has already ended.");
+  if (existing?.status === "registered") throw new BackendError(409, "You are already registered for this event.");
+  return event;
+}
+
+function pickPlan(event: any, planId: unknown) {
+  const plan = eventPlans(event).find((row: any) => row.id === text(planId, 40));
+  if (!plan) throw new BackendError(400, "Choose a ticket plan for this event.");
+  return plan;
+}
+
+async function seatRegistrant(eventId: string, uid: string, event: any, record: Record<string, unknown>) {
+  const { state, changed } = await changeEventCapacity(eventId, uid, "register", event.capacity == null ? null : Number(event.capacity));
+  try {
+    await patch({ ["mdiEventRegistrations/" + uid + "/" + eventId]: record, ["mdiEventRegistrationsByEvent/" + eventId + "/" + uid]: record });
+  } catch (error) {
+    if (changed) await changeEventCapacity(eventId, uid, "cancel").catch(() => {});
+    throw error;
+  }
+  return Number(state.count) || 0;
+}
+
+async function sendRegistrationEmail(event: any, record: any) {
+  const lines = [
+    `Hi ${record.name},`,
+    "",
+    `You're registered for ${event.title}.`,
+    "",
+    `When: ${eventWhen(event)}`,
+    `Mode: ${event.eventType === "offline" ? "In person" : event.eventType === "hybrid" ? "Hybrid (in person + online)" : "Online"}`,
+    ...(event.eventType !== "online" && event.venueName ? [`Venue: ${event.venueName}${event.venueAddress ? ", " + event.venueAddress : ""}`] : []),
+    ...(event.eventType !== "offline" ? ["Online link: open the event page while signed in to see the meeting link."] : []),
+    `Ticket: ${record.planName}${record.amountInr ? ` · ${inr(record.amountInr)} paid` : " · Free"}`,
+    ...(record.paymentId ? [`Payment ID: ${record.paymentId}`] : []),
+    "",
+    eventContactLine(event),
+  ].filter((line, index, all) => line !== "" || all[index - 1] !== "");
+  return sendMdiEmail(record.email, `You're registered: ${event.title}`, lines.join("\n"), eventLink(event), "Open the event");
+}
+
+async function createMdiEventOrder(uid: string, data: any) {
+  const id = requireId(data.eventId, "MDI event");
+  const event = await openEventForRegistration(id, uid);
+  const plan = pickPlan(event, data.planId);
+  if (!(Number(plan.priceInr) > 0)) throw new BackendError(400, "This plan is free. Register without payment.");
+  const user = await lookupUser(uid);
+  const registrant = readRegistrant(data, user);
+  const capacity = await read("mdiEventCounts/" + id);
+  if (event.capacity != null && (Number(capacity?.count ?? capacity) || 0) >= Number(event.capacity)) throw new BackendError(409, "This event is full.");
+  const amountPaise = Number(plan.priceInr) * 100;
+  const { keyId } = razorpayApiCredentials();
+  const order = await razorpayApi("/orders", "POST", {
+    amount: amountPaise, currency: "INR", receipt: ("mdi-ev-" + id.slice(0, 12) + "-" + Date.now().toString(36)).slice(0, 40),
+    notes: { mdi_purpose: "event_registration", event_id: id, plan_id: plan.id, firebase_uid: uid },
+  });
+  if (!order?.id) throw new BackendError(502, "Razorpay did not return an order for this ticket.");
+  const orderId = String(order.id);
+  const now = Date.now();
+  await patch({
+    [`mdiEventPayments/${id}/${orderId}`]: { uid, eventId: id, orderId, planId: plan.id, planName: plan.name, amountPaise, currency: "INR", ...registrant, status: "awaiting_payment", createdAt: now, updatedAt: now },
+    [`mdiEventPendingOrders/${uid}/${id}`]: { orderId, planName: plan.name, amountInr: Number(plan.priceInr), createdAt: now },
+  });
+  return { orderId, amount: amountPaise, currency: "INR", keyId, eventTitle: event.title, planName: plan.name, prefill: { name: registrant.name, email: registrant.email, contact: registrant.phone } };
+}
+
+async function verifyMdiEventPayment(uid: string, data: any) {
+  const id = requireId(data.eventId, "MDI event");
+  const orderId = text(data.orderId, 100);
+  if (!/^order_[A-Za-z0-9]+$/.test(orderId)) throw new BackendError(400, "This payment could not be found.");
+  const path = `mdiEventPayments/${id}/${orderId}`;
+  const record = await read(path);
+  if (!record || record.uid !== uid) throw new BackendError(403, "This payment does not match your registration.");
+  if (record.status === "paid") return { registered: true, alreadyConfirmed: true };
+  if (record.status === "paid_event_full") throw new BackendError(409, "Your payment was received, but the event filled up first. MDI will contact you about a refund.");
+  const paymentId = text(data.paymentId, 100);
+  const signature = text(data.signature, 256).toLowerCase();
+  if (paymentId && signature) {
+    const { keySecret } = razorpayApiCredentials();
+    if (!constantTimeEqual(await hmacHex(keySecret, orderId + "|" + paymentId), signature)) throw new BackendError(400, "Razorpay could not verify this payment.");
+  }
+  // Trust only what Razorpay reports for this order, never the browser.
+  const payments = await razorpayApi("/orders/" + encodeURIComponent(orderId) + "/payments", "GET");
+  const items: any[] = Array.isArray(payments?.items) ? payments.items : [];
+  const captured = items.find((item) => item.status === "captured" && item.order_id === orderId && Number(item.amount) === Number(record.amountPaise) && item.currency === "INR");
+  if (!captured) {
+    if (items.some((item) => item.status === "authorized")) throw new BackendError(409, "Razorpay is still confirming your payment. Try again in a minute.");
+    throw new BackendError(402, "No completed payment was found for this ticket yet.");
+  }
+  const claim = await transaction(path, (current) => current && current.status === "awaiting_payment" ? { ...current, status: "processing", updatedAt: Date.now() } : undefined);
+  if (!claim.committed) {
+    const latest = await read(path);
+    if (latest?.status === "paid") return { registered: true, alreadyConfirmed: true };
+    throw new BackendError(409, "Your payment is being confirmed. Refresh in a moment.");
+  }
+  const event = await read("mdiEvents/" + id);
+  const registration = {
+    name: record.name, email: record.email, phone: record.phone, stage: record.stage, ideaSummary: record.ideaSummary || "",
+    planId: record.planId, planName: record.planName, amountInr: Number(record.amountPaise) / 100,
+    paymentStatus: "paid", paymentId: String(captured.id), orderId, status: "registered", attendance: "unknown", registeredAt: Date.now(),
+  };
+  try {
+    await seatRegistrant(id, uid, event || {}, registration);
+  } catch (error) {
+    const full = error instanceof BackendError && error.status === 409 && /full/i.test(error.message);
+    await write(path, { ...record, status: full ? "paid_event_full" : "awaiting_payment", paymentId: String(captured.id), updatedAt: Date.now() });
+    if (full) throw new BackendError(409, "Your payment was received, but the event filled up first. MDI will contact you about a refund.");
+    throw error;
+  }
+  await patch({ [path]: { ...record, status: "paid", paymentId: String(captured.id), paidAt: Date.now(), updatedAt: Date.now() }, [`mdiEventPendingOrders/${uid}/${id}`]: null });
+  const emailed = event ? await sendRegistrationEmail(event, registration) : false;
+  return { registered: true, emailed };
+}
+
+async function sendMdiEmail(to: string, subject: string, message: string, link = "https://milliondollaridea.online/events.html", linkLabel = "Open MILLION DOLLAR IDEA") {
+  return (await sendMdiEmailBatch([{ to, subject, message }], link, linkLabel)) === 1;
+}
+
+async function sendMdiEmailBatch(messages: { to: string; subject: string; message: string }[], link: string, linkLabel: string) {
+  const apiKey = envValue("RESEND_API_KEY");
+  const valid = messages.filter((item) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(item.to));
+  if (!apiKey || !valid.length) return 0;
+  const from = envValue("RESEND_FROM_EMAIL") || "MILLION DOLLAR IDEA <notifications@milliondollaridea.online>";
+  const html = (message: string) => `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#151812">${escapeEmailHtml(message).replace(/\n/g, "<br>")}<p><a href="${escapeEmailHtml(link)}">${escapeEmailHtml(linkLabel)}</a></p></div>`;
+  let accepted = 0;
+  for (let start = 0; start < valid.length; start += 100) {
+    const chunk = valid.slice(start, start + 100).map((item) => ({ from, to: [item.to], subject: item.subject, text: item.message + "\n\n" + link, html: html(item.message) }));
+    try {
+      const response = await fetch(chunk.length === 1 ? "https://api.resend.com/emails" : "https://api.resend.com/emails/batch", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+        body: JSON.stringify(chunk.length === 1 ? chunk[0] : chunk),
+      });
+      if (response.ok) accepted += chunk.length;
+      else console.error("MDI email batch was not accepted by the mail provider.", response.status);
+    } catch (error) {
+      console.error("MDI email batch could not be sent.", error instanceof Error ? error.message : "unknown error");
+    }
+  }
+  return accepted;
+}
+
+const BROADCAST_PRESETS = new Set(["date_change", "time_change", "cancelled", "custom"]);
+
+async function broadcastEventMessage(admin: { uid: string; email: string }, id: string, prior: any, data: any) {
+  const preset = text(data.preset, 20);
+  const subject = text(data.subject, 150);
+  const message = text(data.message, 2000);
+  if (!BROADCAST_PRESETS.has(preset)) throw new BackendError(400, "Choose a message type.");
+  if (subject.length < 3 || message.length < 10) throw new BackendError(400, "Add a subject and a message of at least 10 characters.");
+  const last = await read("mdiEventBroadcastLocks/" + id);
+  if (Number(last?.at) > Date.now() - 60_000) throw new BackendError(429, "A message was just sent for this event. Wait a minute before sending another.");
+  await write("mdiEventBroadcastLocks/" + id, { at: Date.now(), by: admin.uid });
+  let event = prior;
+  if (preset === "cancelled" && data.alsoCancel === true && prior.status !== "cancelled") {
+    event = { ...prior, status: "cancelled", updatedAt: Date.now(), updatedBy: admin.uid };
+    await write("mdiEvents/" + id, event); await write("mdiPublicEvents/" + id, workerEventObject(event));
+    await writeAdminAudit(admin, "cancel", "event", id, { title: event.title, via: "broadcast" });
+  }
+  const attendees = Object.entries(await read("mdiEventRegistrationsByEvent/" + id) || {}).filter(([, row]: [string, any]) => row?.status === "registered") as [string, any][];
+  const now = Date.now();
+  const changes: Record<string, unknown> = {};
+  for (const [attendeeUid] of attendees) {
+    changes[`mdiNotifications/${attendeeUid}/${adminAuditId()}`] = { type: "event_" + preset, title: subject, message: message.slice(0, 500), eventId: id, eventTitle: event.title, createdAt: now, read: false };
+  }
+  if (Object.keys(changes).length) await patch(changes);
+  const footer = eventContactLine(event);
+  const delivered = await sendMdiEmailBatch(attendees.map(([, row]) => ({ to: text(row.email, 254), subject, message: `Hi ${text(row.name, 100) || "there"},\n\n${message}${footer ? "\n\n" + footer : ""}` })), eventLink(event), "Open the event");
+  const broadcastId = adminAuditId();
+  await write(`mdiEventBroadcasts/${id}/${broadcastId}`, { preset, subject, message, sentBy: admin.email, sentAt: now, recipients: attendees.length, delivered });
+  await writeAdminAudit(admin, "broadcast", "event", id, { preset, recipients: attendees.length, delivered });
+  return { recipients: attendees.length, delivered, emailConfigured: Boolean(envValue("RESEND_API_KEY")), event: workerEventObject(event, true) };
 }
 
 async function adminListEvents(admin: { uid: string; email: string }) {
@@ -1427,21 +1684,23 @@ async function adminSaveEvent(admin: { uid: string; email: string }, data: any, 
   const publicEvent = workerEventObject(saved);
   if (["published", "cancelled", "completed"].includes(saved.status)) await write("mdiPublicEvents/" + savedId, publicEvent);
   else await write("mdiPublicEvents/" + savedId, null);
-  if (prior && prior.status === "published" && (prior.startDatetime !== saved.startDatetime || prior.endDatetime !== saved.endDatetime)) {
-    await notifyEventRegistrants(savedId, { type: "event_updated", title: "Event time changed", message: `${saved.title} has a new time.`, eventTitle: saved.title });
+  const timeChanged = Boolean(prior && prior.status === "published" && (prior.startDatetime !== saved.startDatetime || prior.endDatetime !== saved.endDatetime));
+  if (timeChanged) {
+    // In-app notice only; the admin chooses the email wording in "Email registrants".
+    await notifyEventRegistrants(savedId, { type: "event_updated", title: "Event time changed", message: `${saved.title} is now on ${eventWhen(saved)}.`, eventTitle: saved.title }, false);
   }
   await writeAdminAudit(admin, id ? "update" : "create", "event", savedId, { status: saved.status, slug: saved.slug });
-  return { event: workerEventObject(saved, true) };
+  return { event: workerEventObject(saved, true), timeChanged, previousStart: timeChanged ? prior.startDatetime : null };
 }
 
-async function notifyEventRegistrants(eventId: string, notification: Record<string, unknown>) {
+async function notifyEventRegistrants(eventId: string, notification: Record<string, unknown>, email = true) {
   const attendees = await read("mdiEventRegistrationsByEvent/" + eventId) || {};
   const now = Date.now();
   const changes: Record<string, unknown> = {};
   const emailJobs: Promise<boolean>[] = [];
   for (const [uid, attendee] of Object.entries(attendees) as [string, any][]) {
     changes[`mdiNotifications/${uid}/${adminAuditId()}`] = { ...notification, eventId, createdAt: now, read: false };
-    if (attendee?.email) emailJobs.push(sendAdminNoticeEmail(text(attendee.email, 254), text(notification.title, 160), text(notification.message, 500)));
+    if (email && attendee?.email) emailJobs.push(sendAdminNoticeEmail(text(attendee.email, 254), text(notification.title, 160), text(notification.message, 500)));
   }
   if (Object.keys(changes).length) await patch(changes);
   await Promise.allSettled(emailJobs);
@@ -1453,10 +1712,19 @@ async function adminEventAction(admin: { uid: string; email: string }, action: s
   if (!prior) throw new BackendError(404, "Event not found.");
   if (action === "registrations") {
     const regs = await read("mdiEventRegistrationsByEvent/" + id) || {};
-    const registrations = Object.values(regs).map((row: any) => ({ name: text(row?.name, 100), email: text(row?.email, 254), registeredAt: Number(row?.registeredAt) || 0 }));
+    const registrations = Object.values(regs).filter((row: any) => row?.status === undefined || row?.status === "registered").map((row: any) => ({
+      name: text(row?.name, 100), email: text(row?.email, 254), phone: text(row?.phone, 24),
+      stage: EVENT_STAGES[text(row?.stage, 20)] || text(row?.projectName, 120), ideaSummary: text(row?.ideaSummary, 400),
+      planName: text(row?.planName, 60) || "General entry", amountInr: Number(row?.amountInr) || 0,
+      paymentStatus: text(row?.paymentStatus, 20) || "free", paymentId: text(row?.paymentId, 100), registeredAt: Number(row?.registeredAt) || 0,
+    }));
+    const payments = Object.values(await read("mdiEventPayments/" + id) || {}) as any[];
+    const paymentIssues = payments.filter((row) => row?.status === "paid_event_full").map((row) => ({ name: text(row.name, 100), email: text(row.email, 254), phone: text(row.phone, 24), planName: text(row.planName, 60), amountInr: Number(row.amountPaise) / 100, paymentId: text(row.paymentId, 100) }));
+    const broadcasts = Object.values(await read("mdiEventBroadcasts/" + id) || {}).sort((a: any, b: any) => Number(b.sentAt) - Number(a.sentAt)).slice(0, 10);
     await writeAdminAudit(admin, "export_view", "event_registrations", id, { count: registrations.length });
-    return { registrations };
+    return { registrations, paymentIssues, broadcasts, revenueInr: registrations.reduce((sum, row) => sum + (row.paymentStatus === "paid" ? row.amountInr : 0), 0) };
   }
+  if (action === "broadcast") return broadcastEventMessage(admin, id, prior, data);
   if (action === "publish") {
     const event = validateAdminEvent({ ...prior, status: "published" });
     const now = Date.now();
@@ -1862,35 +2130,22 @@ async function hasActiveTeamMembership(uid: string) {
 
 async function registerMdiEvent(uid: string, data: any) {
   const id = requireId(data.eventId, "MDI event");
-  const user = await lookupUser(uid);
-  const [privateEvent, publicEvent] = await Promise.all([read("mdiEvents/" + id), read("mdiPublicEvents/" + id)]);
-  const event = publicEvent || privateEvent;
-  if (!event || event.status !== "published") throw new BackendError(409, "This event is not open for registration.");
-  if (event.registrationDeadline && Date.parse(event.registrationDeadline) < Date.now()) throw new BackendError(409, "The registration deadline has passed.");
-  const name = text(data.name || user.displayName || "", 100);
-  const email = text(user.email || "", 254);
-  const phone = text(data.phone, 30);
-  const projectName = text(data.projectName, 120);
-  if (name.length < 2 || !email || String(data.phone || "").trim().length > 30 || String(data.projectName || "").trim().length > 120) {
-    throw new BackendError(400, "Add your name and a valid email address.");
-  }
-  const record = { name, email, phone, projectName, status: "registered", attendance: "unknown", registeredAt: Date.now() };
-  const { state, changed } = await changeEventCapacity(id, uid, "register", event.capacity == null ? null : Number(event.capacity));
-  try {
-    await patch({
-      ["mdiEventRegistrations/" + uid + "/" + id]: record,
-      ["mdiEventRegistrationsByEvent/" + id + "/" + uid]: record,
-    });
-  } catch (error) {
-    if (changed) await changeEventCapacity(id, uid, "cancel").catch(() => {});
-    throw error;
-  }
-  return { registered: true, count: Number(state.count) || 0 };
+  const event = await openEventForRegistration(id, uid);
+  const plan = pickPlan(event, data.planId || eventPlans(event)[0].id);
+  if (Number(plan.priceInr) > 0) throw new BackendError(402, "This ticket needs payment. Use the Pay button to continue.");
+  const registrant = readRegistrant(data, await lookupUser(uid));
+  const record = { ...registrant, planId: plan.id, planName: plan.name, amountInr: 0, paymentStatus: "free", status: "registered", attendance: "unknown", registeredAt: Date.now() };
+  const count = await seatRegistrant(id, uid, event, record);
+  const emailed = await sendRegistrationEmail(event, record);
+  return { registered: true, count, emailed };
 }
 
 async function cancelMdiEventRegistration(uid: string, data: any) {
   const id = requireId(data.eventId, "MDI event");
-  if (!(await read("mdiEvents/" + id))) throw new BackendError(404, "This event could not be found.");
+  const event = await read("mdiEvents/" + id);
+  if (!event) throw new BackendError(404, "This event could not be found.");
+  const existing = await read(`mdiEventRegistrations/${uid}/${id}`);
+  if (existing?.paymentStatus === "paid") throw new BackendError(409, "Paid tickets can't be cancelled online. " + (eventContactLine(event) || "Contact MDI") + " about changes or refunds.");
   const { changed } = await changeEventCapacity(id, uid, "cancel");
   try {
     await patch({
@@ -2095,7 +2350,7 @@ async function dispatch(action: string, identity: { uid: string; claims?: Record
     case "claimMdiAdminAccess": return claimMdiAdminAccess(identity.uid, identity.claims || {});
     case "adminListEvents": return adminListEvents(await requireMdiAdmin(identity));
     case "adminSaveEvent": return adminSaveEvent(await requireMdiAdmin(identity), data, text(data.eventId, 128));
-    case "adminEventAction": return adminEventAction(await requireMdiAdmin(identity, ["delete", "cancel"].includes(text(data.operation, 20))), text(data.operation, 20), data);
+    case "adminEventAction": return adminEventAction(await requireMdiAdmin(identity, ["delete", "cancel", "broadcast"].includes(text(data.operation, 20))), text(data.operation, 20), data);
     case "adminListStartups": return adminListStartups(await requireMdiAdmin(identity));
     case "adminRemoveStartup": return adminRemoveStartup(await requireMdiAdmin(identity, true), data);
     case "adminRestoreStartup": return adminRestoreStartup(await requireMdiAdmin(identity, true), data);
@@ -2110,6 +2365,7 @@ async function dispatch(action: string, identity: { uid: string; claims?: Record
     case "getMdiRazorpayReadiness": return getRazorpayReadiness();
     case "createMdiEarlyAccessOrder": return createMdiEarlyAccessOrder(identity.uid, data);
     case "verifyMdiEarlyAccessPayment": return verifyMdiEarlyAccessPayment(identity.uid, data);
+    case "getMdiEarlyAccessStatus": return getMdiEarlyAccessStatus(identity.uid);
     case "getMdiBillingStatus": return getMdiBillingStatus(identity.uid);
     case "cancelMdiRazorpaySubscription": return cancelMdiRazorpaySubscription(identity.uid);
     case "createMdiTeam": return createMdiTeam(identity.uid, data);
@@ -2122,6 +2378,8 @@ async function dispatch(action: string, identity: { uid: string; claims?: Record
     case "respondMdiTeamJoinRequest": return respondTeamJoin(identity.uid, data);
     case "registerMdiEvent": return registerMdiEvent(identity.uid, data);
     case "cancelMdiEventRegistration": return cancelMdiEventRegistration(identity.uid, data);
+    case "createMdiEventOrder": return createMdiEventOrder(identity.uid, data);
+    case "verifyMdiEventPayment": return verifyMdiEventPayment(identity.uid, data);
     case "createMdiConversation": return createMdiConversation(identity.uid, data);
     case "sendMdiMessage": return sendMdiMessage(identity.uid, data);
     case "markMdiConversationRead": return markMdiConversationRead(identity.uid, data);
