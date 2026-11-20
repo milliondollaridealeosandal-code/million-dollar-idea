@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <script src="canonical-origin.js?v=20261029-1"></script>
+
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#0b0c0a" />
+  <title>Create an Account | MILLION DOLLAR IDEA</title>
+    <meta name="description" content="Create a MILLION DOLLAR IDEA account to build your startup profile, find teammates, and access founder tools." />
+    <meta name="robots" content="noindex,nofollow" />
+    <link rel="icon" type="image/svg+xml" href="/mdi-logo.svg" />
+  
+  <script>
+    if (window.location.protocol === 'file:') {
+      window.location.replace(`http://127.0.0.1:3000/signup.html${window.location.search}${window.location.hash}`);
+    }
+  </script>
+  <link rel="stylesheet" href="site-theme.css?v=20261115-1" />
+  <link rel="stylesheet" href="auth-providers.css" />
+  <link rel="stylesheet" href="auth.css?v=20261120-2" />
+  <script type="module" src="mdi-access.js?v=20261119-1"></script>
+</head>
+<body class="auth-page" data-auth-mode="signup">
+  <div class="auth-grain" aria-hidden="true"></div>
+  <header class="auth-header">
+    <a class="auth-brand" href="index.html" aria-label="Million Dollar Idea home"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><span>MILLION<br><b>DOLLAR IDEA</b></span></a>
+    <nav class="auth-site-nav" aria-label="Primary navigation" data-mdi-navigation></nav>
+    <a class="header-link" href="login.html"><span class="header-link-lead">Already building with us? </span><b>Sign in <span aria-hidden="true">↗</span></b></a>
+  </header>
+  <main class="auth-layout signup-layout">
+    <section class="auth-story" aria-labelledby="story-title">
+      <div class="story-kicker"><i></i> FREE TO JOIN</div>
+      <div class="story-copy"><h1 id="story-title">Your idea,<br /><span>in motion.</span></h1><p class="story-description">Find co-founders and early teammates, build in a shared workspace, and meet other founders at MDI events.</p></div>
+      <div class="glass-orbit" aria-hidden="true"><div class="orbit orbit-outer"></div><div class="orbit orbit-inner"></div><div class="orbit-core"><span class="brand-mark large"><i></i><i></i><i></i></span><small>MDI<br />WORKSPACE</small></div><div class="orbit-node node-idea"><i></i><span>IDEA</span></div><div class="orbit-node node-team"><i></i><span>TEAM</span></div><div class="orbit-node node-launch"><i></i><span>LAUNCH</span></div><div class="orbit-trace trace-a"></div><div class="orbit-trace trace-b"></div><div class="orbit-glint"></div></div>
+      <div class="story-proof"><span>Find your team</span><span class="proof-divider"></span><span>Build together</span><span class="proof-divider"></span><span>Meet founders</span></div>
+      <div class="story-index"><span>MDI / 001</span><span>IDEA <i>→</i> EQUITY</span></div>
+    </section>
+    <section class="auth-side" aria-labelledby="auth-title">
+      <div class="auth-glass signup-glass">
+        <div class="glass-highlight" aria-hidden="true"></div>
+        <div class="auth-card-head"><span class="card-eyebrow"><i></i> FREE ACCOUNT · TAKES A MINUTE</span></div>
+        <h2 id="auth-title">Start building<span class="lime-dot">.</span></h2>
+        <p class="auth-intro">For founders and future teammates. No card needed.</p>
+        <form id="authForm" class="auth-form" novalidate>
+          <div class="field-group"><label for="fullName">First and last name</label><div class="input-wrap"><span class="field-icon" aria-hidden="true"><svg viewBox="0 0 20 20"><circle cx="10" cy="6.5" r="3"/><path d="M4 17c.4-3 2.5-4.7 6-4.7s5.6 1.7 6 4.7"/></svg></span><input id="fullName" name="fullName" type="text" autocomplete="name" placeholder="e.g. Asha Rao" required minlength="2" /><span class="input-check" aria-hidden="true">✓</span></div><span class="field-error" id="fullNameError"></span></div>
+          <div class="field-group"><label for="email">Email</label><div class="input-wrap"><span class="field-icon" aria-hidden="true"><svg viewBox="0 0 20 20"><rect x="2.5" y="4" width="15" height="12" rx="2"/><path d="m3 5 7 5 7-5"/></svg></span><input id="email" name="email" type="email" autocomplete="email" placeholder="you@example.com" required /><span class="input-check" aria-hidden="true">✓</span></div><span class="field-error" id="emailError"></span></div>
+          <div class="field-group"><div class="field-label-row"><label for="password">Create a password</label><span class="field-hint">8+ characters</span></div><div class="input-wrap"><span class="field-icon" aria-hidden="true"><svg viewBox="0 0 20 20"><rect x="3.5" y="8.5" width="13" height="9" rx="2"/><path d="M6.5 8.5V6a3.5 3.5 0 0 1 7 0v2.5"/></svg></span><input id="password" name="password" type="password" autocomplete="new-password" placeholder="Make it strong and memorable" required minlength="8" /><button type="button" class="password-toggle" aria-label="Show password" aria-pressed="false">Show</button></div><div class="password-strength" aria-label="Password strength"><span></span><span></span><span></span><span></span><small id="strengthLabel">Add a password</small></div><span class="field-error" id="passwordError"></span></div>
+          <p class="terms-copy">By creating an account, you agree to our <a href="terms.html" target="_blank" rel="noopener">Terms</a> and acknowledge our <a href="privacy.html" target="_blank" rel="noopener">Privacy Policy</a>. We’ll send a link to confirm your email.</p>
+          <div class="provider-stack" aria-label="Sign up with Google"><button class="provider-button" type="button" data-provider="google" aria-label="Continue with Google" title="Continue with Google"><span class="provider-icon google-icon" aria-hidden="true"><svg viewBox="0 0 48 48"><path fill="#4285F4" d="M43.6 24.5c0-1.6-.1-3.1-.4-4.5H24v8.5h11c-.5 2.7-2.1 5-4.5 6.5v5.5h7.3c4.3-4 6.8-9.8 6.8-16Z"/><path fill="#34A853" d="M24 44c5.4 0 9.9-1.8 13.2-4.9l-7.3-5.5c-2 1.3-4.5 2-5.9 2-4.6 0-8.5-3.1-9.9-7.3H6.6v5.7C9.9 39.9 16.4 44 24 44Z"/><path fill="#FBBC05" d="M14.1 28.3a12 12 0 0 1 0-8.6V14H6.6a20 20 0 0 0 0 20l7.5-5.7Z"/><path fill="#EA4335" d="M24 12.4c3 0 5.7 1 7.8 3.1l5.8-5.8C34.1 6.4 29.4 4 24 4 16.4 4 9.9 8.1 6.6 14l7.5 5.7c1.4-4.2 5.3-7.3 9.9-7.3Z"/></svg></span><span>Continue with Google</span></button></div>
+          <button class="auth-submit" type="submit"><span>Create your account</span><i aria-hidden="true">↗</i><span class="button-shimmer" aria-hidden="true"></span></button>
+          <p class="form-status" id="formStatus" role="status" aria-live="polite"></p>
+          <button class="auth-retry" id="retryAuthContinuation" type="button" hidden>Retry account check</button>
+        </form>
+        <p class="auth-switch">Already have an account? <a href="login.html">Sign in <span aria-hidden="true">→</span></a></p>
+        <div class="auth-footnote"><span><i></i> NO CARD REQUIRED</span><span class="auth-legal"><a href="terms.html">Terms</a> · <a href="privacy.html">Privacy</a> · <a href="contact.html">Help</a></span></div>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="auth-bootstrap.js?v=20261120-1"></script>
+</body>
+</html>

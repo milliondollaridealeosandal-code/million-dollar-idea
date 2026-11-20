@@ -1,4 +1,4 @@
-import { firebaseConfigured, subscribeAuth, isMdiAdmin, reauthenticateMdiAdmin, startMdiAdminIdleTimeout, adminListFounderVerifications, adminReviewFounderVerification } from './firebase-client.js?v=20261119-1';
+import { firebaseConfigured, subscribeAuth, ensureMdiAdmin, reauthenticateMdiAdmin, adminSignsInWithPassword, startMdiAdminIdleTimeout, adminListFounderVerifications, adminReviewFounderVerification } from './firebase-client.js?v=20261120-4';
 
 const $ = selector => document.querySelector(selector);
 const gate = $('#adminGate');
@@ -52,7 +52,7 @@ function render() {
 }
 
 async function load(user) {
-  if (!await isMdiAdmin(user)) { showGate('This page could not be found.', true); return; }
+  if (!await ensureMdiAdmin(user)) { showGate('This page could not be found.', true); return; }
   startMdiAdminIdleTimeout('admin-founders.html');
   try {
     const result = await adminListFounderVerifications('all');
@@ -86,6 +86,7 @@ function openDecision(row, nextDecision) {
   $('#confirmVerifyAction').textContent = { approve: 'Approve founder', reject: 'Reject request', revoke: 'Revoke verification' }[decision];
   $('#confirmVerifyAction').classList.toggle('danger-admin', decision !== 'approve');
   $('#verifyActionStatus').textContent = '';
+  delete $('#verifyPasswordWrap').dataset.google;
   dialog.showModal();
 }
 
@@ -113,6 +114,9 @@ form.addEventListener('submit', async event => {
     if (!passwordWrap.hidden) {
       if (!form.elements.password.value) { status.textContent = 'Enter your admin password to confirm.'; form.elements.password.focus(); return; }
       await reauthenticateMdiAdmin(form.elements.password.value);
+    } else if (passwordWrap.dataset.google) {
+      await reauthenticateMdiAdmin('');
+      delete passwordWrap.dataset.google;
     }
     await adminReviewFounderVerification(selected.uid, decision, note);
     dialog.close();
@@ -120,7 +124,10 @@ form.addEventListener('submit', async event => {
     toast({ approve: 'Founder verified and notified.', reject: 'Request rejected and founder notified.', revoke: 'Verification revoked and founder notified.' }[decision]);
     await load(window.mdiCurrentUser);
   } catch (error) {
-    if (error.status === 401) {
+    if (error.status === 401 && !adminSignsInWithPassword()) {
+      passwordWrap.dataset.google = '1';
+      status.textContent = 'For safety, click the button again and confirm with your Google account.';
+    } else if (error.status === 401) {
       passwordWrap.hidden = false;
       status.textContent = 'For safety, re-enter your admin password to confirm this decision.';
       form.elements.password.focus();

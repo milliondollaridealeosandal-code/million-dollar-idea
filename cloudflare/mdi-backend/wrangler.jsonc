@@ -1,0 +1,16 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "mdi-backend",
+  "account_id": "adbb740bc55f519cb2acb1191ef7080f",
+  "main": "index.ts",
+  "compatibility_date": "2026-10-24",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "vars": {
+    "FIREBASE_PROJECT_ID": "milliondollaridea-96f8c",
+    "FIREBASE_DATABASE_URL": "https://milliondollaridea-96f8c-default-rtdb.firebaseio.com",
+    "ADMIN_EMAILS": "milliondollaridea.admin@gmail.com",
+    "MDI_ALLOWED_ORIGINS": "https://milliondollaridea.online,https://www.milliondollaridea.online,https://milliondollaridea-96f8c.web.app,https://milliondollaridea-96f8c.firebaseapp.com,http://localhost:3000,http://127.0.0.1:3000,http://localhost:3100,http://127.0.0.1:3100,http://localhost:3101,http://127.0.0.1:3101,http://localhost:3102,http://127.0.0.1:3102"
+  }
+}

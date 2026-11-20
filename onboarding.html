@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <script src="canonical-origin.js?v=20261029-1"></script>
+
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#11120f" />
+  <title>Set Up Your MDI Profile | MILLION DOLLAR IDEA</title>
+    <meta name="description" content="Set up your private MILLION DOLLAR IDEA profile and choose how you want to take part in a startup team." />
+    <meta name="robots" content="noindex,nofollow" />
+    <link rel="icon" type="image/svg+xml" href="/mdi-logo.svg" />
+  
+  <link rel="stylesheet" href="workspace.css" />
+  <link rel="stylesheet" href="onboarding.css" />
+  <link rel="stylesheet" href="site-theme.css?v=20261024-5" />
+</head>
+<body class="onboarding-page">
+  <main class="onboarding-wrap">
+    <a class="brand" href="index.html" aria-label="Million Dollar Idea home"><span class="brand-mark"><i></i><i></i><i></i></span><span>MILLION<br /><b>DOLLAR IDEA</b></span></a>
+    <section class="onboarding-card" aria-labelledby="onboardingTitle">
+      <div class="eyebrow"><span class="live-indicator"></span> YOUR MDI PROFILE <span class="eyebrow-divider">/</span> 01</div>
+      <h1 id="onboardingTitle">Make your space yours<span class="lime-period">.</span></h1>
+      <p class="onboarding-intro">Your account is ready. Tell us how you want to take part in the MDI community.</p>
+      <form id="founderProfileForm" class="workspace-form onboarding-form" novalidate>
+        <label for="founderName">First and last name<input id="founderName" name="displayName" autocomplete="name" minlength="2" maxlength="80" required placeholder="e.g. Aarav Shah" /></label>
+        <fieldset class="role-choice">
+          <legend>Are you a founder?</legend>
+          <label class="choice-option"><input type="radio" name="isFounder" value="yes" required /><span><strong>Yes, I’m a founder</strong><small>I’m building or preparing to launch a startup.</small></span></label>
+          <label class="choice-option"><input type="radio" name="isFounder" value="no" required /><span><strong>No, I’m here to contribute</strong><small>I want to bring my skills to a startup team.</small></span></label>
+        </fieldset>
+        <section class="conditional-fields" id="founderFields" aria-labelledby="founderFieldsTitle">
+          <h2 id="founderFieldsTitle">Your startup</h2>
+          <label for="startupName">Startup or idea name<input id="startupName" name="startupName" autocomplete="organization" minlength="2" maxlength="100" required placeholder="What are you building?" /></label>
+          <label for="founderStage">Where are you now?<select id="founderStage" name="founderStage" required><option value="idea">Idea</option><option value="building">Building</option><option value="validation">MVP</option><option value="launch">Launch</option></select></label>
+          <label for="founderSector">Startup industry<select id="founderSector" name="sector" required><option value="" selected disabled>Choose an industry</option><option value="AI &amp; data">AI &amp; data</option><option value="Software &amp; SaaS">Software &amp; SaaS</option><option value="Finance &amp; fintech">Finance &amp; fintech</option><option value="Healthcare &amp; biotech">Healthcare &amp; biotech</option><option value="Education &amp; learning">Education &amp; learning</option><option value="Consumer &amp; retail">Consumer &amp; retail</option><option value="Climate &amp; energy">Climate &amp; energy</option><option value="Food &amp; agriculture">Food &amp; agriculture</option><option value="Media &amp; entertainment">Media &amp; entertainment</option><option value="Mobility &amp; logistics">Mobility &amp; logistics</option><option value="Manufacturing &amp; hardware">Manufacturing &amp; hardware</option><option value="Real estate &amp; construction">Real estate &amp; construction</option><option value="Professional services">Professional services</option><option value="Other">Other</option></select></label>
+        </section>
+        <section class="conditional-fields" id="contributorFields" aria-labelledby="contributorFieldsTitle" hidden>
+          <h2 id="contributorFieldsTitle">How would you like to contribute?</h2>
+          <p class="role-hint">Choose every role or skill that fits. You can update this later.</p>
+          <label for="startupCode">Have a startup code? <span class="optional-label">Optional</span><input id="startupCode" name="startupCode" autocomplete="off" autocapitalize="characters" maxlength="16" placeholder="MDI-ABCD-EFGH" aria-describedby="startupCodeHint" /><small id="startupCodeHint">Enter a founder’s code to join their active startup directly. You can also join later from your profile.</small></label>
+          <fieldset class="skills-group"><legend>Product, design &amp; technology</legend><div class="skills-grid">
+            <label><input type="checkbox" name="skills" value="Software development" /> Software developer / engineer</label><label><input type="checkbox" name="skills" value="AI and machine learning" /> AI / machine learning</label><label><input type="checkbox" name="skills" value="Web development" /> Web development</label><label><input type="checkbox" name="skills" value="Mobile development" /> Mobile app development</label><label><input type="checkbox" name="skills" value="Product management" /> Product manager</label><label><input type="checkbox" name="skills" value="UI and UX design" /> UI / UX designer</label><label><input type="checkbox" name="skills" value="Quality assurance" /> QA / testing</label><label><input type="checkbox" name="skills" value="Data and analytics" /> Data analyst / scientist</label><label><input type="checkbox" name="skills" value="DevOps and security" /> DevOps / cybersecurity</label>
+          </div></fieldset>
+          <fieldset class="skills-group"><legend>Research &amp; strategy</legend><div class="skills-grid">
+            <label><input type="checkbox" name="skills" value="Market research" /> Market researcher</label><label><input type="checkbox" name="skills" value="User research" /> User researcher</label><label><input type="checkbox" name="skills" value="Business analysis" /> Business analyst</label><label><input type="checkbox" name="skills" value="Industry expertise" /> Industry expert</label>
+          </div></fieldset>
+          <fieldset class="skills-group"><legend>Marketing, sales &amp; community</legend><div class="skills-grid">
+            <label><input type="checkbox" name="skills" value="Marketing and growth" /> Marketing / growth</label><label><input type="checkbox" name="skills" value="Content and copywriting" /> Content / copywriting</label><label><input type="checkbox" name="skills" value="Social media" /> Social media</label><label><input type="checkbox" name="skills" value="SEO" /> SEO</label><label><input type="checkbox" name="skills" value="Brand and graphic design" /> Brand / graphic design</label><label><input type="checkbox" name="skills" value="Sales and business development" /> Sales / business development</label><label><input type="checkbox" name="skills" value="Partnerships" /> Partnerships</label><label><input type="checkbox" name="skills" value="Customer success" /> Customer success</label>
+          </div></fieldset>
+          <fieldset class="skills-group"><legend>Operations &amp; business support</legend><div class="skills-grid">
+            <label><input type="checkbox" name="skills" value="Operations management" /> Operations manager</label><label><input type="checkbox" name="skills" value="Project management" /> Project manager</label><label><input type="checkbox" name="skills" value="Finance and accounting" /> Finance / accounting</label><label><input type="checkbox" name="skills" value="Legal and compliance" /> Legal / compliance</label><label><input type="checkbox" name="skills" value="People and recruiting" /> HR / recruiting</label><label><input type="checkbox" name="skills" value="Administration" /> Administration</label><label><input type="checkbox" name="skills" value="Fundraising and investor relations" /> Fundraising / investor relations</label><label><input type="checkbox" name="skills" value="Founder or executive support" /> Founder / executive support</label>
+          </div></fieldset>
+          <label for="otherSkill">Another skill or role <span class="optional-label">Optional</span><input id="otherSkill" name="otherSkill" maxlength="80" placeholder="Add a role not listed above" /></label>
+        </section>
+        <label for="founderUsername">Your MDI username<span class="username-input"><span>@</span><input id="founderUsername" name="username" autocomplete="username" minlength="3" maxlength="20" pattern="[A-Za-z0-9_]{3,20}" required placeholder="aarav_shah" /></span><small>Choose a unique handle using 3–20 letters, numbers, or underscores.</small></label>
+        <p class="onboarding-feedback" id="profileStatus" role="status" aria-live="polite"></p>
+        <div class="onboarding-actions"><button class="primary-cta" type="submit" id="saveFounderProfile"><span class="button-label">Save profile &amp; continue</span><span aria-hidden="true">↗</span></button><small>Your handle is reserved across MDI. Your email stays private.</small></div>
+      </form>
+      <div class="onboarding-next"><span>YOUR NEXT STEP</span><p>Founders receive a unique startup code to share their idea. Contributors can browse Founder Connect or apply to a startup.</p></div>
+      <section class="founder-code-result" id="founderCodeResult" hidden aria-live="polite">
+        <span class="eyebrow"><span class="live-indicator"></span> YOUR UNIQUE STARTUP CODE</span>
+        <p>This code uniquely identifies your startup. People can find it in Founder Connect after you publish your listing.</p>
+        <div class="founder-code-row"><output id="founderCodeValue"></output><button class="secondary-button" id="copyFounderCode" type="button">Copy code</button></div>
+        <a class="primary-cta" id="continueWithFounderCode" href="profile.html">Continue to your profile <span aria-hidden="true">↗</span></a>
+      </section>
+    </section>
+  </main>
+  <script type="module" src="onboarding.js?v=20261120-1"></script>
+</body>
+</html>

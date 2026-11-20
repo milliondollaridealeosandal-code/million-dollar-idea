@@ -1305,15 +1305,29 @@ async function respondTeamJoin(uid: string, data: any) {
   return { status: "declined", teamId: request.teamId, teamName: team.name };
 }
 
+function adminAllowlist() {
+  const allowlist = envValue("ADMIN_EMAILS") || envValue("MDI_ADMIN_EMAILS") || "milliondollaridea.admin@gmail.com";
+  return new Set(allowlist.split(",").map(value => value.trim().toLowerCase()).filter(Boolean));
+}
+
+// Bootstrap: an account whose verified email is on the server-side ADMIN_EMAILS list is
+// given the admin claim and allowlist record here, by the trusted backend. The browser
+// can never grant this; it only asks, and the Worker checks its own configuration.
 async function claimMdiAdminAccess(uid: string, tokenClaims: Record<string, unknown>) {
-  await requireMdiAdmin({ uid, claims: tokenClaims });
-  return { admin: true };
+  const email = text(tokenClaims?.email, 254).toLowerCase();
+  if (!email || tokenClaims?.email_verified !== true || !adminAllowlist().has(email)) throw new BackendError(404, "This page could not be found.");
+  const user = await lookupUser(uid);
+  if (text(user.email, 254).toLowerCase() !== email || user.emailVerified !== true) throw new BackendError(404, "This page could not be found.");
+  let granted = false;
+  if (user.customClaims?.mdiAdmin !== true) { await setCustomClaims(uid, { ...user.customClaims, mdiAdmin: true }); granted = true; }
+  if ((await read("mdiAdmins/" + uid)) !== true) { await write("mdiAdmins/" + uid, true); granted = true; }
+  if (granted) await write("mdiAdminAudit/" + adminAuditId(), { actorUid: uid, actorEmail: email, action: "grant_admin", entity: "admin", entityId: uid, details: { source: "ADMIN_EMAILS" }, at: Date.now() });
+  return { admin: true, granted };
 }
 
 async function requireMdiAdmin(identity: { uid: string; claims?: Record<string, unknown> }, recent = false) {
   const email = text(identity.claims?.email, 254).toLowerCase();
-  const allowlist = envValue("ADMIN_EMAILS") || envValue("MDI_ADMIN_EMAILS") || "mdi@mdi.online";
-  const admins = new Set(allowlist.split(",").map(value => value.trim().toLowerCase()).filter(Boolean));
+  const admins = adminAllowlist();
   const emailVerified = identity.claims?.email_verified === true;
   const claim = identity.claims?.mdiAdmin === true;
   const allowlistRecord = await read(`mdiAdmins/${identity.uid}`);
@@ -1367,6 +1381,11 @@ async function publicEventDetails(request: Request, slug: string) {
   if (!id || !publicEvent || (publicEvent as any).status === "draft") throw new BackendError(404, "This event is not available.");
   let identity: { uid: string } | null = null;
   if (request.headers.has("Authorization")) identity = await authenticate(request);
+  const query = new URL(request.url).searchParams;
+  if (query.get("view") === "1") {
+    const visitorId = /^[a-z0-9]{16,32}$/.test(query.get("vid") || "") ? String(query.get("vid")) : "";
+    await trackEventView(id, identity?.uid || null, visitorId).catch((error) => console.error("Event view could not be counted.", error instanceof Error ? error.message : "unknown"));
+  }
   const [registration, pending] = identity ? await Promise.all([read(`mdiEventRegistrations/${identity.uid}/${id}`), read(`mdiEventPendingOrders/${identity.uid}/${id}`)]) : [null, null];
   const registered = registration?.status === "registered";
   const privateEvent = registered ? await read("mdiEvents/" + id) : null;
@@ -1375,7 +1394,9 @@ async function publicEventDetails(request: Request, slug: string) {
   event.isFull = event.capacity != null && event.registrationCount >= Number(event.capacity);
   event.registered = registered;
   if (registered) event.myRegistration = { planName: text(registration.planName, 60) || "General entry", amountInr: Number(registration.amountInr) || 0, paymentStatus: text(registration.paymentStatus, 20) || "free", email: text(registration.email, 254) };
-  else if (pending?.orderId) event.pendingPayment = { orderId: text(pending.orderId, 100), planName: text(pending.planName, 60), amountInr: Number(pending.amountInr) || 0 };
+  else if (registration?.status === "refunded") event.refundedTicket = { planName: text(registration.planName, 60), amountInr: Number(registration.amountInr) || 0 };
+  if (registered && event.myRegistration) { event.myRegistration.refundStatus = text(registration.refundStatus, 20); event.myRegistration.refundNote = text(registration.refundNote, 500); }
+  if (!registered && pending?.orderId) event.pendingPayment = { orderId: text(pending.orderId, 100), planName: text(pending.planName, 60), amountInr: Number(pending.amountInr) || 0 };
   return { event, registered };
 }
 
@@ -1658,6 +1679,175 @@ async function broadcastEventMessage(admin: { uid: string; email: string }, id: 
   return { recipients: attendees.length, delivered, emailConfigured: Boolean(envValue("RESEND_API_KEY")), event: workerEventObject(event, true) };
 }
 
+function istDay(value: number | string | Date = new Date()) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(value));
+}
+
+async function trackEventView(id: string, uid: string | null, visitorId: string) {
+  const base = "mdiEventStats/" + id;
+  const inc = { ".sv": { increment: 1 } };
+  const updates: Record<string, unknown> = { [base + "/views"]: inc, [base + "/daily/" + istDay() + "/views"]: inc };
+  const [seenVisitor, seenViewer, unique] = await Promise.all([
+    visitorId ? read(base + "/visitors/" + visitorId) : Promise.resolve(null),
+    uid ? read(base + "/viewers/" + uid) : Promise.resolve(null),
+    read(base + "/uniqueVisitors"),
+  ]);
+  if (visitorId && !seenVisitor && Number(unique || 0) < 50000) { updates[base + "/visitors/" + visitorId] = true; updates[base + "/uniqueVisitors"] = inc; }
+  if (uid && !seenViewer) { updates[base + "/viewers/" + uid] = Date.now(); updates[base + "/signedInViewers"] = inc; }
+  await patch(updates);
+}
+
+async function requestMdiEventRefund(uid: string, data: any) {
+  const id = requireId(data.eventId, "MDI event");
+  const reason = text(data.reason, 500);
+  if (reason.length < 10) throw new BackendError(400, "Tell us briefly why you need a refund (at least 10 characters).");
+  const registration = await read(`mdiEventRegistrations/${uid}/${id}`);
+  if (!registration || registration.status !== "registered") throw new BackendError(404, "You don't have a ticket for this event.");
+  if (registration.paymentStatus !== "paid") throw new BackendError(400, "Only paid tickets can be refunded. Free tickets can be cancelled.");
+  if (["requested", "processing", "refunded"].includes(registration.refundStatus)) throw new BackendError(409, "A refund request for this ticket is already being handled.");
+  const now = Date.now();
+  const updates: Record<string, unknown> = {};
+  for (const path of [`mdiEventRegistrations/${uid}/${id}`, `mdiEventRegistrationsByEvent/${id}/${uid}`]) {
+    updates[path + "/refundStatus"] = "requested"; updates[path + "/refundReason"] = reason; updates[path + "/refundRequestedAt"] = now;
+    updates[path + "/refundNote"] = null;
+  }
+  await patch(updates);
+  const event = await read("mdiEvents/" + id);
+  if (event?.contactEmail) await sendMdiEmail(text(event.contactEmail, 254), `Refund request: ${event.title}`, `${registration.name} (${registration.email}) asked for a refund of ${inr(Number(registration.amountInr) || 0)} for ${event.title}.\n\nReason: ${reason}\n\nPayment ID: ${registration.paymentId || "—"}\n\nApprove or decline it in Admin → Events → Dashboard. Approving sends the money back through Razorpay.`, "https://milliondollaridea.online/admin-events.html", "Open event admin");
+  return { refundStatus: "requested" };
+}
+
+async function decideEventRefund(admin: { uid: string; email: string }, id: string, prior: any, data: any) {
+  const attendeeUid = requireId(data.uid, "attendee");
+  const decision = text(data.decision, 20);
+  const note = text(data.note, 500);
+  if (!["refunded", "declined"].includes(decision)) throw new BackendError(400, "Choose refund or decline.");
+  if (decision === "declined" && note.length < 5) throw new BackendError(400, "Tell the attendee why the refund was declined.");
+  const eventPath = `mdiEventRegistrationsByEvent/${id}/${attendeeUid}`;
+  const userPath = `mdiEventRegistrations/${attendeeUid}/${id}`;
+  // Claim the request first so two admins can't refund the same ticket twice.
+  const claim = await transaction(eventPath, (current) => current && current.refundStatus === "requested" ? { ...current, refundStatus: decision === "refunded" ? "processing" : "requested" } : undefined);
+  if (!claim.committed) throw new BackendError(409, "This refund request is no longer waiting for a decision.");
+  const registration = claim.value;
+  const now = Date.now();
+  const amountInr = Number(registration.amountInr) || 0;
+  let refund: any = null;
+  if (decision === "refunded") {
+    const paymentId = text(registration.paymentId, 100);
+    try {
+      if (!/^pay_[A-Za-z0-9]+$/.test(paymentId) || amountInr <= 0) throw new BackendError(400, "This ticket has no Razorpay payment to refund.");
+      refund = await razorpayApi("/payments/" + encodeURIComponent(paymentId) + "/refund", "POST", {
+        amount: Math.round(amountInr * 100), speed: "normal",
+        receipt: ("mdi-rf-" + id.slice(0, 12) + "-" + attendeeUid.slice(0, 10)).slice(0, 40),
+        notes: { mdi_purpose: "event_refund", event_id: id, firebase_uid: attendeeUid },
+      });
+      if (!refund?.id) throw new BackendError(502, "Razorpay did not confirm the refund.");
+    } catch (error) {
+      await patch({ [eventPath + "/refundStatus"]: "requested", [userPath + "/refundStatus"]: "requested" });
+      if (error instanceof BackendError && error.status === 400) throw error;
+      throw new BackendError(502, "Razorpay could not start this refund. Check the payment in your Razorpay dashboard and try again. Nothing was refunded.");
+    }
+  }
+  const updates: Record<string, unknown> = {};
+  for (const path of [userPath, eventPath]) {
+    updates[path + "/refundStatus"] = decision; updates[path + "/refundNote"] = note; updates[path + "/refundDecidedAt"] = now; updates[path + "/refundDecidedBy"] = admin.email;
+    if (decision === "refunded") {
+      updates[path + "/status"] = "refunded";
+      updates[path + "/razorpayRefundId"] = String(refund.id);
+      updates[path + "/razorpayRefundStatus"] = text(refund.status, 20) || "pending";
+    }
+  }
+  if (decision === "refunded") await changeEventCapacity(id, attendeeUid, "cancel").catch(() => {});
+  await patch(updates);
+  const title = decision === "refunded" ? "Refund started" : "Refund request declined";
+  const message = decision === "refunded"
+    ? `Your refund of ${inr(amountInr)} for ${prior.title} has been sent through Razorpay (refund ID ${refund.id}). It goes back to your original payment method, usually within 5–7 working days.${note ? "\n\n" + note : ""}`
+    : `Your refund request for ${prior.title} was declined.\n\n${note}\n\nYour ticket is still valid.`;
+  await patch({ [`mdiNotifications/${attendeeUid}/${adminAuditId()}`]: { type: "event_refund_" + decision, title, message: message.slice(0, 500), eventId: id, eventTitle: prior.title, createdAt: now, read: false } });
+  await sendMdiEmail(text(registration.email, 254), `${title}: ${prior.title}`, `Hi ${text(registration.name, 100)},\n\n${message}${eventContactLine(prior) ? "\n\n" + eventContactLine(prior) : ""}`, "https://milliondollaridea.online/my-tickets.html", "See your tickets");
+  await writeAdminAudit(admin, "refund_" + decision, "event_registration", id, { attendeeUid, amountInr, razorpayRefundId: refund?.id || null });
+  return { refundStatus: decision, razorpayRefundId: refund?.id || null, razorpayRefundStatus: refund?.status || null };
+}
+
+async function listMyEventTickets(uid: string) {
+  const rows = await read("mdiEventRegistrations/" + uid) || {};
+  const tickets = await Promise.all(Object.entries(rows).map(async ([eventId, row]: [string, any]) => {
+    const event = await read("mdiPublicEvents/" + eventId) || {};
+    let refundState = text(row.razorpayRefundStatus, 20);
+    if (row.razorpayRefundId && refundState && refundState !== "processed" && refundState !== "failed") {
+      try {
+        const refund = await razorpayApi("/refunds/" + encodeURIComponent(String(row.razorpayRefundId)), "GET");
+        if (refund?.status && refund.status !== refundState) {
+          refundState = text(refund.status, 20);
+          await patch({ [`mdiEventRegistrations/${uid}/${eventId}/razorpayRefundStatus`]: refundState, [`mdiEventRegistrationsByEvent/${eventId}/${uid}/razorpayRefundStatus`]: refundState });
+        }
+      } catch { /* show the last known status */ }
+    }
+    const ended = Date.parse(event.endDatetime || "") < Date.now();
+    return {
+      eventId, title: text(event.title || "MDI event", 160), slug: text(event.slug, 150), startDatetime: event.startDatetime || "", timezone: event.timezone || "Asia/Kolkata", eventStatus: text(event.status, 20),
+      planName: text(row.planName, 60) || "General entry", amountInr: Number(row.amountInr) || 0, paymentStatus: text(row.paymentStatus, 20) || "free", paymentId: text(row.paymentId, 100),
+      status: text(row.status, 20) || "registered", registeredAt: Number(row.registeredAt) || 0,
+      refundStatus: text(row.refundStatus, 20), refundReason: text(row.refundReason, 500), refundNote: text(row.refundNote, 500),
+      refundRequestedAt: Number(row.refundRequestedAt) || 0, refundDecidedAt: Number(row.refundDecidedAt) || 0,
+      razorpayRefundId: text(row.razorpayRefundId, 100), razorpayRefundStatus: refundState,
+      canRequestRefund: row.status === "registered" && row.paymentStatus === "paid" && !["requested", "processing", "refunded"].includes(row.refundStatus) && (!ended || event.status === "cancelled"),
+    };
+  }));
+  return { tickets: tickets.sort((a, b) => Date.parse(b.startDatetime || "0") - Date.parse(a.startDatetime || "0")) };
+}
+
+async function eventStats(admin: { uid: string; email: string }, id: string, event: any) {
+  const [stats, regRows, paymentRows, broadcastRows, count] = await Promise.all([
+    Promise.all(["views", "uniqueVisitors", "signedInViewers", "daily"].map((key) => read("mdiEventStats/" + id + "/" + key)))
+      .then(([views, uniqueVisitors, signedInViewers, dailyRows]) => ({ views, uniqueVisitors, signedInViewers, daily: dailyRows }))
+      .catch(() => null) as Promise<any>,
+    read("mdiEventRegistrationsByEvent/" + id), read("mdiEventPayments/" + id), read("mdiEventBroadcasts/" + id), read("mdiEventCounts/" + id),
+  ]);
+  const all = Object.entries(regRows || {}).map(([uid, row]: [string, any]) => ({ uid, ...row }));
+  const plans = eventPlans(event).map((plan: any) => ({ id: plan.id, name: plan.name, priceInr: Number(plan.priceInr) || 0, registrations: 0, paid: 0, revenueInr: 0, refunded: 0 }));
+  const planFor = (row: any) => plans.find((plan) => plan.id === row.planId) || plans.find((plan) => plan.name === row.planName) || plans[0];
+  for (const row of all) {
+    const plan = planFor(row);
+    if (row.status === "refunded") { plan.refunded += 1; continue; }
+    plan.registrations += 1;
+    if (row.paymentStatus === "paid") { plan.paid += 1; plan.revenueInr += Number(row.amountInr) || 0; }
+  }
+  const active = all.filter((row) => row.status === undefined || row.status === "registered");
+  const refunds = all.filter((row) => row.refundStatus).map((row) => ({
+    uid: row.uid, name: text(row.name, 100), email: text(row.email, 254), planName: text(row.planName, 60), amountInr: Number(row.amountInr) || 0,
+    paymentId: text(row.paymentId, 100), reason: text(row.refundReason, 500), status: text(row.refundStatus, 20), note: text(row.refundNote, 500),
+    razorpayRefundId: text(row.razorpayRefundId, 100), razorpayRefundStatus: text(row.razorpayRefundStatus, 20),
+    requestedAt: Number(row.refundRequestedAt) || 0, decidedAt: Number(row.refundDecidedAt) || 0,
+  })).sort((a, b) => b.requestedAt - a.requestedAt);
+  const payments = Object.values(paymentRows || {}) as any[];
+  const daily: Record<string, { views: number; registrations: number }> = {};
+  for (const [day, row] of Object.entries(stats?.daily || {}) as [string, any][]) daily[day] = { views: Number(row?.views) || 0, registrations: 0 };
+  for (const row of all) { if (!row.registeredAt) continue; const day = istDay(Number(row.registeredAt)); daily[day] = daily[day] || { views: 0, registrations: 0 }; daily[day].registrations += 1; }
+  const registrations = active.map((row) => ({
+    name: text(row.name, 100), email: text(row.email, 254), phone: text(row.phone, 24), stage: EVENT_STAGES[text(row.stage, 20)] || text(row.projectName, 120),
+    planName: text(row.planName, 60) || "General entry", amountInr: Number(row.amountInr) || 0, paymentStatus: text(row.paymentStatus, 20) || "free",
+    paymentId: text(row.paymentId, 100), refundStatus: text(row.refundStatus, 20), registeredAt: Number(row.registeredAt) || 0,
+  })).sort((a, b) => b.registeredAt - a.registeredAt);
+  await writeAdminAudit(admin, "view_stats", "event", id, { registrations: registrations.length });
+  return {
+    event: workerEventObject(event, true),
+    totals: {
+      views: Number(stats?.views) || 0, uniqueVisitors: Number(stats?.uniqueVisitors) || 0, signedInViewers: Number(stats?.signedInViewers) || 0,
+      checkoutsStarted: payments.length, checkoutsAbandoned: payments.filter((row) => row?.status === "awaiting_payment").length,
+      registrations: active.length, free: active.filter((row) => row.paymentStatus !== "paid").length, paid: active.filter((row) => row.paymentStatus === "paid").length,
+      revenueInr: plans.reduce((sum, plan) => sum + plan.revenueInr, 0),
+      refundsRequested: refunds.filter((row) => row.status === "requested").length, refundsApproved: refunds.filter((row) => row.status === "refunded").length,
+      refundsDeclined: refunds.filter((row) => row.status === "declined").length, refundedInr: refunds.filter((row) => row.status === "refunded").reduce((sum, row) => sum + row.amountInr, 0),
+      paidNotSeated: payments.filter((row) => row?.status === "paid_event_full").length,
+      capacity: event.capacity == null ? null : Number(event.capacity), seatsTaken: Number(count?.count ?? count) || active.length,
+    },
+    plans, refunds, registrations,
+    daily: Object.entries(daily).map(([day, row]) => ({ day, ...row })).sort((a, b) => a.day.localeCompare(b.day)).slice(-60),
+    broadcasts: Object.values(broadcastRows || {}).sort((a: any, b: any) => Number(b.sentAt) - Number(a.sentAt)).slice(0, 10),
+  };
+}
+
 async function adminListEvents(admin: { uid: string; email: string }) {
   const records = await read("mdiEvents") || {};
   const events = await Promise.all(Object.entries(records).map(async ([id, event]: [string, any]) => {
@@ -1725,6 +1915,8 @@ async function adminEventAction(admin: { uid: string; email: string }, action: s
     return { registrations, paymentIssues, broadcasts, revenueInr: registrations.reduce((sum, row) => sum + (row.paymentStatus === "paid" ? row.amountInr : 0), 0) };
   }
   if (action === "broadcast") return broadcastEventMessage(admin, id, prior, data);
+  if (action === "stats") return eventStats(admin, id, prior);
+  if (action === "refund_decision") return decideEventRefund(admin, id, prior, data);
   if (action === "publish") {
     const event = validateAdminEvent({ ...prior, status: "published" });
     const now = Date.now();
@@ -2350,7 +2542,7 @@ async function dispatch(action: string, identity: { uid: string; claims?: Record
     case "claimMdiAdminAccess": return claimMdiAdminAccess(identity.uid, identity.claims || {});
     case "adminListEvents": return adminListEvents(await requireMdiAdmin(identity));
     case "adminSaveEvent": return adminSaveEvent(await requireMdiAdmin(identity), data, text(data.eventId, 128));
-    case "adminEventAction": return adminEventAction(await requireMdiAdmin(identity, ["delete", "cancel", "broadcast"].includes(text(data.operation, 20))), text(data.operation, 20), data);
+    case "adminEventAction": return adminEventAction(await requireMdiAdmin(identity, ["delete", "cancel", "broadcast", "refund_decision"].includes(text(data.operation, 20))), text(data.operation, 20), data);
     case "adminListStartups": return adminListStartups(await requireMdiAdmin(identity));
     case "adminRemoveStartup": return adminRemoveStartup(await requireMdiAdmin(identity, true), data);
     case "adminRestoreStartup": return adminRestoreStartup(await requireMdiAdmin(identity, true), data);
@@ -2380,6 +2572,8 @@ async function dispatch(action: string, identity: { uid: string; claims?: Record
     case "cancelMdiEventRegistration": return cancelMdiEventRegistration(identity.uid, data);
     case "createMdiEventOrder": return createMdiEventOrder(identity.uid, data);
     case "verifyMdiEventPayment": return verifyMdiEventPayment(identity.uid, data);
+    case "requestMdiEventRefund": return requestMdiEventRefund(identity.uid, data);
+    case "listMyEventTickets": return listMyEventTickets(identity.uid);
     case "createMdiConversation": return createMdiConversation(identity.uid, data);
     case "sendMdiMessage": return sendMdiMessage(identity.uid, data);
     case "markMdiConversationRead": return markMdiConversationRead(identity.uid, data);

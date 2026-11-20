@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <script src="canonical-origin.js?v=20261029-1"></script>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><meta name="theme-color" content="#0b0c0a" />
+  <title>My tickets &amp; refunds | MILLION DOLLAR IDEA</title>
+  <meta name="robots" content="noindex,nofollow" />
+  <link rel="icon" type="image/svg+xml" href="/mdi-logo.svg" />
+  <link rel="stylesheet" href="profile.css" />
+  <link rel="stylesheet" href="site-theme.css?v=20261115-1" />
+  <link rel="stylesheet" href="my-tickets.css?v=20261120-1" />
+  <script type="module" src="mdi-access.js?v=20261119-1"></script>
+  <script type="module" src="my-tickets.js?v=20261120-1"></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar" aria-label="Profile navigation"><a class="brand" href="index.html" aria-label="MILLION DOLLAR IDEA home"><span class="brand-mark"><i></i><i></i><i></i></span><span>MILLION<br><b>DOLLAR IDEA</b></span></a><div class="sidebar-label">YOUR SPACE</div><a class="side-link" href="workspace.html" data-member-only><span class="side-icon">⌂</span>Workspace</a><a class="side-link" href="profile.html"><span class="side-icon">◎</span>My profile</a><a class="side-link active" href="my-tickets.html" aria-current="page"><span class="side-icon">▤</span>My tickets &amp; refunds</a><a class="side-link" href="events.html"><span class="side-icon">◷</span>Events</a><div class="sidebar-foot"><b id="sideName">Signed in</b><span id="sideEmail">MDI account</span></div></aside>
+    <div class="main"><header class="topbar"><div class="crumb"><span>MDI</span><b>/</b><a href="profile.html">My profile</a><b>/</b><strong>Tickets &amp; refunds</strong></div><div class="top-actions"><a class="top-link" href="refunds.html">Refund policy ↗</a><button class="signout" id="signOutButton" type="button">Sign out ↗</button></div></header>
+      <main class="content tickets-content">
+        <section class="tickets-hero"><div class="eyebrow"><i></i> YOUR EVENT TICKETS</div><h1>Tickets &amp; refunds<span class="name-period">.</span></h1><p>Every MDI event you've registered for, what you paid, and the status of any refund. Refunds go back to your original payment method through Razorpay.</p></section>
+        <section class="tickets-summary" id="ticketSummary" aria-label="Summary"></section>
+        <p class="tickets-status" id="ticketStatus" role="status" aria-live="polite">Loading your tickets…</p>
+        <section class="ticket-list" id="ticketList" aria-label="Your tickets"></section>
+      </main>
+    </div>
+  </div>
+  <dialog class="ticket-dialog" id="refundDialog" aria-labelledby="refundDialogTitle"><form id="refundForm" novalidate><button type="button" class="ticket-dialog-close" data-close aria-label="Close">×</button><p class="eyebrow"><i></i> REFUND REQUEST</p><h2 id="refundDialogTitle">Request a refund</h2><p id="refundDialogCopy" class="ticket-dialog-copy"></p><label>Why do you need a refund?<textarea name="reason" rows="4" maxlength="500" required placeholder="For example: I can't attend on the new date."></textarea></label><p class="ticket-dialog-note">Our <a href="refunds.html" target="_blank" rel="noopener">refund policy</a>: full refund if you ask at least 48 hours before the event, or if MDI cancels or moves it.</p><p class="tickets-status" id="refundStatus" role="status" aria-live="polite"></p><div class="ticket-dialog-actions"><button type="button" class="button" data-close>Cancel</button><button type="submit" class="button primary" id="refundSubmit">Send request</button></div></form></dialog>
+  <div class="ticket-toast" id="ticketToast" role="status" aria-live="polite"></div>
+</body>
+</html>

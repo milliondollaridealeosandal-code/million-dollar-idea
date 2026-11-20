@@ -6,7 +6,7 @@ import { getFirestore, doc, getDoc } from 'https://www.gstatic.com/firebasejs/13
 import { getDatabase, ref as databaseRef, get, set, onValue, push, remove, update, runTransaction, query, orderByChild, equalTo } from 'https://www.gstatic.com/firebasejs/13.1.0/firebase-database.js';
 import { getStorage, ref as storageRef, uploadBytes, getDownloadURL } from 'https://www.gstatic.com/firebasejs/13.1.0/firebase-storage.js';
 import { firebaseConfig } from './firebase-config.js?v=20261024-2';
-import { cloudflareConfig } from './cloudflare-config.js?v=20261025-1';
+import { cloudflareConfig } from './cloudflare-config.js?v=20261120-1';
 import { assertWorkspaceState, createWorkspaceSeed, normalizeWorkspaceState } from './workspace-schema.js?v=20261025-2';
 
 export function founderReferenceCode(uid) {
@@ -76,13 +76,22 @@ async function callMdiBackend(action, data = {}) {
   return result.data;
 }
 
-async function fetchPublicMdiEvent(slug) {
+// Random, non-identifying ID kept in this browser only, so an event's unique visitors can be counted.
+function mdiVisitorId() {
+  try {
+    let id = localStorage.getItem('mdi-visitor-id');
+    if (!/^[a-z0-9]{16,32}$/.test(id || '')) { id = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(36).padStart(2, '0')).join('').slice(0, 20); localStorage.setItem('mdi-visitor-id', id); }
+    return id;
+  } catch { return ''; }
+}
+
+async function fetchPublicMdiEvent(slug, countView = false) {
   await authReady;
   if (!cloudflareConfig.backendUrl) throw new Error('The MDI event service is not configured.');
   const user = auth?.currentUser;
   const headers = {};
   if (user) headers.Authorization = `Bearer ${await user.getIdToken()}`;
-  const endpoint = `${cloudflareConfig.backendUrl.replace(/\/$/, '')}/public/events/${encodeURIComponent(slug)}`;
+  const endpoint = `${cloudflareConfig.backendUrl.replace(/\/$/, '')}/public/events/${encodeURIComponent(slug)}${countView ? `?view=1&vid=${mdiVisitorId()}` : ''}`;
   let response;
   try {
     response = await fetch(endpoint, { headers, cache: 'no-store' });
@@ -189,6 +198,20 @@ export function subscribePlanCatalog(callback, onError = () => {}) {
   return onValue(databaseRef(realtimeDb, 'mdiPlanCatalog'), snapshot => callback(mergePlanCatalog(snapshot.val())), onError);
 }
 
+// Admin pages: true if this account is an MDI admin. If it isn't flagged yet, ask the
+// backend once; it grants admin only to verified emails on its own ADMIN_EMAILS list.
+export async function ensureMdiAdmin(user) {
+  if (!user) return false;
+  if (await isMdiAdmin(user)) return true;
+  try {
+    await claimMdiAdminAccess();
+    return await isMdiAdmin(user);
+  } catch (error) {
+    if (error?.status && error.status !== 404 && error.status !== 403) console.warn('Admin access check failed.', error.message);
+    return false;
+  }
+}
+
 export async function claimMdiAdminAccess() {
   if (!auth?.currentUser) throw workspaceApiError('Sign in before opening MDI administration.', 401);
   const result = await callMdiBackend('claimMdiAdminAccess');
@@ -196,9 +219,22 @@ export async function claimMdiAdminAccess() {
   return result;
 }
 
+// True when the signed-in admin has an MDI password; Google-only admins confirm with a Google popup instead.
+export function adminSignsInWithPassword() {
+  return Boolean(auth?.currentUser?.providerData?.some(provider => provider.providerId === 'password'));
+}
+
 export async function reauthenticateMdiAdmin(password) {
   await authReady;
   const user = auth?.currentUser;
+  if (user && !adminSignsInWithPassword()) {
+    if (!user.providerData.some(provider => provider.providerId === 'google.com')) throw new Error('Sign out and sign in again to confirm this change.');
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ login_hint: user.email || '' });
+    await firebaseAuth.reauthenticateWithPopup(user, provider);
+    await user.getIdToken(true);
+    return;
+  }
   if (!user?.email || !password) throw new Error('Enter the password for your admin account.');
   const credential = EmailAuthProvider.credential(user.email, password);
   await reauthenticateWithCredential(user, credential);
@@ -802,7 +838,7 @@ export async function mdiDataRequest(path, method = 'GET', body) {
   }
   if (pathname.startsWith('/api/admin/')) {
     requireSignedIn();
-    const eventPath = /^\/api\/admin\/events(?:\/([A-Za-z0-9_-]+)(?:\/(publish|cancel|complete|registrations|broadcast))?)?$/.exec(pathname);
+    const eventPath = /^\/api\/admin\/events(?:\/([A-Za-z0-9_-]+)(?:\/(publish|cancel|complete|registrations|broadcast|stats|refund-decision))?)?$/.exec(pathname);
     if (eventPath) {
       const [, eventId = '', suffix = ''] = eventPath;
       if (!eventId && method === 'GET') return callMdiBackend('adminListEvents');
@@ -811,6 +847,8 @@ export async function mdiDataRequest(path, method = 'GET', body) {
       if (eventId && suffix === 'registrations' && method === 'GET') return callMdiBackend('adminEventAction', { eventId, operation: 'registrations' });
       if (eventId && suffix && ['publish', 'cancel', 'complete'].includes(suffix) && method === 'POST') return callMdiBackend('adminEventAction', { eventId, operation: suffix });
       if (eventId && suffix === 'broadcast' && method === 'POST') return callMdiBackend('adminEventAction', { ...data, eventId, operation: 'broadcast' });
+      if (eventId && suffix === 'stats' && method === 'GET') return callMdiBackend('adminEventAction', { eventId, operation: 'stats' });
+      if (eventId && suffix === 'refund-decision' && method === 'POST') return callMdiBackend('adminEventAction', { ...data, eventId, operation: 'refund_decision' });
       if (eventId && !suffix && method === 'DELETE') return callMdiBackend('adminEventAction', { eventId, operation: 'delete' });
       throw serviceError('This event action is not available.', 404);
     }
@@ -887,7 +925,16 @@ export async function mdiDataRequest(path, method = 'GET', body) {
   }
   const eventSlug = /^\/api\/events\/([a-z0-9-]+)$/.exec(pathname);
   if (eventSlug && method === 'GET') {
-    return fetchPublicMdiEvent(eventSlug[1]);
+    return fetchPublicMdiEvent(eventSlug[1], url.searchParams.get('view') === '1');
+  }
+  if (pathname === '/api/me/tickets' && method === 'GET') {
+    if (!user) throw serviceError('Sign in to see your tickets.', 401);
+    return callMdiBackend('listMyEventTickets');
+  }
+  const refundRequest = /^\/api\/events\/([^/]+)\/refund$/.exec(pathname);
+  if (refundRequest && method === 'POST') {
+    if (!user) throw serviceError('Sign in to request a refund.', 401);
+    return callMdiBackend('requestMdiEventRefund', { ...data, eventId: decodeURIComponent(refundRequest[1]) });
   }
   const payment = /^\/api\/events\/([^/]+)\/(order|payment)$/.exec(pathname);
   if (payment && method === 'POST') {

@@ -1,0 +1,55 @@
+.dash-back{display:inline-block;margin:34px 0 0;color:#b8c0b1;font-size:13px}.dash-back:hover{color:var(--lime)}
+.dash-head{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;flex-wrap:wrap;padding:18px 0 8px}
+.dash-head h1{margin:14px 0 8px;font:600 clamp(32px,4.6vw,54px)/1.02 Manrope,sans-serif;letter-spacing:-.05em}
+.dash-meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0;color:#b8c0b1;font-size:14px}
+.dash-meta .status-pill{display:inline-flex;padding:5px 9px;border:1px solid var(--line);border-radius:999px;font:9px 'DM Mono',monospace;text-transform:uppercase}
+.dash-head-actions{display:flex;gap:8px}.dash-head-actions .admin-action{display:inline-flex;align-items:center;min-height:40px;font-size:12px}
+.dash-status{margin:6px 0 16px;color:var(--muted);font-size:12px}
+.dash-kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.dash-kpi{display:grid;gap:6px;align-content:start;padding:16px;border:1px solid var(--line);border-radius:14px;background:linear-gradient(150deg,rgba(28,32,26,.92),rgba(15,17,14,.94))}
+.dash-kpi span{color:#a7b0a1;font:10px 'DM Mono',monospace;letter-spacing:.12em;text-transform:uppercase}
+.dash-kpi strong{font:700 30px/1 Manrope,sans-serif;letter-spacing:-.04em;color:var(--text)}
+.dash-kpi small{color:#aeb7a7;font-size:12px;line-height:1.4}
+.dash-kpi.is-alert{border-color:rgba(226,180,118,.5);background:linear-gradient(150deg,rgba(60,46,24,.55),rgba(15,17,14,.94))}
+.dash-kpi.is-alert span::before{content:"! ";color:#f0c98d}
+.dash-kpi-wide{grid-column:1/-1}
+.dash-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+.dash-card{margin-bottom:14px;padding:22px;border:1px solid var(--line);border-radius:17px;background:rgba(20,23,19,.92);min-width:0}
+.dash-card-head h2{margin:0;font:700 19px Manrope,sans-serif;letter-spacing:-.03em}.dash-card-head p{margin:6px 0 16px;color:var(--muted);font-size:12px;line-height:1.5}
+.dash-card-head-row{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;align-items:flex-start}
+.dash-people-tools{display:flex;gap:8px;flex-wrap:wrap}.dash-people-tools input,.dash-people-tools select{min-height:40px;padding:0 12px;border:1px solid var(--line);border-radius:9px;background:#0d100c;color:var(--text);font:12px 'DM Sans',sans-serif}
+.funnel-list{display:grid;gap:12px;margin:0;padding:0;list-style:none}
+.funnel-row{display:grid;grid-template-columns:130px minmax(0,1fr) 120px;gap:12px;align-items:center;border-radius:8px;outline-offset:4px}
+.funnel-row:focus-visible{outline:2px solid var(--lime)}
+.funnel-label{color:#d6dccf;font-size:13px}
+.funnel-track{height:22px;border-radius:4px;background:rgba(255,255,255,.04)}
+.funnel-bar{display:block;height:100%;border-radius:0 4px 4px 0;background:#b9ff3b;transition:width .5s ease}
+.funnel-row:hover .funnel-bar{filter:brightness(1.12)}
+.funnel-value{display:grid;color:var(--text);font:700 16px Manrope,sans-serif}.funnel-value small{color:var(--muted);font:400 11px 'DM Sans',sans-serif}
+.daily-chart{display:grid;grid-template-columns:28px minmax(0,1fr);gap:8px;height:190px}
+.daily-axis{display:flex;flex-direction:column;justify-content:space-between;padding-bottom:20px;color:var(--muted);font:10px 'DM Mono',monospace;text-align:right}
+.daily-bars{display:flex;align-items:stretch;gap:2px;border-bottom:1px solid rgba(255,255,255,.12);background:linear-gradient(rgba(255,255,255,.05) 1px,transparent 1px) top/100% 50%}
+.daily-col{position:relative;flex:1;display:flex;flex-direction:column;justify-content:flex-end;min-width:4px;padding-bottom:0;border-radius:4px 4px 0 0;cursor:default}
+.daily-col:hover,.daily-col:focus-visible{background:rgba(185,255,59,.06);outline:none}
+.daily-bar{display:block;width:100%;max-width:26px;margin:0 auto;border-radius:4px 4px 0 0;background:#b9ff3b;min-height:0}
+.daily-col small{position:absolute;top:100%;left:50%;transform:translateX(-50%);margin-top:4px;color:var(--muted);font-size:9px;white-space:nowrap}
+.dash-daily{padding-bottom:18px}
+.dash-table-toggle{margin-top:24px;font-size:12px;color:#c7cec0}.dash-table-toggle summary{cursor:pointer;color:var(--lime)}
+.dash-plan-table tfoot td{border-top:1px solid rgba(255,255,255,.18);color:var(--text);font-weight:700}
+.share-col{min-width:150px}.plan-share{display:inline-block;width:100px;height:8px;margin-right:8px;border-radius:4px;background:rgba(255,255,255,.06);vertical-align:middle}.plan-share span{display:block;height:100%;border-radius:4px;background:#b9ff3b}
+.refund-list{display:grid;gap:10px}
+.refund-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) auto;gap:14px;align-items:start;padding:14px;border:1px solid var(--line);border-radius:12px;background:#10130f}
+.refund-row.status-requested{border-color:rgba(226,180,118,.45)}
+.refund-row strong,.refund-row small{display:block}.refund-row small{margin-top:4px;color:var(--muted);font-size:11px}
+.refund-row p{margin:0;color:#d0d7c9;font-size:13px;line-height:1.5}.refund-row .refund-note{grid-column:2;color:#b8c0b1;font-size:12px}
+.pay-requested{border-color:rgba(226,180,118,.5);color:#f0c98d}.pay-declined{border-color:rgba(240,128,112,.45);color:#ffb3a8}
+.refund-flag{display:block;margin-top:4px;color:#f0c98d!important}
+.dash-footnote{margin:4px 2px 40px;color:var(--muted);font-size:12px;line-height:1.6}
+.dash-tooltip{position:fixed;z-index:30;max-width:280px;padding:8px 11px;border:1px solid rgba(185,255,59,.35);border-radius:9px;background:#1b2017;color:var(--text);font-size:12px;line-height:1.4;box-shadow:0 10px 30px rgba(0,0,0,.45);pointer-events:none}
+@media(max-width:1100px){.dash-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:860px){.dash-grid{grid-template-columns:1fr}.refund-row{grid-template-columns:1fr}.refund-row .refund-note{grid-column:auto}}
+@media(max-width:560px){.dash-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.funnel-row{grid-template-columns:1fr 70px}.funnel-track{grid-column:1/-1;grid-row:2}.dash-card{padding:16px}}
+@media(prefers-reduced-motion:reduce){.funnel-bar{transition:none}}
+.funnel-label{display:grid;gap:2px}.funnel-label small{color:var(--muted);font-size:11px;line-height:1.35}
+.funnel-row{grid-template-columns:170px minmax(0,1fr) 110px}
+@media(max-width:560px){.funnel-row{grid-template-columns:1fr 80px}}

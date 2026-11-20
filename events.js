@@ -1,4 +1,4 @@
-import { firebaseConfigured, firebaseDataConfigured, subscribeAuth, mdiDataRequest, loadRazorpayCheckout } from './firebase-client.js?v=20261120-1';
+import { firebaseConfigured, firebaseDataConfigured, subscribeAuth, mdiDataRequest, loadRazorpayCheckout } from './firebase-client.js?v=20261120-2';
 
 const $ = selector => document.querySelector(selector);
 const list = $('#eventList');
@@ -107,7 +107,7 @@ async function loadEvents() {
     const result = await api(`/api/events${mineOnly ? '?mine=1' : ''}`);
     events = result.events || [];
     renderCards(); renderCalendar();
-    if (requestedEventSlug && !mineOnly && !dialog.open) openDetails(requestedEventSlug);
+    if (requestedEventSlug && !mineOnly && !dialog.open) openDetails(requestedEventSlug, true);
   } catch (error) { eventsStatus.textContent = error.message; showEventsEmpty('Events could not be loaded', error.message); }
 }
 
@@ -129,9 +129,9 @@ function plansHtml(event) {
   return `<h3>Plans</h3><ul class="event-plans">${plansOf(event).map(plan => `<li><div><strong>${esc(plan.name)}</strong>${plan.description ? `<small>${esc(plan.description)}</small>` : ''}</div><b>${Number(plan.priceInr) ? esc(inr(plan.priceInr)) : 'Free'}</b></li>`).join('')}</ul>`;
 }
 
-async function openDetails(slug) {
+async function openDetails(slug, countView = false) {
   try {
-    const event = window.MDI_LOCAL_DEMO ? events.find(item => item.slug === slug) : (await api(`/api/events/${encodeURIComponent(slug)}`)).event;
+    const event = window.MDI_LOCAL_DEMO ? events.find(item => item.slug === slug) : (await api(`/api/events/${encodeURIComponent(slug)}${countView ? '?view=1' : ''}`)).event;
     if (!event) throw new Error('This event is no longer available.');
     openEvent = event;
     const eventType = labels[event.eventType] || 'Event';
@@ -142,9 +142,18 @@ async function openDetails(slug) {
     const closedLabel = event.status === 'cancelled' ? 'Event cancelled' : event.isFull ? 'Event full' : 'Registration closed';
     const registerButton = `<button class="primary" type="button" data-register-event ${open ? '' : 'disabled'}>${open ? (currentUser ? 'Register now' : 'Sign in to register') : closedLabel}</button>`;
     const pending = !isRegistered && event.pendingPayment ? `<div class="registration-pending"><p>You started paying ${esc(inr(event.pendingPayment.amountInr))} for <b>${esc(event.pendingPayment.planName)}</b>. If the money left your account, check it here.</p><button type="button" data-check-payment="${esc(event.pendingPayment.orderId)}">Check my payment</button></div>` : '';
-    dialogContent.innerHTML = `${event.coverPath ? `<img class="event-detail-cover" src="${esc(event.coverPath)}" alt="" decoding="async">` : ''}<p class="event-detail-kicker">${esc(eventType)} · ${esc(categories[event.category] || event.category)}${event.status !== 'published' ? ` · ${esc(event.status)}` : ''}</p><h2>${esc(event.title)}</h2><p class="event-detail-description">${esc(event.fullDescription)}</p><div class="detail-facts"><div class="detail-fact"><span>Date</span><strong>${esc(dateOnly(event.startDatetime, event.timezone))}</strong></div><div class="detail-fact"><span>Time</span><strong>${esc(timeOnly(event.startDatetime, event.timezone))} – ${esc(timeOnly(event.endDatetime, event.timezone))} (${esc(event.timezone)})</strong></div><div class="detail-fact"><span>Mode &amp; location</span><strong>${esc(location)}</strong></div><div class="detail-fact"><span>Host</span><strong>${esc(event.hostName || 'MILLION DOLLAR IDEA')}</strong></div><div class="detail-fact"><span>Seats</span><strong>${event.isFull ? 'Full' : open ? 'Open' : 'Closed'} · ${esc(event.registrationCount)}${event.capacity ? ` / ${esc(event.capacity)}` : ''} registered</strong></div><div class="detail-fact"><span>Price</span><strong>${esc(priceLabel(event))}</strong></div></div>${plansHtml(event)}${event.agenda ? `<h3>Agenda</h3><div class="agenda-box">${esc(event.agenda)}</div>` : ''}${event.instructions ? `<h3>Before you join</h3><p class="event-detail-description">${esc(event.instructions)}</p>` : ''}${contactHtml(event)}${pending}<div class="detail-actions">${event.googleMeetUrl && isRegistered ? `<a class="primary" href="${esc(event.googleMeetUrl)}" target="_blank" rel="noopener">Join Google Meet ↗</a>` : ''}${event.venueAddress && event.googleMapsUrl ? `<a href="${esc(event.googleMapsUrl)}" target="_blank" rel="noopener">Get directions ↗</a>` : ''}<a href="${calendarUrl(event)}" target="_blank" rel="noopener">Add to Google Calendar ↗</a>${isRegistered ? (paidTicket ? '' : '<button type="button" data-cancel-registration>Cancel registration</button>') : registerButton}</div>${isRegistered ? `<p class="registration-success">✓ You’re registered${event.myRegistration ? ` · ${esc(event.myRegistration.planName)}${event.myRegistration.amountInr ? ` · ${esc(inr(event.myRegistration.amountInr))} paid` : ''}` : ''}. ${event.googleMeetUrl ? 'The meeting link is above.' : 'A confirmation was sent to your email.'}${paidTicket ? ' For changes or refunds, use the contact details above.' : ''}</p>` : ''}`;
+    dialogContent.innerHTML = `${event.coverPath ? `<img class="event-detail-cover" src="${esc(event.coverPath)}" alt="" decoding="async">` : ''}<p class="event-detail-kicker">${esc(eventType)} · ${esc(categories[event.category] || event.category)}${event.status !== 'published' ? ` · ${esc(event.status)}` : ''}</p><h2>${esc(event.title)}</h2><p class="event-detail-description">${esc(event.fullDescription)}</p><div class="detail-facts"><div class="detail-fact"><span>Date</span><strong>${esc(dateOnly(event.startDatetime, event.timezone))}</strong></div><div class="detail-fact"><span>Time</span><strong>${esc(timeOnly(event.startDatetime, event.timezone))} – ${esc(timeOnly(event.endDatetime, event.timezone))} (${esc(event.timezone)})</strong></div><div class="detail-fact"><span>Mode &amp; location</span><strong>${esc(location)}</strong></div><div class="detail-fact"><span>Host</span><strong>${esc(event.hostName || 'MILLION DOLLAR IDEA')}</strong></div><div class="detail-fact"><span>Seats</span><strong>${event.isFull ? 'Full' : open ? 'Open' : 'Closed'} · ${esc(event.registrationCount)}${event.capacity ? ` / ${esc(event.capacity)}` : ''} registered</strong></div><div class="detail-fact"><span>Price</span><strong>${esc(priceLabel(event))}</strong></div></div>${plansHtml(event)}${event.agenda ? `<h3>Agenda</h3><div class="agenda-box">${esc(event.agenda)}</div>` : ''}${event.instructions ? `<h3>Before you join</h3><p class="event-detail-description">${esc(event.instructions)}</p>` : ''}${contactHtml(event)}${pending}<div class="detail-actions">${event.googleMeetUrl && isRegistered ? `<a class="primary" href="${esc(event.googleMeetUrl)}" target="_blank" rel="noopener">Join Google Meet ↗</a>` : ''}${event.venueAddress && event.googleMapsUrl ? `<a href="${esc(event.googleMapsUrl)}" target="_blank" rel="noopener">Get directions ↗</a>` : ''}<a href="${calendarUrl(event)}" target="_blank" rel="noopener">Add to Google Calendar ↗</a>${isRegistered ? (paidTicket ? '' : '<button type="button" data-cancel-registration>Cancel registration</button>') : registerButton}</div>${refundHtml(event)}${isRegistered ? `<p class="registration-success">✓ You’re registered${event.myRegistration ? ` · ${esc(event.myRegistration.planName)}${event.myRegistration.amountInr ? ` · ${esc(inr(event.myRegistration.amountInr))} paid` : ''}` : ''}. ${event.googleMeetUrl ? 'The meeting link is above.' : 'A confirmation was sent to your email.'}${paidTicket ? ' For changes or refunds, use the contact details above.' : ''}</p>` : ''}`;
     if (!dialog.open) dialog.showModal();
   } catch (error) { toast(error.message, true); }
+}
+
+function refundHtml(event) {
+  if (event.refundedTicket) return `<p class="registration-pending">Your ${esc(inr(event.refundedTicket.amountInr))} ticket was refunded. You can register again if seats are open.</p>`;
+  const mine = event.myRegistration;
+  if (!event.registered || mine?.paymentStatus !== 'paid') return '';
+  if (mine.refundStatus === 'requested') return '<p class="registration-pending">Refund requested. MDI will reply by email, usually within 2 working days.</p>';
+  if (mine.refundStatus === 'declined') return `<p class="registration-pending">Your refund request was declined${mine.refundNote ? `: ${esc(mine.refundNote)}` : '.'} Your ticket is still valid.</p>`;
+  return `<details class="refund-request"><summary>Need a refund?</summary><form id="refundForm" novalidate><label>Why do you need a refund?<textarea name="reason" required minlength="10" maxlength="500" rows="3" placeholder="For example: I can't attend on the new date."></textarea></label><p class="refund-policy-note">Refunds follow our <a href="refunds.html" target="_blank" rel="noopener">refund policy</a>: full refund if you ask at least 48 hours before the event.</p><button type="submit">Send refund request</button><p class="registration-status" id="refundStatus" role="status" aria-live="polite"></p></form></details>`;
 }
 
 function registrationForm() {
@@ -257,11 +266,11 @@ $('#previousMonth').addEventListener('click', () => { month.setMonth(month.getMo
 $('#nextMonth').addEventListener('click', () => { month.setMonth(month.getMonth() + 1); renderCalendar(); });
 $('#todayButton').addEventListener('click', () => { month = new Date(); month.setDate(1); selectedDate = null; renderCalendar(); renderCards(); });
 $('#calendarGrid').addEventListener('click', event => { const button = event.target.closest('[data-date]'); if (!button) return; selectedDate = selectedDate === button.dataset.date ? null : button.dataset.date; renderCalendar(); setView('list'); renderCards(); });
-document.addEventListener('click', event => { const details = event.target.closest('[data-details]'); if (details && !dialog.contains(details)) openDetails(details.dataset.details); });
+document.addEventListener('click', event => { const details = event.target.closest('[data-details]'); if (details && !dialog.contains(details)) openDetails(details.dataset.details, true); });
 dialog.addEventListener('click', async event => {
   if (event.target === $('#closeEventDialog')) { dialog.close(); return; }
   if (event.target.closest('[data-register-event]')) {
-    if (!currentUser) { location.href = `login.html?next=${encodeURIComponent(`events.html?event=${encodeURIComponent(openEvent?.slug || '')}`)}`; return; }
+    if (!currentUser) { location.href = `login.html?next=events.html&event=${encodeURIComponent(openEvent?.slug || '')}`; return; }
     registrationForm();
     return;
   }
@@ -271,6 +280,21 @@ dialog.addEventListener('click', async event => {
     if (!confirm(`Cancel your registration for “${openEvent.title}”?`)) return;
     try { await api(`/api/events/${encodeURIComponent(openEvent.id)}/register`, 'DELETE'); toast('Your registration was cancelled.'); dialog.close(); await loadEvents(); } catch (error) { toast(error.message, true); }
   }
+});
+dialog.addEventListener('submit', async event => {
+  if (event.target.id !== 'refundForm') return;
+  event.preventDefault();
+  const form = event.target;
+  const statusNode = form.querySelector('#refundStatus');
+  const reason = form.elements.reason.value.trim();
+  if (reason.length < 10) { statusNode.textContent = 'Tell us briefly why (at least 10 characters).'; statusNode.classList.add('is-error'); form.elements.reason.focus(); return; }
+  const button = form.querySelector('button');
+  button.disabled = true; statusNode.classList.remove('is-error'); statusNode.textContent = 'Sending…';
+  try {
+    if (!window.MDI_LOCAL_DEMO) await api(`/api/events/${encodeURIComponent(openEvent.id)}/refund`, 'POST', { reason });
+    toast('Refund request sent. MDI will reply by email.');
+    await openDetails(openEvent.slug);
+  } catch (error) { statusNode.textContent = error.message; statusNode.classList.add('is-error'); button.disabled = false; }
 });
 $('#closeEventDialog').addEventListener('click', () => dialog.close());
 setView('calendar');

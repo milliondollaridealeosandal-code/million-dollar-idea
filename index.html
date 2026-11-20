@@ -25,7 +25,7 @@
     <link rel="stylesheet" href="styles.css?v=20261115-2" />
     <link rel="stylesheet" href="site-theme.css?v=20261115-1" /><link rel="stylesheet" href="mdi-motion.css?v=20261119-3" /><script defer src="mdi-motion.js?v=20261119-3"></script>
     <link rel="stylesheet" href="relay-showcase.css?v=20261115-3" />
-    <link rel="stylesheet" href="home-events.css?v=20261120-2" /><script type="module" src="home-events.js?v=20261120-2"></script>
+    <link rel="stylesheet" href="home-events.css?v=20261120-7" /><script type="module" src="home-events.js?v=20261120-3"></script>
     <script type="module" src="mdi-access.js?v=20261119-1"></script>
   <script type="application/ld+json">
     {"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://milliondollaridea.online/#organization","name":"MILLION DOLLAR IDEA","url":"https://milliondollaridea.online/","logo":"https://milliondollaridea.online/mdi-logo.svg","description":"A founder workspace and startup community helping people move ideas toward validation and launch.","sameAs":["https://www.instagram.com/milliondollaridea.co/"]},{"@type":"WebSite","@id":"https://milliondollaridea.online/#website","url":"https://milliondollaridea.online/","name":"MILLION DOLLAR IDEA","publisher":{"@id":"https://milliondollaridea.online/#organization"},"inLanguage":"en-IN"}]}
@@ -253,7 +253,6 @@
             <article><span>06 / WORKSPACE</span><h3>Keep work organized</h3><p>Manage your profile, agent roles, and workspace preferences in one place.</p></article>
             <article><span>07 / USAGE &amp; PRIVACY</span><h3>See the limits clearly</h3><p>Show usage when a provider reports it and make data handling easy to understand.</p></article>
           </div>
-          <p class="relay-video-note">Relay product clips will be added here.</p>
         </section>
 
         <section class="home-events" id="events" aria-labelledby="home-events-heading">
@@ -270,17 +269,44 @@
                 <li><b>04</b><span><strong>Get your confirmation</strong>An email with everything you need, plus updates if anything changes.</span></li>
               </ol>
               <a class="primary-button home-events-cta" href="events.html">See all events <span aria-hidden="true">↗</span></a>
-              <a class="home-prereg" href="pre-register.html"><b>20% OFF</b><span>MDI subscriptions launch soon. Pre-register for ₹2 to lock in 20% off.</span><i aria-hidden="true">↗</i></a>
             </div>
-            <div class="home-cal-stage" id="homeCalStage">
-              <div class="home-cal" id="homeCal" aria-label="Events calendar">
-                <div class="home-cal-head"><strong id="homeCalMonth">This month</strong><span id="homeCalNote">MDI EVENTS</span></div>
-                <div class="home-cal-week" aria-hidden="true"><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span><span>S</span></div>
-                <div class="home-cal-grid" id="homeCalGrid"></div>
-                <div class="home-cal-legend" aria-hidden="true"><span><i class="online"></i>Online</span><span><i class="offline"></i>In person</span><span><i class="hybrid"></i>Hybrid</span></div>
+            <div class="home-ev-stage" id="homeEvStage">
+              <div class="home-ev-window" id="homeEvWindow" aria-label="Preview of the MDI events page">
+                <div class="home-ev-chrome" aria-hidden="true"><span></span><span></span><span></span><b>milliondollaridea.online/events</b></div>
+                <div class="home-ev-page">
+                  <div class="home-ev-hero"><div><span class="home-ev-kicker"><i></i> MDI COMMUNITY</span><strong>Connect. Learn.<br /><em>Build together.</em></strong></div><div class="home-ev-next" id="homeEvNext"><span>NEXT EVENT</span><b>Loading…</b></div></div>
+                  <div class="home-ev-toolbar" aria-hidden="true"><span class="home-ev-search">⌕ Search events, topics, or hosts</span><span>All formats ▾</span><span>All categories ▾</span><span class="home-ev-toggle"><i>List</i><i class="is-on">Calendar</i></span></div>
+                  <div class="home-ev-calendar"><div class="home-ev-cal-head"><span aria-hidden="true">←</span><b id="homeEvMonth">This month</b><span aria-hidden="true">→</span><em id="homeEvNote">MDI EVENTS</em></div><div class="home-ev-grid" id="homeEvGrid"></div></div>
+                </div>
               </div>
-              <div class="home-cal-cards" id="homeCalCards"></div>
-              <div class="home-cal-shadow" aria-hidden="true"></div>
+              <div class="home-ev-cards" id="homeEvCards"></div>
+              <div class="home-ev-floor" aria-hidden="true"></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="home-offer" id="pre-register" aria-labelledby="home-offer-heading">
+          <div class="home-offer-inner">
+            <div class="home-offer-copy">
+              <p class="home-offer-kicker"><i></i> EARLY ACCESS · LIMITED TIME</p>
+              <h2 id="home-offer-heading">Get MDI for<br /><em>20% off.</em></h2>
+              <p>MDI subscriptions launch soon. Pre-register today for just <strong>₹2</strong> and lock in <strong>20% off your first subscription</strong>.</p>
+              <ul class="home-offer-perks">
+                <li><b>20%</b><span>off your first MDI plan, saved to your account</span></li>
+                <li><b>₹2</b><span>one-time, paid securely through Razorpay</span></li>
+                <li><b>First</b><span>to hear when plans open, and to shape what we build</span></li>
+              </ul>
+              <div class="home-offer-actions"><a class="primary-button home-offer-cta" href="pre-register.html">Pre-register for ₹2 <span aria-hidden="true">↗</span></a><span class="home-offer-fine">Takes about a minute. <a href="refunds.html">Terms apply</a>.</span></div>
+            </div>
+            <div class="home-offer-savings" aria-labelledby="home-offer-savings-title">
+              <div class="home-offer-savings-head"><span class="home-offer-badge">20% OFF</span><h3 id="home-offer-savings-title">Your first month, for less</h3><p>Pre-registered price on each MDI plan</p></div>
+              <ul class="home-offer-plans" id="homeOfferPlans">
+                <li><span>Builder</span><s>₹500</s><b>₹400</b><small>save ₹100</small></li>
+                <li><span>Builder Pro</span><s>₹700</s><b>₹560</b><small>save ₹140</small></li>
+                <li class="is-popular"><span>Startup <em>Popular</em></span><s>₹2,000</s><b>₹1,600</b><small>save ₹400</small></li>
+                <li><span>Startup Pro</span><s>₹3,000</s><b>₹2,400</b><small>save ₹600</small></li>
+              </ul>
+              <div class="home-offer-savings-foot"><span>Reserve for</span><strong>₹2</strong><span>one-time · via Razorpay</span></div>
             </div>
           </div>
         </section>
@@ -323,7 +349,7 @@
 
       <footer class="site-footer">
         <span>© 2026 MILLION DOLLAR IDEA</span>
-        <span class="footer-mark">KEEP COMPOUNDING <b>↗</b></span>
+        <span class="footer-mark">KEEP COMPOUNDING <b>↗</b></span><nav class="mdi-legal-links" aria-label="Policies"><a href="terms.html">Terms</a><a href="privacy.html">Privacy</a><a href="refunds.html">Refunds</a><a href="contact.html">Contact</a></nav>
         <span>FOUNDER ECOSYSTEM / 001</span>
       </footer>
     </div>

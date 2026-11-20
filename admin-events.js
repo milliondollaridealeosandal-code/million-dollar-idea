@@ -1,4 +1,4 @@
-import { firebaseConfigured, subscribeAuth, isMdiAdmin, mdiDataRequest, reauthenticateMdiAdmin, uploadAdminEventCover, startMdiAdminIdleTimeout } from './firebase-client.js?v=20261120-1';
+import { firebaseConfigured, subscribeAuth, ensureMdiAdmin, mdiDataRequest, reauthenticateMdiAdmin, adminSignsInWithPassword, uploadAdminEventCover, startMdiAdminIdleTimeout } from './firebase-client.js?v=20261120-4';
 
 const $ = selector => document.querySelector(selector);
 const list = $('#adminEventList');
@@ -56,7 +56,7 @@ function render() {
   list.innerHTML = events.map(e => {
     const live = e.status === 'published';
     const ended = Date.parse(e.endDatetime) <= Date.now();
-    return `<article class="admin-event-row"><div><strong>${esc(e.title)}</strong><small>${esc(modeLabel[e.eventType] || e.eventType)} · ${esc(e.category)}</small></div><div><small>DATE</small><span>${esc(fmt(e.startDatetime, e.timezone))}</span></div><div><small>PLANS</small><span class="plan-summary">${planSummary(e)}</span></div><div><small>REGISTERED</small><span>${esc(e.registrationCount)}${e.capacity ? ` / ${esc(e.capacity)}` : ''}</span></div><div class="admin-row-actions"><span class="status-pill status-${esc(e.status)}">${esc(e.status)}</span><button class="admin-action" data-edit="${esc(e.id)}">Edit</button><button class="admin-action" data-registrations="${esc(e.id)}">Registrants</button>${live || e.status === 'cancelled' ? `<button class="admin-action publish" data-broadcast="${esc(e.id)}">Email registrants</button>` : ''}${e.status === 'draft' ? `<button class="admin-action publish" data-publish="${esc(e.id)}">Publish</button><button class="admin-action" data-delete="${esc(e.id)}">Delete draft</button>` : ''}${live ? `<button class="admin-action danger-admin" data-cancel="${esc(e.id)}">Cancel event</button>${ended ? `<button class="admin-action" data-complete="${esc(e.id)}">Mark complete</button>` : ''}` : ''}</div><div class="admin-registrations" id="attendees-${esc(e.id)}" hidden></div></article>`;
+    return `<article class="admin-event-row"><div><strong>${esc(e.title)}</strong><small>${esc(modeLabel[e.eventType] || e.eventType)} · ${esc(e.category)}</small></div><div><small>DATE</small><span>${esc(fmt(e.startDatetime, e.timezone))}</span></div><div><small>PLANS</small><span class="plan-summary">${planSummary(e)}</span></div><div><small>REGISTERED</small><span>${esc(e.registrationCount)}${e.capacity ? ` / ${esc(e.capacity)}` : ''}</span></div><div class="admin-row-actions"><span class="status-pill status-${esc(e.status)}">${esc(e.status)}</span><a class="admin-action publish dash-link" href="admin-event-dashboard.html?id=${encodeURIComponent(e.id)}">Dashboard</a><button class="admin-action" data-edit="${esc(e.id)}">Edit</button><button class="admin-action" data-registrations="${esc(e.id)}">Registrants</button>${live || e.status === 'cancelled' ? `<button class="admin-action publish" data-broadcast="${esc(e.id)}">Email registrants</button>` : ''}${e.status === 'draft' ? `<button class="admin-action publish" data-publish="${esc(e.id)}">Publish</button><button class="admin-action" data-delete="${esc(e.id)}">Delete draft</button>` : ''}${live ? `<button class="admin-action danger-admin" data-cancel="${esc(e.id)}">Cancel event</button>${ended ? `<button class="admin-action" data-complete="${esc(e.id)}">Mark complete</button>` : ''}` : ''}</div><div class="admin-registrations" id="attendees-${esc(e.id)}" hidden></div></article>`;
   }).join('');
 }
 
@@ -192,6 +192,7 @@ function openBroadcast(event, preset = 'date_change', lead = '') {
   broadcastForm.reset();
   broadcastForm.elements.preset.value = preset;
   $('#broadcastPasswordWrap').hidden = true;
+  delete $('#broadcastPasswordWrap').dataset.google;
   $('#broadcastStatus').textContent = '';
   $('#broadcastDescription').textContent = `${lead ? lead + ' ' : ''}Goes to all ${event.registrationCount || 0} people registered for “${event.title}”, by email and as an in-app notification. Pick a ready-made message or write your own.`;
   applyPreset();
@@ -212,6 +213,9 @@ broadcastForm.addEventListener('submit', async event => {
       if (!elements.password.value) { statusNode.textContent = 'Enter your admin password to send.'; elements.password.focus(); return; }
       statusNode.textContent = 'Confirming it’s you…';
       await reauthenticateMdiAdmin(elements.password.value);
+    } else if ($('#broadcastPasswordWrap').dataset.google) {
+      await reauthenticateMdiAdmin('');
+      delete $('#broadcastPasswordWrap').dataset.google;
     }
     statusNode.textContent = 'Sending…';
     const result = await api(`/api/admin/events/${encodeURIComponent(broadcastEvent.id)}/broadcast`, 'POST', {
@@ -222,7 +226,8 @@ broadcastForm.addEventListener('submit', async event => {
     toast(!result.recipients ? 'No one is registered yet, so no email was sent.' : result.emailConfigured ? `Sent to ${result.delivered} of ${result.recipients} registrants.` : `In-app notice sent to ${result.recipients}. Email is not set up yet (RESEND_API_KEY).`, !result.emailConfigured && result.recipients > 0);
     await load();
   } catch (error) {
-    if (error.status === 401) { $('#broadcastPasswordWrap').hidden = false; statusNode.textContent = 'For safety, re-enter your admin password to send this.'; elements.password.focus(); }
+    if (error.status === 401 && !adminSignsInWithPassword()) { $('#broadcastPasswordWrap').dataset.google = '1'; statusNode.textContent = 'For safety, click Send again and confirm with your Google account.'; }
+    else if (error.status === 401) { $('#broadcastPasswordWrap').hidden = false; statusNode.textContent = 'For safety, re-enter your admin password to send this.'; elements.password.focus(); }
     else statusNode.textContent = error.message;
   } finally { button.disabled = false; }
 });
@@ -257,6 +262,7 @@ async function showRegistrants(id, box) {
 
 async function confirmRecentAdminAction(message) {
   if (!confirm(message)) return false;
+  if (!adminSignsInWithPassword()) { await reauthenticateMdiAdmin(''); return true; }
   const password = prompt('Re-enter your MDI admin password to continue.');
   if (password === null) return false;
   await reauthenticateMdiAdmin(password);
@@ -293,7 +299,7 @@ if (firebaseConfigured) subscribeAuth(async authUser => {
   $('#adminAccount').href = 'profile.html';
   $('#adminAccount').textContent = 'My profile ↗';
   showGate('Checking MDI admin access…');
-  if (!await isMdiAdmin(user)) { showGate('This page could not be found.', true); return; }
+  if (!await ensureMdiAdmin(user)) { showGate('This page could not be found.', true); return; }
   startMdiAdminIdleTimeout('admin-events.html');
   load();
 });
