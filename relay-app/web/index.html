@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; script-src 'self'; connect-src 'none'" />
+  <title>Relay</title>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="relay.css" />
+  <link rel="stylesheet" href="theme.css" />
+  <link rel="stylesheet" href="glass.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar" aria-label="Main navigation">
+      <div class="brand-row">
+        <a class="brand" href="#" data-page="work" aria-label="Relay home">
+          <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="11.2"/><ellipse cx="16" cy="16" rx="5.3" ry="11.2" transform="rotate(44 16 16)"/><circle class="mark-core" cx="16" cy="16" r="2.2"/></svg>
+          <span>relay<span class="brand-period">.</span></span>
+        </a>
+      </div>
+
+      <button class="new-task-button" data-action="new-task"><span class="plus">+</span> New task <kbd>⌘ N</kbd></button>
+
+      <div class="nav-group-label">WORKSPACE</div>
+      <nav class="primary-nav">
+        <button class="nav-item active" data-page="work"><svg viewBox="0 0 24 24"><path d="M4 5.5h16M4 12h10M4 18.5h16"/><circle cx="18" cy="12" r="2"/></svg><span>Work</span><span class="nav-shortcut">1</span></button>
+        <button class="nav-item" data-page="workflows"><svg viewBox="0 0 24 24"><rect x="3.5" y="4" width="6" height="6" rx="1.5"/><rect x="14.5" y="14" width="6" height="6" rx="1.5"/><path d="M9.5 7h3a2 2 0 0 1 2 2v5"/></svg><span>Workflows</span><span class="nav-count" id="workflow-count">0</span></button>
+        <button class="nav-item" data-page="skills"><svg viewBox="0 0 24 24"><path d="M12 3.5 14 9l5.5 2-5.5 2-2 5.5-2-5.5-5.5-2L10 9l2-5.5Z"/></svg><span>Skills</span><span class="nav-count" id="skill-count">0</span></button>
+        <button class="nav-item" data-page="connections"><svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="m8.3 10.8 7.4-3.6M8.3 13.2l7.4 3.6"/></svg><span>Agents</span><span class="nav-count" id="connection-count">0</span></button>
+      </nav>
+
+      <div class="nav-group-label recent-label">RECENT</div>
+      <div class="recent-list" id="recent-list"><div class="recent-empty">Your work will appear here.</div></div>
+
+      <div class="sidebar-bottom">
+        <div class="usage-mini">
+          <div class="usage-mini-head"><span>On this Mac</span><button class="plain-icon" data-action="refresh-agents" aria-label="Check agents again"><svg viewBox="0 0 20 20"><path d="M15.5 8A6 6 0 1 0 16 11.5M16 4v4h-4"/></svg></button></div>
+          <div class="usage-mini-number"><strong id="ready-count">0</strong><span> agents ready</span></div>
+          <div class="micro-track"><span id="ready-track"></span></div>
+          <small>No API keys · no usage fees from Relay</small>
+        </div>
+        <button class="profile-button" data-page="settings">
+          <span class="profile-avatar" id="profile-avatar">?</span>
+          <span class="profile-text"><strong id="profile-name">Set up your profile</strong><small>Settings</small></span>
+          <svg class="more-dots" viewBox="0 0 20 20"><circle cx="4" cy="10" r="1"/><circle cx="10" cy="10" r="1"/><circle cx="16" cy="10" r="1"/></svg>
+        </button>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <div class="breadcrumb"><span>Relay</span><svg viewBox="0 0 20 20"><path d="m7 4 6 6-6 6"/></svg><strong id="topbar-page">Work</strong></div>
+        </div>
+        <div class="topbar-actions">
+          <span class="preview-pill" id="status-pill"><span></span> Checking agents…</span>
+          <button class="icon-button" data-action="help" aria-label="How Relay works"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.1-2.4 3.8M12 17.2v.1"/></svg></button>
+          <button class="avatar-button" data-page="settings" id="top-avatar">?</button>
+        </div>
+      </header>
+
+      <section class="view active" id="view-work" aria-labelledby="work-title">
+        <div class="work-layout">
+          <div class="conversation-column">
+            <div class="conversation-heading">
+              <div><div class="eyebrow"><span class="live-dot"></span> <span id="work-eyebrow">NEW TASK</span></div><h1 id="work-title">What are we working on?</h1><p id="work-subtitle">One brief, the right agents, a clear handoff.</p></div>
+              <div class="heading-actions">
+                <button class="subtle-button" data-action="rename-thread" id="rename-thread" hidden>Rename</button>
+                <button class="subtle-button" data-action="delete-thread" id="delete-thread" hidden><svg viewBox="0 0 20 20"><path d="M5 6h10M8 6V4h4v2m-5 0 .6 10h4.8L13 6"/></svg> Delete</button>
+              </div>
+            </div>
+
+            <div class="mode-row" role="tablist" aria-label="Work mode">
+              <button class="mode-tab active" data-mode="research" role="tab" aria-selected="true"><span class="mode-glyph">⌕</span> Research</button>
+              <button class="mode-tab" data-mode="code" role="tab" aria-selected="false"><span class="mode-glyph">&lt;/&gt;</span> Code</button>
+              <button class="mode-tab" data-mode="mvp" role="tab" aria-selected="false"><span class="mode-glyph">◈</span> MVP</button>
+              <button class="mode-tab" data-mode="launch" role="tab" aria-selected="false"><span class="mode-glyph">↗</span> Launch</button>
+              <button class="mode-tab" data-mode="marketing" role="tab" aria-selected="false"><span class="mode-glyph">✳</span> Marketing</button>
+            </div>
+
+            <div class="conversation-stage" id="conversation-stage">
+              <div class="welcome-scene" id="welcome-scene">
+                <div class="orbit-illustration" aria-hidden="true">
+                  <svg viewBox="0 0 360 220" class="orbit-svg">
+                    <ellipse cx="180" cy="110" rx="128" ry="47" transform="rotate(-22 180 110)"/>
+                    <ellipse cx="180" cy="110" rx="89" ry="35" transform="rotate(31 180 110)"/>
+                    <path class="route-line" d="M56 159c28-47 69-69 124-67 49 2 78-28 122-25"/>
+                    <circle class="route-node node-start" cx="56" cy="159" r="4"/><circle class="route-node" cx="180" cy="92" r="5"/><circle class="route-node node-end" cx="302" cy="67" r="4"/>
+                    <circle class="scene-core" cx="180" cy="110" r="23"/><path class="core-mark" d="M169 110h22M180 99v22"/>
+                  </svg>
+                  <div class="orbit-caption caption-left"><span class="tiny-node"></span> YOUR BRIEF</div>
+                  <div class="orbit-caption caption-right"><span class="tiny-node"></span> YOUR AGENTS</div>
+                </div>
+                <h2>One intent. A team of agents.</h2>
+                <p>Tell Relay the outcome. It plans the work, hands each step to an AI agent on your Mac, and keeps every handoff in one thread.</p>
+                <div class="starter-prompts">
+                  <button class="starter-card" data-prompt="Research the market for a simple habit-tracking app for college students in India. Compare 5 competitors and prepare a sourced brief." data-prompt-mode="research"><span class="starter-index">A</span><span><strong>Research a market</strong><small>Sources → findings → brief</small></span><svg viewBox="0 0 20 20"><path d="M4 10h12m-5-5 5 5-5 5"/></svg></button>
+                  <button class="starter-card" data-prompt="Turn this idea into an MVP plan: a WhatsApp bot that reminds small shop owners to follow up with customers. Define the scope, the core user flow, and the first build tickets." data-prompt-mode="mvp"><span class="starter-index">B</span><span><strong>Shape an MVP</strong><small>Idea → scope → build plan</small></span><svg viewBox="0 0 20 20"><path d="M4 10h12m-5-5 5 5-5 5"/></svg></button>
+                  <button class="starter-card" data-prompt="Create a two-week launch plan for my product. Cover positioning, the landing page, launch content and a day-by-day schedule." data-prompt-mode="launch"><span class="starter-index">C</span><span><strong>Plan a launch</strong><small>Positioning → campaign → calendar</small></span><svg viewBox="0 0 20 20"><path d="M4 10h12m-5-5 5 5-5 5"/></svg></button>
+                </div>
+              </div>
+              <div class="thread-messages" id="thread-messages" aria-live="polite"></div>
+            </div>
+
+            <div class="composer-wrap">
+              <div class="composer-shell">
+                <textarea id="task-prompt" rows="2" aria-label="Describe the task" placeholder="Describe the outcome you want…"></textarea>
+                <div class="composer-footer">
+                  <div class="composer-tools">
+                    <button class="tool-button" data-action="pick-project" title="The folder agents work in"><svg viewBox="0 0 20 20"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H8l1.5 1.5h6A1.5 1.5 0 0 1 17 8v6.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 14.5Z"/></svg><span>Folder <b id="project-label">Relay workspace</b></span></button>
+                    <button class="tool-button" data-action="pick-permission" title="What agents may do in that folder"><svg viewBox="0 0 20 20"><path d="M10 2.7 16 5v4.5c0 3.4-2.6 6-6 7.7-3.4-1.7-6-4.3-6-7.7V5l6-2.3Z"/></svg><span>Access <b id="permission-label">Read only</b></span></button>
+                    <button class="tool-button" data-action="workflow-picker"><svg viewBox="0 0 20 20"><path d="M4 4h4v4H4zM12 12h4v4h-4zM8 6h3a2 2 0 0 1 2 2v4"/></svg><span>Workflow <b id="active-workflow">None</b></span></button>
+                  </div>
+                  <button class="run-button" id="run-task"><span id="run-label">Run</span><svg viewBox="0 0 20 20"><path d="M4 10h12m-5-5 5 5-5 5"/></svg><kbd>↵</kbd></button>
+                </div>
+              </div>
+              <div class="composer-footnote" id="composer-footnote"><span>⌁</span> Runs on your Mac with your own agents and sign-ins. Relay never sees your logins.</div>
+            </div>
+          </div>
+
+          <aside class="inspector" aria-label="Task setup">
+            <div class="inspector-top"><div><div class="panel-kicker">TASK SETUP</div><h2>Agent route</h2></div><button class="plain-icon" data-action="open-agent-settings" aria-label="Edit agent roles"><svg viewBox="0 0 20 20"><path d="M3 5h14M6 10h8m-5 5h2"/><circle cx="7" cy="5" r="1.5"/><circle cx="13" cy="10" r="1.5"/><circle cx="9" cy="15" r="1.5"/></svg></button></div>
+            <div class="route-summary" id="route-summary"></div>
+            <div class="panel-divider"></div>
+            <div class="agent-list-head"><div><div class="panel-kicker">AGENTS IN THIS ROUTE</div><div class="agent-count"><strong id="agent-selected-count">0</strong> selected</div></div><button class="text-link" data-page="connections">Manage</button></div>
+            <div class="agent-route-list" id="agent-route-list"></div>
+            <div class="panel-divider"></div>
+            <div class="usage-panel-title"><span class="panel-kicker">THIS RUN</span></div>
+            <div class="run-facts" id="run-facts"></div>
+            <div class="context-note"><svg viewBox="0 0 20 20"><path d="M10 2.8 16 5v4.6c0 3.4-2.6 5.9-6 7.6-3.4-1.7-6-4.2-6-7.6V5l6-2.2Z"/><path d="m7.5 9.9 1.7 1.7 3.6-3.8"/></svg><span>Agents work only in the folder you choose, at the access level you set.</span></div>
+          </aside>
+        </div>
+      </section>
+
+      <section class="view" id="view-workflows" aria-labelledby="workflows-title">
+        <div class="page-container">
+          <div class="page-header"><div><div class="eyebrow">AUTOMATION STUDIO</div><h1 id="workflows-title">Workflows</h1><p>Save a process once: each step is an agent, a role and an instruction.</p></div><button class="primary-action" data-action="new-workflow"><span>+</span> New workflow</button></div>
+          <div class="workflow-cards" id="workflow-cards"></div>
+        </div>
+      </section>
+
+      <section class="view" id="view-skills" aria-labelledby="skills-title">
+        <div class="page-container">
+          <div class="page-header"><div><div class="eyebrow">REUSABLE KNOW-HOW</div><h1 id="skills-title">Skills</h1><p>Instructions every agent follows when they apply. Switch them on or off, or write your own.</p></div><button class="primary-action" data-action="new-skill"><span>+</span> Create skill</button></div>
+          <div class="skills-toolbar"><div class="segmented"><button class="active" data-skill-filter="all">All skills <span>0</span></button><button data-skill-filter="built-in">Built-in <span>0</span></button><button data-skill-filter="custom">Custom <span>0</span></button></div><div class="search-field"><svg viewBox="0 0 20 20"><circle cx="8.8" cy="8.8" r="5.3"/><path d="m13 13 4 4"/></svg><input id="skill-search" placeholder="Find a skill" aria-label="Search skills" /></div></div>
+          <div class="skills-list" id="skills-list"></div>
+        </div>
+      </section>
+
+      <section class="view" id="view-connections" aria-labelledby="connections-title">
+        <div class="page-container">
+          <div class="page-header"><div><div class="eyebrow">ON THIS MAC</div><h1 id="connections-title">Agents</h1><p>Relay uses the AI tools already installed here, with your own sign-ins.</p></div><button class="primary-action" data-action="refresh-agents"><span>↻</span> Check again</button></div>
+          <div class="connection-callout"><div class="callout-mark"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="10.5"/><ellipse cx="16" cy="16" rx="4.5" ry="10.5" transform="rotate(45 16 16)"/><circle cx="16" cy="16" r="2"/></svg></div><div><strong>No API keys. Nothing to pay Relay.</strong><p>Each agent runs under its own install and login, so usage counts against your own plans. Tools and MCP servers you've set up inside an agent work in Relay too.</p></div></div>
+          <div class="connection-section"><div class="section-heading"><div><h2>Agents Relay can run</h2><p>These run directly and stream their work into the thread.</p></div><span class="section-count" id="provider-count"></span></div><div class="provider-grid" id="provider-grid"></div></div>
+          <div class="connection-section second"><div class="section-heading"><div><h2>Desktop apps (handoff)</h2><p>These apps have no command line. Relay copies the brief, opens the app, and waits for you to paste the answer back.</p></div></div><div class="provider-grid" id="app-grid"></div></div>
+        </div>
+      </section>
+
+      <section class="view" id="view-settings" aria-labelledby="settings-title">
+        <div class="page-container settings-container">
+          <div class="page-header"><div><div class="eyebrow">PREFERENCES</div><h1 id="settings-title">Settings</h1><p>Make Relay work the way you do.</p></div></div>
+          <div class="settings-layout"><nav class="settings-nav" aria-label="Settings sections"><button class="active" data-settings-tab="profile">Profile</button><button data-settings-tab="agents">Agent roles</button><button data-settings-tab="runs">Runs</button><button data-settings-tab="privacy">Data & privacy</button></nav><div class="settings-content" id="settings-content"></div></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="modal-backdrop" id="modal-backdrop" hidden>
+    <section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" id="modal-content"></section>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="markdown.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

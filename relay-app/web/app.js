@@ -1,0 +1,792 @@
+"use strict";
+/* Relay desktop UI. Talks to the native app through window.relay (see Bridge.swift).
+   When opened in a plain browser, a clearly labelled demo bridge stands in so the UI can be previewed. */
+
+const md = window.RelayMarkdown;
+const esc = md.escape;
+
+// ───────────────────────── Built-in content ─────────────────────────
+
+const AGENT_ORDER = ["claude", "codex", "gemini", "ollama", "apple", "handoff:chatgpt", "handoff:claude", "handoff:manus", "handoff:cardboard", "handoff:freebuff"];
+const AGENT_MARKS = { claude: "✳", codex: "◉", gemini: "✦", ollama: "◐", apple: "◆", "handoff:chatgpt": "◎", "handoff:claude": "✳", "handoff:manus": "M", "handoff:cardboard": "▣", "handoff:freebuff": "F" };
+const DEFAULT_ROLES = { claude: "Senior builder", codex: "Builder", gemini: "Research analyst", ollama: "Drafting assistant", apple: "Quick writer", "handoff:chatgpt": "Second opinion", "handoff:claude": "Second opinion", "handoff:manus": "Research agent", "handoff:cardboard": "Video editor", "handoff:freebuff": "Implementation partner" };
+
+const MODES = {
+  research: { label: "Research", noun: "research brief", placeholder: "What do you need to learn? Add the audience, region or time frame if they matter…",
+    fallback: [
+      { agent: "auto", role: "Researcher", instruction: "Research the brief using current, reliable sources. Collect the key facts, numbers and examples, each with its source link, and note what you couldn't confirm." },
+      { agent: "auto-2", role: "Writer", instruction: "Turn the research into a clear brief: a short summary, key findings with sources, a comparison table if useful, risks, and recommended next steps." }] },
+  code: { label: "Code", noun: "code change", placeholder: "Describe the change, the files or behaviour involved, and how to check it works…",
+    fallback: [
+      { agent: "auto", role: "Builder", instruction: "Make the requested change in the project with small, focused edits. Explain what you changed and how to check it." },
+      { agent: "auto-2", role: "Reviewer", instruction: "Review the builder's change for bugs, missed cases and risks. List concrete problems with file and line, or confirm it looks right." }] },
+  mvp: { label: "MVP", noun: "MVP plan", placeholder: "Describe the problem or idea. Relay will shape the first testable version…",
+    fallback: [
+      { agent: "auto", role: "Product planner", instruction: "Define who the MVP is for, the one problem it solves, what's in and out of the first version, and how to tell if it works." },
+      { agent: "auto-2", role: "Tech planner", instruction: "Map the core user flow step by step, then break the build into ordered tickets with a rough size for each." }] },
+  launch: { label: "Launch", noun: "launch plan", placeholder: "What are you launching, for whom, and by when?…",
+    fallback: [
+      { agent: "auto", role: "Launch strategist", instruction: "Define the audience, positioning and key message, the launch channels, and the goal for the launch." },
+      { agent: "auto-2", role: "Launch planner", instruction: "Write the launch assets outline and a day-by-day schedule with owners and checkpoints." }] },
+  marketing: { label: "Marketing", noun: "marketing asset", placeholder: "Describe the audience, message, channel and the action you want people to take…",
+    fallback: [
+      { agent: "auto", role: "Marketer", instruction: "Draft the requested marketing assets for the audience and channel, with 2-3 variations of the key lines." },
+      { agent: "auto-2", role: "Editor", instruction: "Tighten the drafts: make them clearer and shorter, check they match the audience, and give the final versions." }] },
+};
+
+const BUILTIN_SKILLS = [
+  { id: "research-analyst", mark: "R", name: "Research analyst", category: "Research", desc: "Sourced answers with claims, evidence, gaps and next questions.",
+    instructions: "When researching, separate facts from opinions. Give every important claim a source link and a date if available. Prefer primary sources. End with what you couldn't confirm and the open questions." },
+  { id: "brief-architect", mark: "B", name: "Brief architect", category: "Documents", desc: "Turn findings into a structured, readable brief.",
+    instructions: "Structure documents as: one-paragraph summary, key points, details with headings, a table where it helps comparison, and next steps. Keep sentences short. If you can write files, also save the document as a Markdown file in the working folder." },
+  { id: "code-review", mark: "C", name: "Code review", category: "Engineering", desc: "Inspect a change for defects, missing cases and risks.",
+    instructions: "When reviewing code, look for correctness bugs first, then missing edge cases, security issues and maintainability. Point to the exact file and line, explain the impact, and suggest the fix. Don't pad the review with style nits." },
+  { id: "mvp-planner", mark: "M", name: "MVP planner", category: "Product", desc: "Reduce a broad idea to a testable first version.",
+    instructions: "When planning a product, cut scope hard: one user, one problem, one core flow. List what's explicitly out of the first version. Define a success measure that can be checked within two weeks." },
+  { id: "launch-planner", mark: "L", name: "Launch planner", category: "Go to market", desc: "Positioning, campaign assets and a realistic schedule.",
+    instructions: "When planning a launch, start from the audience and the one message. Pick at most three channels. Give a dated schedule with an owner and a checkpoint for each day, and say what to measure." },
+];
+
+const BUILTIN_WORKFLOWS = [
+  { id: "research-brief", title: "Research → brief", desc: "Research with sources, cross-check, and write a clean brief.", mode: "research", steps: [
+    { agent: "auto", role: "Researcher", instruction: "Research the brief using current web sources. Collect key facts, numbers and examples with source links, and note gaps." },
+    { agent: "auto-2", role: "Fact checker", instruction: "Check the researcher's claims and sources. Flag anything weak or unsupported and add missing evidence." },
+    { agent: "auto", role: "Writer", instruction: "Write the final brief in Markdown: summary, key findings with sources, comparison table if relevant, risks and next steps. If you can write files, save it as brief.md." }] },
+  { id: "idea-mvp", title: "Idea → MVP plan", desc: "Shape an idea into a focused scope and build tickets.", mode: "mvp", steps: [
+    { agent: "auto", role: "Product planner", instruction: "Extract the user, the problem and the smallest version that tests the idea. List what's in and out." },
+    { agent: "auto-2", role: "Flow designer", instruction: "Map the core user flow screen by screen, with what the user sees and does at each step." },
+    { agent: "auto", role: "Tech planner", instruction: "Break the build into ordered tickets with acceptance criteria and a rough size for each." }] },
+  { id: "launch-week", title: "Launch week", desc: "Positioning, launch assets and a release calendar.", mode: "launch", steps: [
+    { agent: "auto", role: "Strategist", instruction: "Confirm the audience, the positioning and the single key message." },
+    { agent: "auto-2", role: "Copywriter", instruction: "Draft the launch assets: landing page headline and sections, 3 social posts and a launch email." },
+    { agent: "auto", role: "Launch planner", instruction: "Create a 7-day release calendar with tasks, owners and what to measure each day." }] },
+  { id: "code-change", title: "Build → review", desc: "One agent makes the change, a second reviews it.", mode: "code", steps: [
+    { agent: "auto", role: "Builder", instruction: "Implement the requested change with small, focused edits, and explain how to check it." },
+    { agent: "auto-2", role: "Reviewer", instruction: "Review the change for bugs and missed cases, and list concrete fixes with file and line." }] },
+];
+
+const STATUS_TEXT = { pending: "Waiting", running: "Working", waiting: "Waiting for you", done: "Done", failed: "Failed", skipped: "Skipped", cancelled: "Stopped",
+  planning: "Planning", awaiting_approval: "Review the plan", };
+const PERMISSIONS = { read: { label: "Read only", desc: "Agents can read files and search the web, but can't change anything." }, edit: { label: "Edit files", desc: "Agents can create and edit files in the folder, but can't run commands." }, full: { label: "Full", desc: "Agents can edit files and run commands in the folder. Use with projects you trust." } };
+
+// ───────────────────────── Bridge (native or demo) ─────────────────────────
+
+const isNative = !!(window.relay && window.relay.native);
+if (!isNative) installDemoBridge();
+const relay = window.relay;
+
+// ───────────────────────── State ─────────────────────────
+
+const baseState = () => ({ name: "", onboardingDone: false, selectedAgents: null, profiles: {}, skills: {}, skillOverrides: {}, customSkills: [], workflowOverrides: {}, customWorkflows: [], activeWorkflow: "", projectPath: "", permission: "read", settings: { planner: "auto", reviewPlan: false, stepTimeoutMin: 30 } });
+let state = baseState();
+let agents = [];
+let threadList = [];
+let currentThread = null;
+let mode = "research";
+let page = "work";
+const live = {};               // stepId → streamed text
+let saveTimer, toastTimer;
+
+function persist() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => relay.call("saveState", { state }).catch(err => toast(`Couldn't save settings: ${err.message || err}`)), 250);
+}
+
+// ───────────────────────── Helpers ─────────────────────────
+
+const $ = id => document.getElementById(id);
+function icon(name) {
+  const paths = { check: '<path d="m4 10 4 4 8-8"/>', close: '<path d="m5 5 10 10M15 5 5 15"/>', arrow: '<path d="M3 10h12m-5-5 5 5-5 5"/>', shield: '<path d="M10 2.7 16 5v4.5c0 3.4-2.6 6-6 7.7-3.4-1.7-6-4.3-6-7.7V5l6-2.3Z"/>', folder: '<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H8l1.5 1.5h6A1.5 1.5 0 0 1 17 8v6.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 14.5Z"/>', copy: '<rect x="7" y="7" width="9" height="9" rx="1.5"/><path d="M4 13V5.5A1.5 1.5 0 0 1 5.5 4H13"/>', stop: '<rect x="5" y="5" width="10" height="10" rx="1.5"/>', retry: '<path d="M15.5 8A6 6 0 1 0 16 11.5M16 4v4h-4"/>', skip: '<path d="m5 5 6 5-6 5zM14 5v10"/>', tool: '<path d="M12.5 3.5a3.5 3.5 0 0 0-3.3 4.6L4 13.3 6.7 16l5.2-5.2a3.5 3.5 0 0 0 4.6-3.3l-2 2-2-.5-.5-2z"/>', plus: '<path d="M10 4v12M4 10h12"/>', trash: '<path d="M5 6h10M8 6V4h4v2m-5 0 .6 10h4.8L13 6"/>' };
+  return `<svg viewBox="0 0 20 20" aria-hidden="true">${paths[name] || paths.arrow}</svg>`;
+}
+function toast(message) { const t = $("toast"); t.textContent = message; t.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 3200); }
+function timeAgo(ms) { const s = Math.max(0, (Date.now() - ms) / 1000); if (s < 60) return "just now"; if (s < 3600) return `${Math.floor(s / 60)}m ago`; if (s < 86400) return `${Math.floor(s / 3600)}h ago`; return new Date(ms).toLocaleDateString(); }
+function duration(a, b) { if (!a) return ""; const s = Math.round(((b || Date.now()) - a) / 1000); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`; }
+function shortPath(p) { if (!p) return ""; const home = p.match(/^\/Users\/[^/]+/); return home ? p.replace(home[0], "~") : p; }
+function folderName(p) { return p ? p.split("/").filter(Boolean).pop() : ""; }
+function agentName(id) { return agents.find(a => a.id === id)?.name || ({ claude: "Claude Code", codex: "Codex", gemini: "Gemini CLI", ollama: "Ollama", apple: "Apple on-device" }[id]) || id.replace("handoff:", ""); }
+function agentMark(id) { return AGENT_MARKS[id] ?? "•"; }
+function sortAgents(list) { return [...list].sort((a, b) => AGENT_ORDER.indexOf(a.id ?? a) - AGENT_ORDER.indexOf(b.id ?? b)); }
+
+const readyAgents = () => sortAgents(agents.filter(a => a.ready));
+const readyRunnable = () => readyAgents().filter(a => a.canRun);
+function routeAgents() {
+  const ready = readyAgents();
+  const ids = state.selectedAgents === null ? ready.filter(a => a.canRun).map(a => a.id) : state.selectedAgents.filter(id => ready.some(a => a.id === id));
+  return sortAgents(ids);
+}
+function resolveAgent(spec, route) {
+  const runnable = route.filter(id => !id.startsWith("handoff:"));
+  if (spec === "auto") return runnable[0] || route[0];
+  if (spec === "auto-2") return runnable[1] || runnable[0] || route[0];
+  return spec;
+}
+function resolveSteps(steps, route) { return steps.map(s => ({ agent: resolveAgent(s.agent, route), role: s.role, instruction: s.instruction })).filter(s => s.agent); }
+function roleFor(id) { return state.profiles[id]?.role || DEFAULT_ROLES[id] || "Agent"; }
+
+function allSkills() { return [...BUILTIN_SKILLS.map(s => ({ ...s, ...(state.skillOverrides[s.id] || {}) })), ...state.customSkills]; }
+function allWorkflows() { return [...BUILTIN_WORKFLOWS.map(w => ({ ...w, ...(state.workflowOverrides[w.id] || {}) })), ...state.customWorkflows]; }
+function skillsPrompt() { return allSkills().filter(s => state.skills[s.id] !== false).map(s => `### ${s.name}\n${s.instructions || s.desc}`).join("\n\n"); }
+
+// ───────────────────────── Navigation ─────────────────────────
+
+function setPage(next) {
+  if (!$(`view-${next}`)) return;
+  page = next;
+  document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === `view-${next}`));
+  document.querySelectorAll(".nav-item").forEach(n => n.classList.toggle("active", n.dataset.page === next));
+  $("topbar-page").textContent = { work: "Work", workflows: "Workflows", skills: "Skills", connections: "Agents", settings: "Settings" }[next];
+  if (next === "settings") renderSettings(document.querySelector("[data-settings-tab].active")?.dataset.settingsTab || "profile");
+  if (next === "connections") renderAgentsPage();
+}
+
+function setMode(next) {
+  if (!MODES[next]) return;
+  mode = next;
+  document.querySelectorAll(".mode-tab").forEach(t => { const on = t.dataset.mode === next; t.classList.toggle("active", on); t.setAttribute("aria-selected", String(on)); });
+  if (!currentThread) $("task-prompt").placeholder = MODES[next].placeholder;
+  renderRoute();
+}
+
+// ───────────────────────── Rendering: shell ─────────────────────────
+
+function renderProfile() {
+  const name = (state.name || "").trim();
+  const initial = name ? [...name][0].toUpperCase() : "?";
+  $("profile-name").textContent = name || "Set up your profile";
+  $("profile-avatar").textContent = initial;
+  $("top-avatar").textContent = initial;
+}
+
+function renderStatus() {
+  const ready = readyRunnable();
+  $("ready-count").textContent = ready.length;
+  $("connection-count").textContent = ready.length;
+  $("ready-track").style.width = `${Math.min(100, ready.length * 25)}%`;
+  const pill = $("status-pill");
+  if (!isNative) { pill.innerHTML = `<span class="demo"></span> Browser demo · open Relay.app for real agents`; pill.classList.add("is-demo"); return; }
+  pill.innerHTML = ready.length ? `<span></span> ${ready.length} agent${ready.length > 1 ? "s" : ""} ready on this Mac` : `<span class="warn"></span> No agents ready yet`;
+}
+
+function renderRoute() {
+  const route = routeAgents();
+  const flow = allWorkflows().find(w => w.id === state.activeWorkflow);
+  $("active-workflow").textContent = flow ? flow.title : "None";
+  $("run-label").textContent = currentThread ? "Follow up" : state.settings.reviewPlan ? "Plan" : "Run";
+  const steps = flow ? resolveSteps(flow.steps, route) : null;
+  const summary = $("route-summary");
+  if (!route.length) {
+    summary.innerHTML = `<div class="route-empty">No agents are ready. <button class="text-link" data-page="connections">Set one up</button></div>`;
+  } else if (steps) {
+    summary.innerHTML = steps.map((s, i) => `${i ? '<div class="route-connector"></div>' : ""}<div class="route-summary-line"><span class="route-circle">${String(i + 1).padStart(2, "0")}</span><span><strong>${esc(s.role)}</strong><small>${esc(agentName(s.agent))}</small></span><span class="built-in-tag">STEP</span></div>`).join("");
+  } else {
+    const planner = state.settings.planner;
+    const plannerName = planner === "none" ? "Default route" : planner === "auto" ? agentName(route.find(id => !id.startsWith("handoff:")) || route[0]) : agentName(planner);
+    const fallback = resolveSteps(MODES[mode].fallback, route);
+    summary.innerHTML = `<div class="route-summary-line"><span class="route-circle">01</span><span><strong>Plan</strong><small>${planner === "none" ? "Use this mode's default route" : `${esc(plannerName)} plans the steps`}</small></span><span class="built-in-tag">AUTO</span></div><div class="route-connector"></div>` +
+      `<div class="route-summary-line"><span class="route-circle muted">02</span><span><strong>Agents do the work</strong><small>${esc(fallback.map(s => agentName(s.agent)).filter((v, i, a) => a.indexOf(v) === i).join(" → ") || "—")}</small></span><span class="route-dash">—</span></div><div class="route-connector"></div>` +
+      `<div class="route-summary-line"><span class="route-circle muted">03</span><span><strong>${state.settings.reviewPlan ? "You approve, then it runs" : "Results in one thread"}</strong><small>Every handoff stays reviewable</small></span><span class="route-dash">—</span></div>`;
+  }
+
+  const list = $("agent-route-list");
+  const ready = readyAgents().filter(a => a.canRun || route.includes(a.id));
+  const hiddenApps = readyAgents().filter(a => !a.canRun && !route.includes(a.id)).length;
+  $("agent-selected-count").textContent = route.length;
+  list.innerHTML = (ready.length ? ready.map(a => {
+    const on = route.includes(a.id);
+    return `<div class="agent-route-card ${on ? "selected" : ""}">
+      <span class="agent-mark" data-agent="${a.id}">${agentMark(a.id)}</span>
+      <span class="agent-meta"><strong>${esc(a.name)}</strong><small>${a.canRun ? "Runs directly" : "Handoff"} · ${esc(roleFor(a.id))}</small></span>
+      <button class="agent-tick" data-action="toggle-agent" data-id="${esc(a.id)}" aria-label="${on ? "Remove" : "Add"} ${esc(a.name)}" aria-pressed="${on}">${icon("check")}</button>
+      <button class="role-edit" data-action="edit-role" data-id="${esc(a.id)}">Edit role · ${esc(roleFor(a.id))} ↗</button>
+    </div>`;
+  }).join("") : `<p class="usage-empty">Relay hasn't found a ready agent. Open Agents to see what to install.</p>`) +
+    (hiddenApps ? `<button class="text-link add-apps" data-page="connections">+ Add a desktop app to the route (${hiddenApps} available)</button>` : "");
+  renderRunFacts();
+}
+
+function renderRunFacts() {
+  const run = currentThread?.runs[currentThread.runs.length - 1];
+  const facts = $("run-facts");
+  const project = state.projectPath;
+  const rows = [
+    ["Folder", project ? `<button class="text-link" data-action="reveal" data-path="${esc(project)}">${esc(folderName(project))}</button>` : "Relay workspace"],
+    ["Access", PERMISSIONS[state.permission].label],
+  ];
+  if (run) {
+    const cost = run.steps.reduce((sum, s) => sum + (s.costUsd || 0), 0);
+    rows.push(["Status", STATUS_TEXT[run.status] || run.status]);
+    rows.push(["Steps", `${run.steps.filter(s => s.status === "done").length} / ${run.steps.length} done`]);
+    rows.push(["Time", duration(run.startedAt, run.finishedAt)]);
+    if (cost > 0) rows.push(["Plan usage", `≈ $${cost.toFixed(2)} reported by Claude Code`]);
+    if (run.workingFolder) rows.push(["Files", `<button class="text-link" data-action="reveal" data-path="${esc(run.workingFolder)}">Open folder</button>`]);
+  }
+  facts.innerHTML = rows.map(([k, v]) => `<div class="fact-row"><span>${k}</span><span>${v}</span></div>`).join("");
+}
+
+function renderComposer() {
+  $("project-label").textContent = state.projectPath ? folderName(state.projectPath) : "Relay workspace";
+  $("permission-label").textContent = PERMISSIONS[state.permission].label;
+  $("task-prompt").placeholder = currentThread ? "Ask a follow-up, or describe the next step…" : MODES[mode].placeholder;
+  renderRoute();
+}
+
+function renderRecent() {
+  const list = $("recent-list");
+  list.innerHTML = threadList.length ? threadList.slice(0, 30).map(t => `<button class="recent-thread ${currentThread?.id === t.id ? "active" : ""}" data-action="open-thread" data-id="${esc(t.id)}" title="${esc(t.title)}"><span class="recent-dot status-${esc(t.status)}"></span>${esc(t.title)}</button>`).join("") : `<div class="recent-empty">Your work will appear here.</div>`;
+  $("workflow-count").textContent = allWorkflows().length;
+  $("skill-count").textContent = allSkills().filter(s => state.skills[s.id] !== false).length;
+}
+
+// ───────────────────────── Rendering: thread ─────────────────────────
+
+function nearBottom() { const s = $("conversation-stage"); return s.scrollHeight - s.scrollTop - s.clientHeight < 160; }
+function scrollToBottom() { const s = $("conversation-stage"); s.scrollTop = s.scrollHeight; }
+
+function renderThread() {
+  const box = $("thread-messages");
+  const welcome = $("welcome-scene");
+  const hasThread = !!currentThread;
+  welcome.style.display = hasThread ? "none" : "";
+  box.classList.toggle("has-messages", hasThread);
+  $("rename-thread").hidden = !hasThread;
+  $("delete-thread").hidden = !hasThread;
+  $("work-eyebrow").textContent = hasThread ? `${(MODES[currentThread.mode]?.label || "Task").toUpperCase()} · ${timeAgo(currentThread.updatedAt).toUpperCase()}` : "NEW TASK";
+  $("work-title").textContent = hasThread ? currentThread.title : "What are we working on?";
+  $("work-subtitle").textContent = hasThread ? (currentThread.projectPath ? `Working in ${shortPath(currentThread.projectPath)}` : "Working in Relay's own folder for this task") : "One brief, the right agents, a clear handoff.";
+  if (!hasThread) { box.innerHTML = ""; renderRunFacts(); return; }
+  const stick = nearBottom();
+  box.innerHTML = currentThread.runs.map(renderRun).join("");
+  renderRunFacts();
+  if (stick) scrollToBottom();
+}
+
+function renderRun(run) {
+  const isLive = ["planning", "awaiting_approval", "running"].includes(run.status);
+  const head = `<div class="run-head"><span class="run-status status-${esc(run.status)}">${isLive ? '<i class="spinner"></i>' : ""}${esc(STATUS_TEXT[run.status] || run.status)}</span>
+    <span class="run-meta">${run.workflowTitle ? `Workflow · ${esc(run.workflowTitle)} · ` : ""}${esc(PERMISSIONS[run.permission]?.label || "")} · ${esc(duration(run.startedAt, run.finishedAt))}</span>
+    <span class="run-actions">${isLive ? `<button class="mini-button danger" data-action="stop-run" data-run="${esc(run.id)}">${icon("stop")} Stop</button>` : ""}${run.workingFolder ? `<button class="mini-button" data-action="reveal" data-path="${esc(run.workingFolder)}">${icon("folder")} Folder</button>` : ""}</span></div>`;
+  const note = run.planNote ? `<p class="plan-note">${esc(run.planNote)}</p>` : "";
+  let body;
+  if (run.status === "planning" && !run.steps.length) body = `<div class="planning-card"><i class="spinner"></i> Working out which agents should do what…</div>`;
+  else if (run.status === "awaiting_approval") body = renderPlanEditor(run);
+  else body = run.steps.map((s, i) => renderStep(run, s, i)).join("");
+  const error = run.error && run.status === "failed" && !run.steps.some(s => s.status === "failed") ? `<div class="step-error">${esc(run.error)}</div>` : "";
+  return `<article class="thread-message user-message"><div class="user-bubble">${esc(run.brief)}</div></article>
+    <article class="thread-message run-card" data-run="${esc(run.id)}">${head}${note}${body}${error}</article>`;
+}
+
+function renderStep(run, step, i) {
+  const text = step.status === "running" || step.status === "waiting" ? (live[step.id] ?? step.output) : step.output;
+  const tools = step.tools || [];
+  const toolList = tools.length ? `<details class="step-tools" ${step.status === "running" ? "open" : ""}><summary>${icon("tool")} ${tools.filter(t => t.kind === "tool").length} actions</summary><ul>${tools.slice(-40).map(t => `<li class="${esc(t.kind)}">${esc(t.label)}</li>`).join("")}</ul></details>` : "";
+  let content = "";
+  if (text) content = step.status === "running" ? `<div class="step-output streaming" id="out-${esc(step.id)}">${md.render(text)}</div>` : `<div class="step-output">${md.render(text)}</div>`;
+  else if (step.status === "running") content = `<div class="step-output streaming" id="out-${esc(step.id)}"><p class="thinking">${esc(agentName(step.agent))} is working…</p></div>`;
+  if (step.status === "waiting") {
+    const appName = agentName(step.agent);
+    content += `<div class="handoff-box"><p><strong>Your turn in ${esc(appName)}.</strong> The brief is on your clipboard. Paste it into ${esc(appName)}, then paste the answer here so the next agent can use it.</p>
+      <textarea id="handoff-${esc(step.id)}" rows="4" placeholder="Paste ${esc(appName)}'s answer here…"></textarea>
+      <div class="handoff-actions"><button class="mini-button" data-action="open-app" data-app="${esc(step.agent)}">Open ${esc(appName)}</button><button class="mini-button primary" data-action="complete-handoff" data-run="${esc(run.id)}" data-index="${i}" data-step="${esc(step.id)}">Use this answer</button></div></div>`;
+  }
+  if (step.status === "failed" && step.error) content += `<div class="step-error">${esc(step.error)}</div>`;
+  const canRetry = ["failed", "cancelled", "done", "skipped"].includes(step.status) && !["planning", "running", "awaiting_approval"].includes(run.status);
+  const actions = [
+    step.status === "running" || step.status === "waiting" || (step.status === "pending" && run.status === "running") ? `<button class="mini-button" data-action="skip-step" data-run="${esc(run.id)}" data-index="${i}">${icon("skip")} Skip</button>` : "",
+    canRetry ? `<button class="mini-button" data-action="retry-step" data-run="${esc(run.id)}" data-index="${i}">${icon("retry")} ${step.status === "done" ? "Redo from here" : "Retry"}</button>` : "",
+    step.status === "done" && step.output ? `<button class="mini-button" data-action="copy-output" data-run="${esc(run.id)}" data-index="${i}">${icon("copy")} Copy</button>` : "",
+  ].join("");
+  return `<section class="step-card status-${esc(step.status)}">
+    <header class="step-head"><span class="step-index">${String(i + 1).padStart(2, "0")}</span><span class="agent-mark small" data-agent="${step.agent}">${agentMark(step.agent)}</span>
+      <span class="step-title"><strong>${esc(step.role)}</strong><small>${esc(agentName(step.agent))}${step.model ? ` · ${esc(step.model)}` : ""}${step.startedAt ? ` · ${esc(duration(step.startedAt, step.finishedAt))}` : ""}</small></span>
+      <span class="step-status">${step.status === "running" ? '<i class="spinner"></i>' : ""}${esc(STATUS_TEXT[step.status] || step.status)}</span></header>
+    <p class="step-instruction">${esc(step.instruction)}</p>${toolList}${content}${actions ? `<div class="step-actions">${actions}</div>` : ""}</section>`;
+}
+
+function agentOptions(selected, includeAuto = false) {
+  const options = readyAgents().map(a => `<option value="${esc(a.id)}" ${a.id === selected ? "selected" : ""}>${esc(a.name)}${a.canRun ? "" : " (handoff)"}</option>`);
+  if (includeAuto) options.unshift(`<option value="auto" ${selected === "auto" ? "selected" : ""}>Best available agent</option>`, `<option value="auto-2" ${selected === "auto-2" ? "selected" : ""}>A second agent (for review)</option>`);
+  if (selected && !includeAuto && !readyAgents().some(a => a.id === selected)) options.unshift(`<option value="${esc(selected)}" selected>${esc(agentName(selected))} (not ready)</option>`);
+  if (includeAuto && selected && !["auto", "auto-2"].includes(selected) && !readyAgents().some(a => a.id === selected)) options.push(`<option value="${esc(selected)}" selected>${esc(agentName(selected))} (not ready)</option>`);
+  return options.join("");
+}
+
+function stepEditorRows(steps, includeAuto) {
+  return steps.map((s, i) => `<div class="plan-row" data-row="${i}"><span class="step-index">${String(i + 1).padStart(2, "0")}</span>
+    <div class="plan-fields"><div class="plan-line"><select class="plan-agent" aria-label="Agent for step ${i + 1}">${agentOptions(s.agent, includeAuto)}</select><input class="plan-role" maxlength="40" value="${esc(s.role)}" aria-label="Role for step ${i + 1}" /></div>
+    <textarea class="plan-instruction" rows="2" aria-label="Instruction for step ${i + 1}">${esc(s.instruction)}</textarea></div>
+    <div class="plan-row-actions"><button class="plain-icon" data-action="plan-up" data-index="${i}" aria-label="Move step up">↑</button><button class="plain-icon" data-action="plan-remove" data-index="${i}" aria-label="Remove step">${icon("close")}</button></div></div>`).join("");
+}
+
+function readStepEditor(container) {
+  return [...container.querySelectorAll(".plan-row")].map(row => ({ agent: row.querySelector(".plan-agent").value, role: row.querySelector(".plan-role").value.trim() || "Agent", instruction: row.querySelector(".plan-instruction").value.trim() })).filter(s => s.instruction);
+}
+
+function renderPlanEditor(run) {
+  return `<div class="plan-editor" id="plan-${esc(run.id)}"><p class="plan-intro">Here's the plan. Change any agent, role or instruction, then run it.</p>
+    <div class="plan-rows">${stepEditorRows(run.steps, false)}</div>
+    <div class="plan-actions"><button class="mini-button" data-action="plan-add" data-run="${esc(run.id)}">${icon("plus")} Add step</button><span></span><button class="mini-button" data-action="stop-run" data-run="${esc(run.id)}">Cancel</button><button class="mini-button primary" data-action="approve-plan" data-run="${esc(run.id)}">Run this plan ${icon("arrow")}</button></div></div>`;
+}
+
+// ───────────────────────── Rendering: pages ─────────────────────────
+
+function renderWorkflows() {
+  const flows = allWorkflows();
+  $("workflow-cards").innerHTML = flows.map((f, i) => `<div class="workflow-card ${state.activeWorkflow === f.id ? "is-active" : ""}">
+    <span class="workflow-card-top"><span class="workflow-icon">${String(i + 1).padStart(2, "0")}</span><span class="workflow-status">${f.custom ? "CUSTOM" : state.workflowOverrides[f.id] ? "EDITED" : "TEMPLATE"}</span></span>
+    <strong>${esc(f.title)}</strong><p>${esc(f.desc || "")}</p>
+    <ol class="workflow-steps">${f.steps.map(s => `<li><b>${esc(s.role)}</b> · ${esc(s.agent === "auto" ? "best agent" : s.agent === "auto-2" ? "second agent" : agentName(s.agent))}</li>`).join("")}</ol>
+    <span class="workflow-card-footer"><button class="mini-button" data-action="edit-workflow" data-id="${esc(f.id)}">Edit</button><button class="mini-button primary" data-action="use-workflow" data-id="${esc(f.id)}">${state.activeWorkflow === f.id ? "In use ✓" : "Use for next task"}</button></span>
+  </div>`).join("");
+  renderRecent();
+}
+
+let skillFilter = "all";
+function renderSkills() {
+  const all = allSkills();
+  const term = ($("skill-search").value || "").toLowerCase().trim();
+  document.querySelectorAll("[data-skill-filter]").forEach(b => {
+    const f = b.dataset.skillFilter;
+    b.querySelector("span").textContent = f === "all" ? all.length : all.filter(s => f === "custom" ? s.custom : !s.custom).length;
+  });
+  const rows = all.filter(s => (!term || `${s.name} ${s.desc} ${s.category}`.toLowerCase().includes(term)) && (skillFilter === "all" || (skillFilter === "custom" ? s.custom : !s.custom)));
+  $("skills-list").innerHTML = rows.map(s => {
+    const on = state.skills[s.id] !== false;
+    return `<div class="skill-row"><span class="skill-glyph">${esc(s.mark || "S")}</span><span class="skill-name"><strong>${esc(s.name)}</strong><small>${esc(s.category)} · ${s.custom ? "custom" : "built-in"}</small></span><span class="skill-description">${esc(s.desc)}</span><span class="skill-agent"><span>APPLIES TO</span>Every agent in a run</span><span class="skill-enabled"><button class="skill-edit" data-action="edit-skill" data-id="${esc(s.id)}">Edit</button><label class="switch" title="${on ? "Turn off" : "Turn on"} ${esc(s.name)}"><input type="checkbox" data-action="toggle-skill" data-id="${esc(s.id)}" ${on ? "checked" : ""} aria-label="Use ${esc(s.name)}"><span class="switch-track"></span></label></span></div>`;
+  }).join("") || `<p class="empty-list">No matching skills.</p>`;
+  renderRecent();
+}
+
+function agentCard(a) {
+  const state_ = a.ready ? "READY" : a.installed ? "SET UP" : "NOT INSTALLED";
+  const inRoute = routeAgents().includes(a.id);
+  const hint = a.installHint ? `<div class="install-hint"><code>${esc(a.installHint)}</code><button class="plain-icon" data-action="copy-text" data-text="${esc(a.installHint)}" aria-label="Copy command">${icon("copy")}</button></div>` : "";
+  const buttons = [
+    a.ready ? `<button class="provider-connect ${inRoute ? "on" : ""}" data-action="toggle-agent" data-id="${esc(a.id)}">${inRoute ? "In your route ✓" : "Add to route"}</button>` : "",
+    a.ready && !a.canRun ? `<button class="provider-connect" data-action="open-app" data-app="${esc(a.id)}">Open</button>` : "",
+    !a.ready && a.installURL ? `<button class="provider-connect" data-action="open-url" data-url="${esc(a.installURL)}">How to get it</button>` : "",
+  ].join("");
+  return `<article class="provider-card ${a.ready ? "is-ready" : ""}"><div class="provider-card-top"><span class="provider-logo" data-agent="${a.id}">${agentMark(a.id)}</span><span class="provider-title"><strong>${esc(a.name)}</strong><small>${esc(a.maker)}${a.version ? ` · ${esc(a.version)}` : ""}</small></span><span class="provider-state state-${a.ready ? "ready" : a.installed ? "setup" : "missing"}">${state_}</span></div>
+    <p>${esc(a.detail)}</p>${a.path && a.canRun ? `<p class="agent-path">${esc(shortPath(a.path))}</p>` : ""}${hint}
+    <div class="provider-card-bottom"><span class="provider-capability">${a.canRun ? "RUNS IN RELAY" : "HANDOFF"}</span><span class="provider-buttons">${buttons}</span></div></article>`;
+}
+
+function renderAgentsPage() {
+  const runnable = sortAgents(agents.filter(a => a.canRun));
+  const apps = sortAgents(agents.filter(a => !a.canRun));
+  $("provider-grid").innerHTML = runnable.map(agentCard).join("") || `<p class="empty-list">Checking…</p>`;
+  $("app-grid").innerHTML = apps.map(agentCard).join("");
+  $("provider-count").textContent = `${runnable.filter(a => a.ready).length} ready`;
+}
+
+function renderSettings(section = "profile") {
+  document.querySelectorAll("[data-settings-tab]").forEach(b => b.classList.toggle("active", b.dataset.settingsTab === section));
+  const c = $("settings-content");
+  if (section === "profile") {
+    c.innerHTML = `<div class="settings-section"><h2>Your profile</h2><p>Used to personalise Relay. Stored only on this Mac.</p><label class="field-label" for="profile-name-input">Name<input id="profile-name-input" maxlength="60" placeholder="Your name" value="${esc(state.name)}" /></label><div class="save-row"><button class="primary-action" data-action="save-profile">Save profile</button><span class="save-status" id="profile-save-status"></span></div></div>`;
+  } else if (section === "agents") {
+    const list = sortAgents(agents.filter(a => a.installed));
+    c.innerHTML = `<div class="settings-section"><h2>Agent roles</h2><p>Each agent's default role and standing instructions. They're added to every step that agent runs. Leave the model empty to use the agent's own default.</p>${list.map(a => `<div class="role-setting-row"><div><strong>${esc(a.name)} · ${esc(roleFor(a.id))}</strong><small>${esc(state.profiles[a.id]?.instructions || "No extra instructions")}${state.profiles[a.id]?.model ? ` · model ${esc(state.profiles[a.id].model)}` : ""}</small></div><button data-action="edit-role" data-id="${esc(a.id)}">Edit</button></div>`).join("") || "<p>No agents installed yet.</p>"}</div>`;
+  } else if (section === "runs") {
+    const s = state.settings;
+    const plannerOptions = [`<option value="auto" ${s.planner === "auto" ? "selected" : ""}>Automatic (best ready agent)</option>`, `<option value="none" ${s.planner === "none" ? "selected" : ""}>Don't plan, use the mode's default route</option>`, ...readyRunnable().map(a => `<option value="${esc(a.id)}" ${s.planner === a.id ? "selected" : ""}>${esc(a.name)}</option>`)].join("");
+    c.innerHTML = `<div class="settings-section"><h2>Planning</h2><p>Before a run, a planner agent splits the brief into steps. Planning uses a small amount of that agent's usage.</p>
+      <label class="field-label" for="planner-select">Planner<select id="planner-select">${plannerOptions}</select></label>
+      <label class="check-row"><input type="checkbox" id="review-plan" ${s.reviewPlan ? "checked" : ""}/> <span><strong>Let me review the plan first</strong><small>Relay shows the steps and waits for you to approve or edit them.</small></span></label>
+      <label class="field-label" for="step-timeout">Stop a step after (minutes)<input id="step-timeout" type="number" min="2" max="240" value="${esc(s.stepTimeoutMin)}" /></label>
+      <div class="save-row"><button class="primary-action" data-action="save-run-settings">Save</button><span class="save-status" id="run-save-status"></span></div></div>`;
+  } else {
+    c.innerHTML = `<div class="settings-section"><h2>Your data</h2><p>Threads, workflows, skills and settings are saved only on this Mac. Agents send your briefs to their own providers under your own accounts, as they normally would.</p>
+      <div class="data-state">${icon("shield")}<span>Relay never reads or stores your logins, passwords or API keys. Each agent keeps its own sign-in.</span></div>
+      <div class="save-row"><button class="outline-button" data-action="open-data-folder">${icon("folder")} Show Relay's data folder</button><button class="outline-button danger" data-action="delete-all">${icon("trash")} Delete all Relay data</button></div></div>`;
+  }
+}
+
+// ───────────────────────── Modals ─────────────────────────
+
+function openModal({ title, subtitle = "", body = "", actions = "", wide = false }) {
+  const root = $("modal-content");
+  root.classList.toggle("wide", wide);
+  root.innerHTML = `<div class="modal-head"><div><h2 id="modal-title">${esc(title)}</h2>${subtitle ? `<p>${esc(subtitle)}</p>` : ""}</div><button class="modal-close" data-action="close-modal" aria-label="Close">${icon("close")}</button></div><div class="modal-body">${body}</div>${actions ? `<div class="modal-actions">${actions}</div>` : ""}`;
+  $("modal-backdrop").hidden = false;
+  requestAnimationFrame(() => (root.querySelector("input, textarea, select") || root.querySelector("button"))?.focus());
+}
+function closeModal() { $("modal-backdrop").hidden = true; }
+
+function editRole(id) {
+  const p = state.profiles[id] || {};
+  const a = agents.find(x => x.id === id);
+  openModal({ title: `${agentName(id)} role`, subtitle: "Added to every step this agent runs.",
+    body: `<label class="field-label" for="role-name">Default role<input id="role-name" maxlength="40" value="${esc(roleFor(id))}" /></label>
+      <label class="field-label" for="role-instructions">Standing instructions<textarea id="role-instructions" rows="4" placeholder="e.g. Write in plain English. Prefer TypeScript.">${esc(p.instructions || "")}</textarea></label>
+      ${a?.canRun ? `<label class="field-label" for="role-model">Model (optional)<input id="role-model" maxlength="60" placeholder="Leave empty for the agent's default" value="${esc(p.model || "")}" /></label>` : ""}`,
+    actions: `<button data-action="close-modal">Cancel</button><button class="primary" data-action="save-role" data-id="${esc(id)}">Save</button>` });
+}
+
+let builderFlow = null;
+function openBuilder(flow) {
+  builderFlow = JSON.parse(JSON.stringify(flow));
+  drawBuilder();
+}
+function drawBuilder() {
+  const f = builderFlow;
+  const modeOptions = Object.entries(MODES).map(([k, v]) => `<option value="${k}" ${f.mode === k ? "selected" : ""}>${v.label}</option>`).join("");
+  openModal({ title: f.custom ? (f.isNew ? "New workflow" : "Edit workflow") : "Edit template", subtitle: "Each step is done by one agent, in order. Later steps see earlier results.", wide: true,
+    body: `<div class="builder-grid"><label class="field-label" for="flow-title">Name<input id="flow-title" maxlength="70" value="${esc(f.title)}" /></label><label class="field-label" for="flow-mode">Mode<select id="flow-mode">${modeOptions}</select></label></div>
+      <label class="field-label" for="flow-desc">Description<input id="flow-desc" maxlength="140" value="${esc(f.desc || "")}" /></label>
+      <div class="plan-rows" id="builder-rows">${stepEditorRows(f.steps, true)}</div>
+      <button class="mini-button" data-action="builder-add">${icon("plus")} Add step</button>`,
+    actions: `${f.custom && !f.isNew ? `<button class="danger" data-action="delete-workflow">Delete</button>` : !f.custom && state.workflowOverrides[f.id] ? `<button data-action="reset-workflow">Reset to template</button>` : ""}<span class="spacer"></span><button data-action="close-modal">Cancel</button><button class="primary" data-action="save-workflow">Save workflow</button>` });
+}
+function syncBuilder() {
+  if (!builderFlow) return;
+  builderFlow.title = $("flow-title")?.value.trim() || builderFlow.title;
+  builderFlow.desc = $("flow-desc")?.value.trim() ?? builderFlow.desc;
+  builderFlow.mode = $("flow-mode")?.value || builderFlow.mode;
+  const rows = $("builder-rows");
+  if (rows) builderFlow.steps = [...rows.querySelectorAll(".plan-row")].map(row => ({ agent: row.querySelector(".plan-agent").value, role: row.querySelector(".plan-role").value.trim() || "Agent", instruction: row.querySelector(".plan-instruction").value.trim() }));
+}
+
+function showHelp() {
+  openModal({ title: "How Relay works", subtitle: "One brief, a team of agents, all on your Mac.",
+    body: `<p><strong>1 · Plan.</strong> A planner agent splits your brief into steps, or you pick a workflow. Turn on “review the plan first” in Settings to approve each plan.</p>
+      <p><strong>2 · Run.</strong> Each step goes to one agent: Claude Code, Codex, Gemini CLI, Ollama or Apple's on-device model. They run under your own sign-ins, and every step sees the earlier results.</p>
+      <p><strong>3 · Hand off.</strong> For ChatGPT, Claude desktop, Manus or Cardboard, Relay copies the brief and opens the app, then waits for you to paste the answer back.</p>
+      <p><strong>Folders and access.</strong> Agents work in the folder you choose (or a private Relay folder), at the access level you set: read only, edit files, or full.</p>
+      <p><strong>Shortcuts.</strong> ↵ run · ⇧↵ new line · ⌘N new task · ⌘1–5 switch pages.</p>`,
+    actions: `<button class="primary" data-action="close-modal">Got it</button>` });
+}
+
+// ───────────────────────── Actions ─────────────────────────
+
+async function refreshAgents(showToast = false) {
+  try {
+    agents = await relay.call("detectAgents");
+  } catch (err) { toast(`Couldn't check agents: ${err.message || err}`); }
+  renderStatus(); renderRoute(); if (page === "connections") renderAgentsPage();
+  if (showToast) toast(`${readyRunnable().length} agent${readyRunnable().length === 1 ? "" : "s"} ready.`);
+}
+
+async function refreshThreads() {
+  try { threadList = await relay.call("listThreads") || []; } catch { threadList = []; }
+  renderRecent();
+}
+
+async function openThread(id) {
+  try {
+    currentThread = await relay.call("getThread", { id });
+    setPage("work");
+    if (currentThread.projectPath) state.projectPath = currentThread.projectPath;
+    setMode(currentThread.mode);
+    renderComposer(); renderThread(); renderRecent();
+    scrollToBottom();
+  } catch (err) { toast(err.message || String(err)); refreshThreads(); }
+}
+
+function newTask() {
+  currentThread = null;
+  setPage("work");
+  renderComposer(); renderThread(); renderRecent();
+  $("task-prompt").focus();
+}
+
+async function runTask() {
+  const input = $("task-prompt");
+  const brief = input.value.trim();
+  if (!brief) { input.focus(); toast("Describe the outcome first."); return; }
+  const route = routeAgents();
+  if (!route.length) { toast("No agents are ready. Open Agents to set one up."); setPage("connections"); return; }
+  const flow = allWorkflows().find(w => w.id === state.activeWorkflow);
+  const params = {
+    threadId: currentThread?.id || null,
+    mode, brief,
+    projectPath: state.projectPath || null,
+    permission: state.permission,
+    reviewPlan: !!state.settings.reviewPlan,
+    planner: state.settings.planner,
+    readyAgents: route,
+    profiles: route.map(id => ({ id, role: roleFor(id), instructions: state.profiles[id]?.instructions || "", model: state.profiles[id]?.model || null })),
+    skillsPrompt: skillsPrompt(),
+    workflow: flow ? { title: flow.title, steps: resolveSteps(flow.steps, route) } : null,
+    fallbackPlan: resolveSteps(MODES[mode].fallback, route),
+    stepTimeoutSeconds: Math.max(2, Number(state.settings.stepTimeoutMin) || 30) * 60,
+  };
+  const button = $("run-task");
+  button.disabled = true;
+  try {
+    const { threadId } = await relay.call("startRun", params);
+    input.value = "";
+    if (!currentThread || currentThread.id !== threadId) currentThread = await relay.call("getThread", { id: threadId });
+    renderThread(); scrollToBottom(); refreshThreads();
+  } catch (err) { toast(err.message || String(err)); }
+  finally { button.disabled = false; }
+}
+
+function findRun(runId) { return currentThread?.runs.find(r => r.id === runId); }
+
+const actions = {
+  "new-task": newTask,
+  "help": showHelp,
+  "close-modal": closeModal,
+  "refresh-agents": () => refreshAgents(true),
+  "open-thread": t => openThread(t.dataset.id),
+  "toggle-agent": t => {
+    const id = t.dataset.id;
+    const current = routeAgents();
+    state.selectedAgents = current.includes(id) ? current.filter(x => x !== id) : [...current, id];
+    persist(); renderRoute(); if (page === "connections") renderAgentsPage();
+  },
+  "edit-role": t => editRole(t.dataset.id),
+  "open-agent-settings": () => { setPage("settings"); renderSettings("agents"); },
+  "save-role": t => {
+    const id = t.dataset.id;
+    state.profiles[id] = { role: $("role-name").value.trim() || DEFAULT_ROLES[id] || "Agent", instructions: $("role-instructions").value.trim(), model: $("role-model")?.value.trim() || "" };
+    persist(); closeModal(); renderRoute(); if (page === "settings") renderSettings("agents"); toast("Role saved.");
+  },
+  "pick-project": async () => {
+    openModal({ title: "Where should agents work?", subtitle: "Choose a project folder, or let Relay keep a private folder for each task.",
+      body: `${state.projectPath ? `<p class="current-folder">${icon("folder")} ${esc(shortPath(state.projectPath))}</p>` : ""}<button class="step-choice" data-action="choose-folder">${icon("folder")}<span><strong>Choose a folder…</strong><small>Agents read and work inside it</small></span></button><button class="step-choice" data-action="clear-folder"><span class="provider-logo">◌</span><span><strong>Relay workspace</strong><small>A private folder per task, inside Relay's data</small></span></button>`,
+      actions: `<button data-action="close-modal">Close</button>` });
+  },
+  "choose-folder": async () => {
+    closeModal();
+    const path = await relay.call("pickFolder").catch(() => null);
+    if (path) { state.projectPath = path; persist(); renderComposer(); toast(`Agents will work in ${folderName(path)}.`); }
+  },
+  "clear-folder": () => { state.projectPath = ""; persist(); closeModal(); renderComposer(); },
+  "pick-permission": () => openModal({ title: "What may agents do?", subtitle: "Applies to the folder agents work in.",
+    body: Object.entries(PERMISSIONS).map(([k, v]) => `<button class="step-choice ${state.permission === k ? "selected" : ""}" data-action="set-permission" data-value="${k}"><span class="provider-logo">${k === "read" ? "◌" : k === "edit" ? "✎" : "⚡"}</span><span><strong>${v.label}</strong><small>${v.desc}</small></span>${state.permission === k ? icon("check") : ""}</button>`).join(""),
+    actions: `<button data-action="close-modal">Close</button>` }),
+  "set-permission": t => { state.permission = t.dataset.value; persist(); closeModal(); renderComposer(); },
+  "workflow-picker": () => openModal({ title: "Use a workflow", subtitle: "A saved sequence of agent steps for this task.",
+    body: `<button class="step-choice" data-action="choose-workflow" data-id=""><span class="provider-logo">◌</span><span><strong>No workflow</strong><small>Relay plans the steps for each task</small></span></button>${allWorkflows().map(w => `<button class="step-choice ${state.activeWorkflow === w.id ? "selected" : ""}" data-action="choose-workflow" data-id="${esc(w.id)}"><span class="provider-logo">${w.steps.length}</span><span><strong>${esc(w.title)}</strong><small>${esc(w.steps.map(s => s.role).join(" → "))}</small></span>${icon("arrow")}</button>`).join("")}`,
+    actions: `<button data-action="close-modal">Close</button>` }),
+  "choose-workflow": t => { state.activeWorkflow = t.dataset.id || ""; const flow = allWorkflows().find(w => w.id === state.activeWorkflow); if (flow) setMode(flow.mode); persist(); closeModal(); renderRoute(); renderWorkflows(); },
+  "use-workflow": t => { state.activeWorkflow = state.activeWorkflow === t.dataset.id ? "" : t.dataset.id; const flow = allWorkflows().find(w => w.id === state.activeWorkflow); persist(); renderWorkflows(); renderRoute(); if (flow) { setMode(flow.mode); newTask(); toast(`Next task will use “${flow.title}”.`); } },
+  "new-workflow": () => openBuilder({ id: `wf-${Date.now()}`, title: "Untitled workflow", desc: "", mode, custom: true, isNew: true, steps: [{ agent: "auto", role: "Agent", instruction: "" }] }),
+  "edit-workflow": t => { const flow = allWorkflows().find(w => w.id === t.dataset.id); if (flow) openBuilder(flow); },
+  "builder-add": () => { syncBuilder(); builderFlow.steps.push({ agent: "auto", role: "Agent", instruction: "" }); drawBuilder(); },
+  "save-workflow": () => {
+    syncBuilder();
+    const f = builderFlow;
+    f.steps = f.steps.filter(s => s.instruction);
+    if (!f.title) { toast("Give the workflow a name."); return; }
+    if (!f.steps.length) { toast("Add at least one step with an instruction."); return; }
+    delete f.isNew;
+    if (f.custom) { const i = state.customWorkflows.findIndex(w => w.id === f.id); if (i >= 0) state.customWorkflows[i] = f; else state.customWorkflows.push(f); }
+    else state.workflowOverrides[f.id] = { title: f.title, desc: f.desc, mode: f.mode, steps: f.steps };
+    persist(); closeModal(); builderFlow = null; renderWorkflows(); renderRoute(); toast("Workflow saved.");
+  },
+  "delete-workflow": () => { if (!builderFlow || !confirm(`Delete “${builderFlow.title}”?`)) return; state.customWorkflows = state.customWorkflows.filter(w => w.id !== builderFlow.id); if (state.activeWorkflow === builderFlow.id) state.activeWorkflow = ""; persist(); closeModal(); renderWorkflows(); renderRoute(); },
+  "reset-workflow": () => { delete state.workflowOverrides[builderFlow.id]; persist(); closeModal(); renderWorkflows(); renderRoute(); toast("Template restored."); },
+  "plan-add": t => { const box = $(`plan-${t.dataset.run}`)?.querySelector(".plan-rows"); if (!box) return; const steps = readStepEditor(box.parentElement); steps.push({ agent: routeAgents()[0], role: "Agent", instruction: "" }); box.innerHTML = stepEditorRows(steps.length ? steps : [{ agent: routeAgents()[0], role: "Agent", instruction: "" }], false); },
+  "plan-remove": t => editRows(t, (rows, i) => rows.splice(i, 1)),
+  "plan-up": t => editRows(t, (rows, i) => { if (i > 0) [rows[i - 1], rows[i]] = [rows[i], rows[i - 1]]; }),
+  "approve-plan": async t => {
+    const editor = $(`plan-${t.dataset.run}`);
+    const steps = readStepEditor(editor);
+    if (!steps.length) { toast("Keep at least one step with an instruction."); return; }
+    try { await relay.call("approvePlan", { runId: t.dataset.run, steps }); } catch (err) { toast(err.message || String(err)); }
+  },
+  "stop-run": async t => { try { await relay.call("stopRun", { runId: t.dataset.run }); } catch (err) { toast(err.message || String(err)); } },
+  "skip-step": async t => { try { await relay.call("skipStep", { threadId: currentThread.id, runId: t.dataset.run, index: Number(t.dataset.index) }); } catch (err) { toast(err.message || String(err)); } },
+  "retry-step": async t => { try { await relay.call("retryStep", { threadId: currentThread.id, runId: t.dataset.run, index: Number(t.dataset.index) }); } catch (err) { toast(err.message || String(err)); } },
+  "complete-handoff": async t => {
+    const text = $(`handoff-${t.dataset.step}`)?.value || "";
+    try { await relay.call("completeHandoff", { runId: t.dataset.run, index: Number(t.dataset.index), text }); } catch (err) { toast(err.message || String(err)); }
+  },
+  "copy-output": async t => { const step = findRun(t.dataset.run)?.steps[Number(t.dataset.index)]; if (step) { await relay.call("copyText", { text: step.output }); toast("Copied."); } },
+  "copy-text": async t => { await relay.call("copyText", { text: t.dataset.text }); toast("Copied. Paste it into Terminal."); },
+  "open-app": t => relay.call("openApp", { appId: t.dataset.app }).catch(err => toast(err.message || String(err))),
+  "open-url": t => relay.call("openURL", { url: t.dataset.url }).catch(err => toast(err.message || String(err))),
+  "reveal": t => relay.call("revealPath", { path: t.dataset.path }).catch(err => toast(err.message || String(err))),
+  "rename-thread": () => { if (!currentThread) return; openModal({ title: "Rename task", body: `<label class="field-label" for="thread-title">Name<input id="thread-title" maxlength="80" value="${esc(currentThread.title)}" /></label>`, actions: `<button data-action="close-modal">Cancel</button><button class="primary" data-action="save-thread-title">Save</button>` }); },
+  "save-thread-title": async () => { const title = $("thread-title").value.trim(); if (!title) return; await relay.call("renameThread", { id: currentThread.id, title }); closeModal(); refreshThreads(); },
+  "delete-thread": async () => { if (!currentThread || !confirm(`Delete “${currentThread.title}”? Its results in Relay will be removed. Files the agents made stay where they are.`)) return; await relay.call("deleteThread", { id: currentThread.id }); currentThread = null; renderThread(); renderComposer(); refreshThreads(); toast("Task deleted."); },
+  "new-skill": () => openModal({ title: "Create a skill", subtitle: "Instructions every agent follows when they apply.", body: `<label class="field-label" for="skill-name">Name<input id="skill-name" maxlength="60" placeholder="e.g. Indian market context" /></label><label class="field-label" for="skill-desc">Short description<input id="skill-desc" maxlength="120" placeholder="What it's for" /></label><label class="field-label" for="skill-instructions">Instructions<textarea id="skill-instructions" rows="5" placeholder="e.g. Use Indian examples, prices in ₹, and note regional differences."></textarea></label>`, actions: `<button data-action="close-modal">Cancel</button><button class="primary" data-action="save-skill">Save skill</button>` }),
+  "save-skill": () => { const name = $("skill-name").value.trim(), instructions = $("skill-instructions").value.trim(); if (!name || !instructions) { toast("Add a name and instructions."); return; } state.customSkills.push({ id: `skill-${Date.now()}`, mark: [...name][0].toUpperCase(), name, desc: $("skill-desc").value.trim() || instructions.slice(0, 100), category: "Custom", instructions, custom: true }); persist(); closeModal(); renderSkills(); toast("Skill saved and switched on."); },
+  "edit-skill": t => { const s = allSkills().find(x => x.id === t.dataset.id); if (!s) return; openModal({ title: `Edit ${s.name}`, body: `<label class="field-label" for="skill-name">Name<input id="skill-name" maxlength="60" value="${esc(s.name)}" /></label><label class="field-label" for="skill-desc">Short description<input id="skill-desc" maxlength="120" value="${esc(s.desc)}" /></label><label class="field-label" for="skill-instructions">Instructions<textarea id="skill-instructions" rows="6">${esc(s.instructions || s.desc)}</textarea></label>`, actions: `${s.custom ? `<button class="danger" data-action="delete-skill" data-id="${esc(s.id)}">Delete</button>` : state.skillOverrides[s.id] ? `<button data-action="reset-skill" data-id="${esc(s.id)}">Reset</button>` : ""}<span class="spacer"></span><button data-action="close-modal">Cancel</button><button class="primary" data-action="save-skill-edit" data-id="${esc(s.id)}">Save</button>` }); },
+  "save-skill-edit": t => { const id = t.dataset.id, name = $("skill-name").value.trim(), desc = $("skill-desc").value.trim(), instructions = $("skill-instructions").value.trim(); if (!name || !instructions) { toast("Add a name and instructions."); return; } const i = state.customSkills.findIndex(s => s.id === id); if (i >= 0) state.customSkills[i] = { ...state.customSkills[i], name, desc, instructions }; else state.skillOverrides[id] = { name, desc, instructions }; persist(); closeModal(); renderSkills(); toast("Skill saved."); },
+  "delete-skill": t => { state.customSkills = state.customSkills.filter(s => s.id !== t.dataset.id); delete state.skills[t.dataset.id]; persist(); closeModal(); renderSkills(); },
+  "reset-skill": t => { delete state.skillOverrides[t.dataset.id]; persist(); closeModal(); renderSkills(); },
+  "save-profile": () => { state.name = $("profile-name-input").value.trim(); persist(); renderProfile(); $("profile-save-status").textContent = "Saved."; },
+  "save-onboarding": () => { const v = $("onboarding-name").value.trim(); if (!v) { toast("Enter a name to continue."); return; } state.name = v; state.onboardingDone = true; persist(); renderProfile(); closeModal(); },
+  "save-run-settings": () => { state.settings = { planner: $("planner-select").value, reviewPlan: $("review-plan").checked, stepTimeoutMin: Math.min(240, Math.max(2, Number($("step-timeout").value) || 30)) }; persist(); renderRoute(); $("run-save-status").textContent = "Saved."; },
+  "open-data-folder": () => relay.call("openDataFolder"),
+  "delete-all": async () => { if (!confirm("Delete all of Relay's threads, workflows, skills and settings on this Mac? This can't be undone. Files agents made in your own folders aren't touched.")) return; await relay.call("deleteAllData"); state = baseState(); currentThread = null; renderAll(); refreshThreads(); toast("Relay's data was deleted."); },
+};
+
+function editRows(t, change) {
+  const box = t.closest(".plan-rows");
+  const container = box.parentElement;
+  const isBuilder = box.id === "builder-rows";
+  if (isBuilder) { syncBuilder(); change(builderFlow.steps, Number(t.dataset.index)); if (!builderFlow.steps.length) builderFlow.steps.push({ agent: "auto", role: "Agent", instruction: "" }); drawBuilder(); return; }
+  const steps = [...box.querySelectorAll(".plan-row")].map(row => ({ agent: row.querySelector(".plan-agent").value, role: row.querySelector(".plan-role").value, instruction: row.querySelector(".plan-instruction").value }));
+  change(steps, Number(t.dataset.index));
+  box.innerHTML = stepEditorRows(steps, false);
+  void container;
+}
+
+document.addEventListener("click", event => {
+  const target = event.target.closest("button, [data-action], [data-page]");
+  if (!target) return;
+  if (target.dataset.page) { event.preventDefault(); setPage(target.dataset.page); return; }
+  if (target.dataset.mode) { setMode(target.dataset.mode); return; }
+  if (target.dataset.prompt) { if (target.dataset.promptMode) setMode(target.dataset.promptMode); $("task-prompt").value = target.dataset.prompt; $("task-prompt").focus(); return; }
+  if (target.dataset.settingsTab) { renderSettings(target.dataset.settingsTab); return; }
+  if (target.dataset.skillFilter) { skillFilter = target.dataset.skillFilter; document.querySelectorAll("[data-skill-filter]").forEach(b => b.classList.toggle("active", b === target)); renderSkills(); return; }
+  const fn = actions[target.dataset.action];
+  if (fn) { event.preventDefault(); fn(target); }
+});
+document.addEventListener("change", event => {
+  const t = event.target;
+  if (t.matches("[data-action='toggle-skill']")) { state.skills[t.dataset.id] = t.checked; persist(); renderRecent(); toast(`${t.checked ? "Turned on" : "Turned off"} ${allSkills().find(s => s.id === t.dataset.id)?.name}.`); }
+});
+$("skill-search").addEventListener("input", renderSkills);
+$("run-task").addEventListener("click", runTask);
+$("task-prompt").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); runTask(); } });
+$("modal-backdrop").addEventListener("mousedown", e => { if (e.target.id === "modal-backdrop") closeModal(); });
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") closeModal();
+  if (e.metaKey && e.key.toLowerCase() === "n") { e.preventDefault(); newTask(); }
+  if (e.metaKey && /^[1-5]$/.test(e.key)) { e.preventDefault(); setPage(["work", "workflows", "skills", "connections", "settings"][Number(e.key) - 1]); }
+});
+
+// ───────────────────────── Live events from the app ─────────────────────────
+
+relay.on(event => {
+  if (event.type === "thread") {
+    const t = event.thread;
+    const summary = { id: t.id, title: t.title, mode: t.mode, status: t.runs[t.runs.length - 1]?.status || "done", updatedAt: t.updatedAt };
+    const i = threadList.findIndex(x => x.id === t.id);
+    if (i >= 0) threadList.splice(i, 1);
+    threadList.unshift(summary);
+    renderRecent();
+    if (currentThread?.id === t.id) {
+      for (const run of t.runs) for (const s of run.steps) if (!["running", "waiting"].includes(s.status)) delete live[s.id];
+      currentThread = t;
+      const focused = document.activeElement;
+      const editing = focused && focused.closest && focused.closest(".plan-editor, .handoff-box");
+      if (!editing) renderThread(); else renderRunFacts();
+    }
+  } else if (event.type === "delta" || event.type === "replace") {
+    if (currentThread?.id !== event.threadId) return;
+    const run = currentThread.runs.find(r => r.id === event.runId);
+    const step = run?.steps[event.index];
+    if (!step) return;
+    live[step.id] = event.type === "replace" ? event.text : (live[step.id] || "") + event.text;
+    const out = document.getElementById(`out-${step.id}`);
+    if (out) { const stick = nearBottom(); out.innerHTML = md.render(live[step.id]); if (stick) scrollToBottom(); }
+    else renderThread();
+  }
+});
+
+// ───────────────────────── Start ─────────────────────────
+
+function renderAll() { renderProfile(); renderStatus(); renderComposer(); renderThread(); renderWorkflows(); renderSkills(); renderRecent(); }
+
+(async function boot() {
+  try {
+    const raw = await relay.call("getState");
+    if (raw) { const saved = typeof raw === "string" ? JSON.parse(raw) : raw; state = { ...baseState(), ...saved, settings: { ...baseState().settings, ...(saved.settings || {}) } }; }
+  } catch { /* first launch */ }
+  if (!state.name) { try { const info = await relay.call("appInfo"); if (info?.userName) state.name = info.userName.split(" ")[0]; } catch {} }
+  renderAll();
+  setMode(mode);
+  await Promise.all([refreshAgents(), refreshThreads()]);
+  if (!state.onboardingDone) {
+    openModal({ title: "Welcome to Relay", subtitle: "Your AI agents, working as one team on your Mac.",
+      body: `<p>Relay found <strong>${readyRunnable().length}</strong> agent${readyRunnable().length === 1 ? "" : "s"} ready to run${readyRunnable().length ? `: ${esc(readyRunnable().map(a => a.name).join(", "))}` : ""}. Nothing to pay, no API keys: each agent uses your own sign-in.</p><label class="field-label" for="onboarding-name">What should we call you?<input id="onboarding-name" maxlength="60" value="${esc(state.name)}" autocomplete="given-name" /></label>`,
+      actions: `<button class="primary" data-action="save-onboarding">Start</button>` });
+  }
+  setInterval(() => { if (currentThread?.runs.some(r => ["planning", "running"].includes(r.status))) renderRunFacts(); }, 1000);
+})();
+
+// ───────────────────────── Browser demo bridge ─────────────────────────
+// Used only when this page is opened outside Relay.app. It simulates agents so the interface can be previewed.
+
+function installDemoBridge() {
+  const listeners = new Set();
+  const emit = e => setTimeout(() => listeners.forEach(fn => fn(JSON.parse(JSON.stringify(e)))), 0);
+  const load = k => { try { return JSON.parse(localStorage.getItem(`relay-demo-${k}`)); } catch { return null; } };
+  const store = (k, v) => localStorage.setItem(`relay-demo-${k}`, JSON.stringify(v));
+  const threads = load("threads") || {};
+  const timers = {};
+  const id = p => `${p}_${Math.random().toString(36).slice(2, 10)}`;
+  const saveThreads = () => store("threads", threads);
+  const findRun = runId => { for (const t of Object.values(threads)) { const r = t.runs.find(x => x.id === runId); if (r) return [t, r]; } return []; };
+  const touch = t => { t.updatedAt = Date.now(); saveThreads(); emit({ type: "thread", thread: t }); };
+  const sampleOutput = (step, brief) => `## ${step.role}\n\nThis is **demo output** from the browser preview. In Relay.app, ${step.agent === "apple" ? "Apple's on-device model" : "Claude Code"} would do this step for real.\n\n- Brief: ${brief.slice(0, 120)}\n- Instruction: ${step.instruction}\n\n| Item | Note |\n|---|---|\n| Sources | Linked inline |\n| Next | Hand off to the next agent |`;
+
+  function runSteps(t, run, from) {
+    run.status = "running";
+    const next = i => {
+      if (run.status !== "running") return;
+      if (i >= run.steps.length) { run.status = "done"; run.finishedAt = Date.now(); touch(t); return; }
+      const step = run.steps[i];
+      if (step.status === "skipped") return next(i + 1);
+      step.status = step.agent.startsWith("handoff:") ? "waiting" : "running";
+      step.startedAt = Date.now(); step.output = ""; step.tools = []; step.model = step.agent === "apple" ? "Apple on-device" : "demo";
+      touch(t);
+      if (step.status === "waiting") { timers[run.id] = { handoff: text => { step.output = text; step.status = "done"; step.finishedAt = Date.now(); touch(t); next(i + 1); } }; return; }
+      const text = sampleOutput(step, run.brief);
+      const words = text.split(/(\s+)/);
+      let w = 0;
+      setTimeout(() => { step.tools.push({ kind: "tool", label: "Web search: " + run.brief.slice(0, 50), at: Date.now() }); touch(t); }, 400);
+      const tick = setInterval(() => {
+        if (run.status !== "running") { clearInterval(tick); return; }
+        const chunk = words.slice(w, w + 6).join(""); w += 6;
+        emit({ type: "delta", threadId: t.id, runId: run.id, index: i, text: chunk });
+        if (w >= words.length) { clearInterval(tick); step.output = text; step.status = "done"; step.finishedAt = Date.now(); touch(t); next(i + 1); }
+      }, 60);
+      timers[run.id] = { tick, step };
+    };
+    next(from);
+  }
+
+  window.relay = {
+    native: false,
+    on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+    async call(method, p = {}) {
+      switch (method) {
+        case "appInfo": return { version: "demo", userName: "" };
+        case "getState": return load("state");
+        case "saveState": store("state", p.state); return true;
+        case "detectAgents": return [
+          { id: "claude", name: "Claude Code", maker: "Anthropic", kind: "cli", installed: true, ready: true, canRun: true, path: "/Users/you/.local/bin/claude", version: "2.1 (demo)", detail: "Signed in · uses your Claude plan" },
+          { id: "codex", name: "Codex", maker: "OpenAI", kind: "cli", installed: false, ready: false, canRun: true, detail: "Not installed", installHint: "brew install --cask codex", installURL: "https://developers.openai.com/codex/cli" },
+          { id: "gemini", name: "Gemini CLI", maker: "Google", kind: "cli", installed: false, ready: false, canRun: true, detail: "Not installed", installHint: "brew install gemini-cli", installURL: "https://github.com/google-gemini/gemini-cli" },
+          { id: "apple", name: "Apple on-device", maker: "Apple", kind: "builtin", installed: true, ready: true, canRun: true, detail: "Ready · free, private and offline" },
+          { id: "ollama", name: "Ollama", maker: "Local models", kind: "local-server", installed: false, ready: false, canRun: true, detail: "Not installed", installURL: "https://ollama.com/download" },
+          { id: "handoff:chatgpt", name: "ChatGPT", maker: "OpenAI", kind: "app", installed: true, ready: true, canRun: false, detail: "Desktop app · handoff" },
+          { id: "handoff:claude", name: "Claude", maker: "Anthropic", kind: "app", installed: true, ready: true, canRun: false, detail: "Desktop app · handoff" },
+          { id: "handoff:manus", name: "Manus", maker: "Manus", kind: "app", installed: true, ready: true, canRun: false, detail: "Desktop app · handoff" },
+          { id: "handoff:cardboard", name: "Cardboard", maker: "Cardboard", kind: "app", installed: true, ready: true, canRun: false, detail: "Video editor · handoff" },
+          { id: "handoff:freebuff", name: "Freebuff", maker: "Freebuff", kind: "app", installed: false, ready: false, canRun: false, detail: "Not installed", installURL: "https://freebuff.com" }];
+        case "listThreads": return Object.values(threads).map(t => ({ id: t.id, title: t.title, mode: t.mode, status: t.runs.at(-1)?.status || "done", updatedAt: t.updatedAt })).sort((a, b) => b.updatedAt - a.updatedAt);
+        case "getThread": if (!threads[p.id]) throw new Error("That thread no longer exists."); return JSON.parse(JSON.stringify(threads[p.id]));
+        case "deleteThread": delete threads[p.id]; saveThreads(); return true;
+        case "renameThread": threads[p.id].title = p.title; touch(threads[p.id]); return true;
+        case "pickFolder": return "/Users/you/Projects/demo-app";
+        case "startRun": {
+          const t = (p.threadId && threads[p.threadId]) || { id: id("thr"), title: p.brief.split("\n")[0].slice(0, 70), mode: p.mode, projectPath: p.projectPath, createdAt: Date.now(), updatedAt: Date.now(), runs: [] };
+          threads[t.id] = t;
+          const steps = (p.workflow?.steps || p.fallbackPlan).map(s => ({ id: id("step"), ...s, status: "pending", output: "", tools: [] }));
+          const run = { id: id("run"), brief: p.brief, mode: p.mode, status: "planning", permission: p.permission, projectPath: p.projectPath, planSource: p.workflow ? "workflow" : "planner", planNote: p.workflow ? null : "Planning with Claude Code… (demo)", workflowTitle: p.workflow?.title, steps: [], startedAt: Date.now(), workingFolder: p.projectPath || "~/Library/Application Support/Relay/workspace/demo" };
+          t.runs.push(run); touch(t);
+          setTimeout(() => { run.steps = steps; run.planNote = p.workflow ? null : "Planned by Claude Code (demo)."; if (p.reviewPlan) { run.status = "awaiting_approval"; touch(t); } else runSteps(t, run, 0); }, 900);
+          return { threadId: t.id, runId: run.id };
+        }
+        case "approvePlan": { const [t, run] = findRun(p.runId); run.steps = p.steps.map(s => ({ id: id("step"), ...s, status: "pending", output: "", tools: [] })); runSteps(t, run, 0); return true; }
+        case "stopRun": { const [t, run] = findRun(p.runId); if (!run) return true; clearInterval(timers[p.runId]?.tick); run.status = "cancelled"; run.finishedAt = Date.now(); run.steps.forEach(s => { if (["running", "waiting", "pending"].includes(s.status)) s.status = "cancelled"; }); touch(t); return true; }
+        case "skipStep": { const [t, run] = findRun(p.runId); clearInterval(timers[p.runId]?.tick); run.steps[p.index].status = "skipped"; touch(t); runSteps(t, run, p.index + 1); return true; }
+        case "retryStep": { const [t, run] = findRun(p.runId); for (let i = p.index; i < run.steps.length; i++) Object.assign(run.steps[i], { status: "pending", output: "", tools: [], error: null }); run.finishedAt = null; runSteps(t, run, p.index); return true; }
+        case "completeHandoff": timers[p.runId]?.handoff?.(p.text || "(done)"); return true;
+        case "copyText": await navigator.clipboard?.writeText(p.text).catch(() => {}); return true;
+        case "openApp": case "openURL": case "revealPath": case "openDataFolder": toast("That opens on your Mac in Relay.app."); return true;
+        case "deleteAllData": Object.keys(threads).forEach(k => delete threads[k]); localStorage.removeItem("relay-demo-state"); saveThreads(); return true;
+        default: throw new Error(`Unknown action ${method}`);
+      }
+    },
+  };
+}

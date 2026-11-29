@@ -1,0 +1,112 @@
+/* Liquid glass layer: floating translucent panels over a soft ambient backdrop. Loaded last. */
+:root {
+  --glass: linear-gradient(180deg, rgba(255,255,255,.075), rgba(255,255,255,.028));
+  --glass-strong: linear-gradient(180deg, rgba(255,255,255,.11), rgba(255,255,255,.045));
+  --glass-edge: rgba(255,255,255,.10);
+  --glass-shine: inset 0 1px 0 rgba(255,255,255,.16), inset 0 -1px 0 rgba(255,255,255,.03);
+  --glass-shadow: 0 24px 60px -28px rgba(0,0,0,.75);
+  --blur: blur(28px) saturate(170%);
+  --r-xl: 22px;
+  --r-lg: 16px;
+  --r-md: 12px;
+  --gloss: linear-gradient(180deg, rgba(255,255,255,.28), rgba(255,255,255,0) 58%);
+}
+
+body {
+  background:
+    radial-gradient(42vw 36vw at 8% 0%, rgba(139,92,246,.34), transparent 70%),
+    radial-gradient(38vw 32vw at 100% 18%, rgba(59,130,246,.20), transparent 70%),
+    radial-gradient(40vw 30vw at 55% 108%, rgba(45,212,191,.13), transparent 70%),
+    #08070d;
+  background-attachment: fixed;
+}
+
+/* Floating shell */
+.app-shell { height: 100vh; padding: 10px; gap: 10px; }
+.main-area { height: 100%; border-radius: var(--r-xl); }
+.sidebar {
+  height: 100%; top: 0; border-radius: var(--r-xl);
+  background: var(--glass); border: 1px solid var(--glass-edge);
+  -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur);
+  box-shadow: var(--glass-shine), var(--glass-shadow);
+}
+.topbar { background: transparent; border-bottom: 0; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.work-layout { height: calc(100vh - 20px - var(--header)); grid-template-columns: minmax(0,1fr) 300px; }
+.conversation-column { border-right: 0; }
+.inspector {
+  margin: 0 0 0 4px; border-radius: var(--r-xl);
+  background: var(--glass); border: 1px solid var(--glass-edge);
+  -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur);
+  box-shadow: var(--glass-shine), var(--glass-shadow);
+}
+
+/* Glass surfaces */
+.composer-shell, .starter-card, .run-card, .workflow-card, .provider-card, .usage-mini,
+.connection-callout, .modal, .settings-content, .user-bubble, .toast, .preview-pill, .segmented, .search-field {
+  background: var(--glass); border: 1px solid var(--glass-edge);
+  -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur);
+  box-shadow: var(--glass-shine), var(--glass-shadow);
+}
+.composer-shell { border-radius: var(--r-xl); }
+.composer-shell:focus-within { border-color: rgba(184,154,255,.5); box-shadow: var(--glass-shine), 0 0 0 4px rgba(155,114,255,.14), var(--glass-shadow); }
+.starter-card, .workflow-card, .provider-card, .run-card { border-radius: var(--r-lg); }
+.starter-card:hover, .workflow-card:hover, .provider-card:hover { background: var(--glass-strong); border-color: rgba(255,255,255,.16); }
+.step-card, .plan-row { background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.07); border-radius: var(--r-md); box-shadow: inset 0 1px 0 rgba(255,255,255,.06); }
+.user-bubble { background: linear-gradient(180deg, rgba(155,114,255,.32), rgba(155,114,255,.18)); border-color: rgba(184,154,255,.35); border-radius: 20px 20px 6px 20px; }
+.usage-mini { border-radius: var(--r-lg); }
+
+/* Pills + buttons */
+.mode-tab, .tool-button, .mini-button, .subtle-button, .outline-button, .provider-connect, .icon-button, .settings-nav button, .segmented button {
+  border-radius: 999px !important;
+}
+.mode-tab, .tool-button, .mini-button, .subtle-button, .outline-button, .provider-connect {
+  background: rgba(255,255,255,.045); border: 1px solid rgba(255,255,255,.08); box-shadow: inset 0 1px 0 rgba(255,255,255,.08);
+}
+.mode-tab:hover, .tool-button:hover, .mini-button:hover, .subtle-button:hover, .outline-button:hover, .provider-connect:hover { background: rgba(255,255,255,.09); }
+.mode-tab.active, .segmented button.active, .provider-connect.on { background: rgba(155,114,255,.26); border-color: rgba(184,154,255,.45); color: #fff; }
+
+.new-task-button, .run-button, .primary-action, .mini-button.primary, .modal-actions button.primary, .builder-footer button:last-child, .builder-tools button:last-child, .agent-tick[aria-pressed="true"], .switch input:checked + .switch-track {
+  background: var(--gloss), var(--accent) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 8px 22px -10px rgba(155,114,255,.9);
+}
+.new-task-button, .primary-action, .run-button { border-radius: 999px; }
+.new-task-button:hover, .run-button:hover, .primary-action:hover, .mini-button.primary:hover { filter: brightness(1.1); }
+
+.nav-item { border-radius: 12px; }
+.nav-item.active { background: rgba(255,255,255,.08); box-shadow: inset 0 1px 0 rgba(255,255,255,.08); }
+.nav-item.active::before { display: none; }
+.recent-thread { border-radius: 10px; }
+.recent-thread.active { background: rgba(255,255,255,.07); }
+
+.modal-backdrop { background: rgba(5,4,10,.45); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+.modal { border-radius: 26px; background: linear-gradient(180deg, rgba(40,36,58,.78), rgba(22,20,34,.82)); }
+
+input[type="text"], input:not([type]), textarea:not(#task-prompt), select, .plan-role, .plan-instruction, .plan-agent {
+  background: rgba(255,255,255,.04) !important; border-color: rgba(255,255,255,.09) !important; border-radius: 12px !important;
+}
+
+/* Less text */
+#work-subtitle, .welcome-scene p, .orbit-caption, .starter-card small, .composer-footnote, .context-note,
+.usage-mini small, .page-header p, .page-header .eyebrow, .connection-callout, .section-heading p,
+.profile-text small, .inspector-top .panel-kicker, .nav-group-label:not(.recent-label),
+.new-task-button kbd, .run-button kbd, .nav-shortcut, .recent-empty, .provider-capability { display: none !important; }
+.welcome-scene h2 { margin-bottom: 22px; }
+.starter-card { min-height: 0; align-items: center; }
+.new-task-button { margin-top: 6px; }
+
+/* Inspector: keep names, drop descriptions; role edit appears on hover */
+.route-summary-line small, .route-dash, .built-in-tag { display: none !important; }
+.agent-route-card { border-radius: var(--r-md); background: rgba(255,255,255,.035); border-color: rgba(255,255,255,.08); box-shadow: inset 0 1px 0 rgba(255,255,255,.06); }
+.agent-route-card .role-edit { display: none; }
+.agent-route-card:hover .role-edit, .agent-route-card:focus-within .role-edit { display: block; }
+.panel-divider { opacity: .5; }
+
+/* Composer chips: show values only */
+.tool-button > span { font-size: 0; }
+.tool-button > span b { font-size: 12.5px; font-weight: 500; }
+.tool-button > span b { white-space: nowrap; }
+.composer-tools { flex-wrap: nowrap; overflow: hidden; }
+.app-shell { min-height: 0; overflow: hidden; }
+.sidebar, .main-area { height: calc(100vh - 20px) !important; }
+.inspector { margin-bottom: 0; }
+.main-area, .sidebar { min-height: 0 !important; }

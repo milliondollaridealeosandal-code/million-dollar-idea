@@ -1,0 +1,49 @@
+#!/usr/bin/python3 -I
+"""Stand-in for the Claude Code CLI, used only by Relay's self-test.
+Emits the same stream-json events that `claude -p --output-format stream-json --verbose --include-partial-messages` does."""
+import json, sys, time, os
+
+args = sys.argv[1:]
+with open("/tmp/relay-test/claude-args.log", "a") as f:
+    f.write(json.dumps(args) + "\n")
+if args[:1] == ["--version"]:
+    print("9.9.9 (Fake Claude Code)"); sys.exit(0)
+if args[:2] == ["auth", "status"]:
+    print(json.dumps({"loggedIn": True, "authMethod": "test"})); sys.exit(0)
+
+prompt = sys.stdin.read()
+sid = "sess-%d" % int(time.time() * 1000)
+def out(obj):
+    sys.stdout.write(json.dumps(obj) + "\n"); sys.stdout.flush()
+
+out({"type": "system", "subtype": "init", "session_id": sid, "model": "claude-fake-1", "cwd": os.getcwd(), "tools": []})
+
+if "Reply with only this JSON" in prompt:
+    plan = {"steps": [
+        {"agent": "claude", "role": "Researcher", "instruction": "Find three habit apps students use and what they cost."},
+        {"agent": "claude", "role": "Writer", "instruction": "Write a short brief comparing them, with a table."}]}
+    text = json.dumps(plan)
+    out({"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}})
+    out({"type": "result", "subtype": "success", "is_error": False, "result": text, "session_id": sid, "total_cost_usd": 0.001})
+    sys.exit(0)
+
+if "FAILME" in prompt:
+    msg = "Not logged in · Please run /login"
+    out({"type": "assistant", "message": {"content": [{"type": "text", "text": msg}]}})
+    out({"type": "result", "subtype": "success", "is_error": True, "result": msg, "session_id": sid})
+    sys.exit(1)
+
+slow = "SLOWME" in prompt
+role = "agent"
+for line in prompt.splitlines():
+    if "← this is you" in line:
+        role = line.split("(")[0].split(".", 1)[-1].strip()
+out({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "WebSearch", "input": {"query": "habit tracker apps students 2026"}}]}})
+out({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Read", "input": {"file_path": os.getcwd() + "/notes.md"}}]}})
+body = ("## %s result\n\nHere is what I found:\n\n| App | Price |\n|---|---|\n| Habitica | Free |\n| Streaks | ₹399 |\n| Loop | Free |\n\n"
+        "- **Habitica** turns habits into a game.\n- Sources: https://habitica.com\n\nThe brief arrived with %d characters of handoff context." % (role, len(prompt)))
+for word in body.split(" "):
+    out({"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": word + " "}}})
+    time.sleep(1.0 if slow else 0.03)
+out({"type": "assistant", "message": {"content": [{"type": "text", "text": body}]}})
+out({"type": "result", "subtype": "success", "is_error": False, "result": body, "session_id": sid, "total_cost_usd": 0.0123})
