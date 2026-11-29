@@ -2,7 +2,11 @@
 
 Relay coordinates the AI agents already on your Mac. Write one brief; Relay plans the steps, hands each one to an agent, streams the work into one thread, and saves the process as a reusable workflow. There's no server and no API keys: every agent runs under its own install and sign-in.
 
-The design is in [`../agent-workbench/RELAY_DESIGN.md`](../agent-workbench/RELAY_DESIGN.md).
+The three-column workspace keeps Home, Workflows and Settings on the left, a floating composer in the conversation, and setup cards on the right in this order: Mode, Working folder, AI agents, System, AI usage. Skills and connected agents are available from Settings. Roles can be edited directly in the agent cards. The folder card distinguishes the recorded run folder from a changed selection for the next run.
+
+System readings are sampled natively every five seconds while the window is visible: whole-Mac CPU, active + wired + compressed RAM, Relay's own resident memory, and available disk space. Relay process memory excludes WebView and agent processes. Browser preview cannot read these values and labels them unavailable.
+
+AI usage comes only from provider output: Claude Code result usage and cost estimate, Codex `turn.completed` usage, Gemini result stats, and Ollama completion counts. Missing values say “not reported.” Claude's reported cost is an API-equivalent estimate, not a subscription balance or a billed total. Counts cover the current thread: every step, delegated helper steps, the planner's call, and attempts replaced by Retry (each counted once). Failed calls that never reported usage stay "not reported", never zero. Relay can't see plan allowances or reset times; it doesn't estimate them. Optional persisted usage fields keep older thread files readable.
 
 ## Build and run
 
@@ -24,7 +28,7 @@ To keep it: drag `dist/Relay.app` into Applications.
 | Ollama | Local server on port 11434 |
 | ChatGPT, Claude, Manus, Cardboard, Freebuff apps | Handoff: copies the brief, opens the app, waits for you to paste the answer |
 
-Access levels map to each agent's own controls: **Read only** (no edits or commands), **Edit files** (no commands), **Full**. Agents are started with a clean environment, so they use their own logins.
+Access levels map to each agent's own controls, and the picker shows what each agent really allows and whether the agent enforces it. **Run commands** never gives Codex full disk access (it stays in its folder sandbox), but Claude Code and Gemini CLI commands run as your Mac user. Agents are started with a clean environment (no API-key or base-URL variables inherited from whatever launched Relay), so they use their own logins and settings. See [PROVIDER_INTEGRATION.md](PROVIDER_INTEGRATION.md) for the full matrix, sign-in states, supported versions and the live-test steps.
 
 ## Where things live
 
@@ -38,4 +42,4 @@ Access levels map to each agent's own controls: **Read only** (no edits or comma
 tests/run-autotest.sh
 ```
 
-This builds the app, starts it with a stand-in Claude Code CLI (`tests/fake-claude`) and a throwaway data folder, and drives the real UI through `tests/autotest.js`: planning, streaming, handoffs between steps, follow-ups, plan review, errors, retry, stop, and workflows. Screenshots land in `/tmp/relay-test/shots`. The test hooks only switch on when `RELAY_AUTOTEST` is set.
+This builds the app, starts it with a stand-in Claude Code CLI (`tests/fake-claude`) and a throwaway data folder, and drives the real UI through `tests/autotest.js`: planning, streaming, handoffs between steps, follow-ups with session resume (and the fallback when a session is gone or settings changed), plan review, errors, retry with earlier attempts kept, files written to a folder with spaces and accents, read-only enforcement flags, stop killing child processes, sign-in states (signed out, unreadable, API key, subscription), interrupted runs after a restart, any-AI agents and delegation. Screenshots land in `/tmp/relay-test/shots`. The test hooks only switch on when `RELAY_AUTOTEST` is set.

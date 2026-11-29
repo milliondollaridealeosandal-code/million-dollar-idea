@@ -9,6 +9,24 @@ struct ToolEvent: Codable {
     var at: Double
 }
 
+struct ProviderUsage: Codable {
+    var inputTokens: Int?
+    var outputTokens: Int?
+    var cachedInputTokens: Int?
+    var cacheWriteTokens: Int?
+    var totalTokens: Int?
+    var source: String
+}
+
+/// Usage that isn't on a current step: the planner's call, or an earlier attempt replaced by Retry.
+struct UsageRecord: Codable {
+    var agent: String
+    var kind: String          // planner · retry
+    var usage: ProviderUsage?
+    var costUsd: Double?
+    var at: Double
+}
+
 struct Step: Codable {
     var id: String
     var agent: String          // adapter id: claude, codex, gemini, apple, ollama, handoff:<app>
@@ -21,6 +39,13 @@ struct Step: Codable {
     var model: String?
     var error: String?
     var costUsd: Double?
+    var usage: ProviderUsage?
+    var delegatedBy: String? = nil     // id of the step whose agent handed this work off (agent-to-agent)
+    var effort: String? = nil          // reasoning effort sent to the agent, when it supports one
+    var resumedSession: String? = nil  // provider session this step continued (verified resume), if any
+    var contextNote: String? = nil     // why a follow-up started a new provider session instead of resuming
+    var files: [ArtifactFile]? = nil   // files that changed in the working folder while this step ran (checked on disk)
+    var attempts: [StepAttempt]? = nil // earlier tries replaced by Retry, oldest first
     var startedAt: Double?
     var finishedAt: Double?
 
@@ -35,11 +60,38 @@ struct Step: Codable {
     }
 }
 
+/// A file Relay saw change on disk during a step. Only files that exist when the step ends are listed.
+struct ArtifactFile: Codable {
+    var path: String          // absolute, canonical
+    var change: String        // created · modified
+    var bytes: Int
+}
+
+/// An earlier try of a step, kept when the user retries it. Its usage lives in Run.extraUsage (kind "retry") so it is counted once.
+struct StepAttempt: Codable {
+    var status: String
+    var output: String
+    var error: String?
+    var model: String?
+    var sessionId: String?
+    var startedAt: Double?
+    var finishedAt: Double?
+    var files: [ArtifactFile]?
+}
+
+/// What an access level really means for one agent.
+struct AccessInfo: Codable {
+    var supported: Bool
+    var label: String         // what the agent can actually do at this level
+    var enforcement: String   // enforced (by the agent's own permission system or sandbox) · partial · none
+    var note: String
+}
+
 struct Run: Codable {
     var id: String
     var brief: String
     var mode: String
-    var status: String         // planning · awaiting_approval · running · done · failed · cancelled
+    var status: String         // planning · awaiting_approval · running · done · failed · cancelled · interrupted
     var permission: String     // read · edit · full
     var projectPath: String?
     var planSource: String     // workflow · planner · default
@@ -51,6 +103,7 @@ struct Run: Codable {
     var error: String?
     var workingFolder: String?
     var config: StartRunParams?
+    var extraUsage: [UsageRecord]? = nil
 }
 
 struct RelayThread: Codable {
@@ -82,6 +135,7 @@ struct AgentProfile: Codable {
     var role: String?
     var instructions: String?
     var model: String?
+    var effort: String? = nil         // reasoning effort, for agents that support it
 }
 
 struct StartRunParams: Codable {
@@ -98,6 +152,8 @@ struct StartRunParams: Codable {
     var workflow: WorkflowSpec?
     var fallbackPlan: [PlanStep]      // the mode's default route
     var stepTimeoutSeconds: Double?
+    var allowDelegation: Bool?        // let Claude Code and Codex hand parts of a step to other agents (default true)
+    var claudeModel: String?          // model for Claude Code when the agent has no model of its own (default claude-opus-5-5)
 }
 
 struct WorkflowSpec: Codable {
@@ -122,4 +178,14 @@ struct AgentStatus: Codable {
     var detail: String
     var installHint: String?
     var installURL: String?
+    var setupAction: String? = nil    // install · signin · start · model · download — the next step that makes it ready
+    var setupLabel: String? = nil     // button text for that step
+    var custom: CustomAgent? = nil    // set for agents the user added, so the UI can edit them
+    var authState: String? = nil      // not_installed · signed_out · connected · needs_attention · unknown
+    var authMethod: String? = nil     // how the agent says it's signed in, e.g. "Claude subscription", "OpenAI API key"; nil when it doesn't say
+    var checkedAt: Double? = nil      // when this status was measured (ms)
+    var access: [String: AccessInfo]? = nil   // read · edit · full → what each level really allows for this agent
+    var efforts: [String]? = nil      // reasoning efforts this agent accepts; nil = no effort setting
+    var account: String? = nil        // the signed-in account Relay works through (email or plan), when the agent reports one
+    var provider: String? = nil       // whose account it uses: Anthropic · OpenAI · Google
 }

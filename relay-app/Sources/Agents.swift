@@ -8,11 +8,14 @@ import FoundationModels
 
 struct AgentRequest {
     let systemPrompt: String
-    let prompt: String
+    var prompt: String
     let cwd: URL
     let permission: String      // read · edit · full
     let model: String?
     let timeoutSeconds: Double
+    var delegation: DelegationInfo? = nil   // set when this agent may hand work to other agents
+    var effort: String? = nil               // reasoning effort, only for agents that support it
+    var resumeSession: String? = nil        // continue this provider session instead of starting a new one
 }
 
 struct AgentResult {
@@ -20,6 +23,7 @@ struct AgentResult {
     var sessionId: String?
     var model: String?
     var costUsd: Double?
+    var usage: ProviderUsage? = nil
 }
 
 enum AgentEvent {
@@ -41,6 +45,9 @@ struct AgentFailure: LocalizedError {
     init(_ message: String) { self.message = message }
     var errorDescription: String? { message }
 }
+
+/// The provider couldn't continue the saved session; the caller may start a new one.
+struct ResumeFailed: LocalizedError { let message: String; var errorDescription: String? { "Couldn't continue the earlier session: \(message)" } }
 
 struct CancelledByUser: LocalizedError { var errorDescription: String? { "Stopped." } }
 
@@ -98,12 +105,12 @@ final class ProcessRunner {
 
     struct Outcome { let status: Int32; let stderr: String; let stdoutTail: String }
 
-    func run(_ executable: String, _ args: [String], cwd: URL, stdin: String?, timeout: Double, onLine: @escaping (String) -> Void) async throws -> Outcome {
+    func run(_ executable: String, _ args: [String], cwd: URL, stdin: String?, timeout: Double, env extraEnv: [String: String] = [:], onLine: @escaping (String) -> Void) async throws -> Outcome {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = args
         process.currentDirectoryURL = cwd
-        process.environment = Executables.cleanEnvironment()
+        process.environment = Executables.cleanEnvironment().merging(extraEnv) { _, new in new }
         let outPipe = Pipe(), errPipe = Pipe(), inPipe = Pipe()
         process.standardOutput = outPipe
         process.standardError = errPipe
@@ -124,7 +131,7 @@ final class ProcessRunner {
                 let timer = DispatchWorkItem { [weak self] in
                     guard process.isRunning else { return }
                     self?.timedOut = true
-                    process.terminate()
+                    ProcessTree.stop(process.processIdentifier)
                 }
                 DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: timer)
 
@@ -143,6 +150,13 @@ final class ProcessRunner {
                     let chunk = reader.availableData
                     if chunk.isEmpty { break }
                     buffer.append(chunk)
+                    // A line longer than 16 MB is cut so one runaway event can't exhaust memory.
+                    if buffer.count > 16_000_000, buffer.firstIndex(of: 10) == nil {
+                        let line = String(decoding: buffer.prefix(16_000_000), as: UTF8.self)
+                        buffer = Data()
+                        DispatchQueue.main.async { onLine(line) }
+                        continue
+                    }
                     while let newline = buffer.firstIndex(of: 10) {
                         let line = String(decoding: buffer[buffer.startIndex..<newline], as: UTF8.self)
                         buffer = Data(buffer[buffer.index(after: newline)...])
@@ -166,14 +180,11 @@ final class ProcessRunner {
         }
     }
 
+    /// Stops the agent and everything it started (shells, MCP servers, helpers), so nothing keeps changing files.
     func cancel() {
         cancelled = true
         guard let process = process, process.isRunning else { return }
-        process.terminate()
-        let pid = process.processIdentifier
-        DispatchQueue.global().asyncAfter(deadline: .now() + 3) {
-            if process.isRunning { kill(pid, SIGKILL) }
-        }
+        ProcessTree.stop(process.processIdentifier)
     }
 
     /// Short helper for version / status checks.
@@ -183,6 +194,35 @@ final class ProcessRunner {
         guard let outcome = try? await runner.run(executable, args, cwd: FileManager.default.homeDirectoryForCurrentUser, stdin: nil, timeout: timeout, onLine: { lines.append($0) }) else { return nil }
         if runner.timedOut { return nil }
         return (outcome.status, (lines.joined(separator: "\n") + "\n" + outcome.stderr).trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+}
+
+/// A process and all of its descendants, found through the kernel's process table.
+enum ProcessTree {
+    static func descendants(of root: pid_t) -> [pid_t] {
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_ALL, 0]
+        var size = 0
+        guard sysctl(&mib, 4, nil, &size, nil, 0) == 0, size > 0 else { return [] }
+        var procs = [kinfo_proc](repeating: kinfo_proc(), count: size / MemoryLayout<kinfo_proc>.stride + 16)
+        size = procs.count * MemoryLayout<kinfo_proc>.stride
+        guard sysctl(&mib, 4, &procs, &size, nil, 0) == 0 else { return [] }
+        let count = size / MemoryLayout<kinfo_proc>.stride
+        var children: [pid_t: [pid_t]] = [:]
+        for p in procs.prefix(count) { children[p.kp_eproc.e_ppid, default: []].append(p.kp_proc.p_pid) }
+        var out: [pid_t] = [], queue = [root]
+        while let next = queue.popLast() {
+            for child in children[next] ?? [] where child != root && !out.contains(child) { out.append(child); queue.append(child) }
+        }
+        return out
+    }
+
+    /// SIGTERM to the whole tree (found before anything is killed, so orphans aren't missed), SIGKILL after 3 seconds.
+    static func stop(_ root: pid_t) {
+        let tree = descendants(of: root) + [root]
+        for pid in tree { kill(pid, SIGTERM) }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 3) {
+            for pid in tree where kill(pid, 0) == 0 { kill(pid, SIGKILL) }
+        }
     }
 }
 
@@ -201,6 +241,7 @@ func failureMessage(agent: String, outcome: ProcessRunner.Outcome, runner: Proce
 // MARK: - Claude Code
 
 final class ClaudeCodeAdapter: AgentAdapter {
+    static let efforts = ["low", "medium", "high", "xhigh", "max"]   // `claude --effort`, Claude Code 2.1
     private let runner = ProcessRunner()
     let path: String
     init(path: String) { self.path = path }
@@ -219,6 +260,8 @@ final class ClaudeCodeAdapter: AgentAdapter {
         case "WebFetch": return "Opened \(String(s("url").prefix(90)))"
         case "Task", "Agent": return "Started a helper: \(String(s("description").prefix(60)))"
         case "TodoWrite": return "Updated its to-do list"
+        case "mcp__relay__delegate": return "Handed work to \(AgentRegistry.displayName(s("agent")))"
+        case "mcp__relay__list_agents": return "Checked which agents can help"
         default: return name.replacingOccurrences(of: "mcp__", with: "")
         }
     }
@@ -227,15 +270,25 @@ final class ClaudeCodeAdapter: AgentAdapter {
         var args = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
                     "--append-system-prompt", request.systemPrompt]
         let readTools = "Read,Grep,Glob,WebSearch,WebFetch,TodoWrite"
+        // Claude Code enforces these itself. dontAsk refuses anything not listed instead of waiting for an approval nobody can see.
         switch request.permission {
         case "full":
             args += ["--permission-mode", "acceptEdits", "--allowedTools", "\(readTools),Edit,MultiEdit,Write,NotebookEdit,Bash"]
         case "edit":
             args += ["--permission-mode", "acceptEdits", "--allowedTools", "\(readTools),Edit,MultiEdit,Write,NotebookEdit", "--disallowedTools", "Bash"]
         default:
-            args += ["--permission-mode", "default", "--allowedTools", readTools, "--disallowedTools", "Bash,Edit,MultiEdit,Write,NotebookEdit"]
+            args += ["--permission-mode", "dontAsk", "--allowedTools", readTools, "--disallowedTools", "Bash,Edit,MultiEdit,Write,NotebookEdit"]
         }
         if let model = request.model, !model.isEmpty { args += ["--model", model] }
+        if let effort = request.effort, ClaudeCodeAdapter.efforts.contains(effort) { args += ["--effort", effort] }
+        if let session = request.resumeSession, !session.isEmpty { args += ["--resume", session] }
+        var env: [String: String] = [:]
+        if let delegation = request.delegation {
+            // Relay's delegate tool, plus permission to call it. MCP_TOOL_TIMEOUT lets a delegated agent work for up to an hour.
+            if let i = args.firstIndex(of: "--allowedTools") { args[i + 1] += ",mcp__relay__delegate,mcp__relay__list_agents" }
+            args += ["--mcp-config", delegation.claudeConfigJSON]
+            env["MCP_TOOL_TIMEOUT"] = "3600000"
+        }
 
         var streamed = ""
         var sawDeltas = false
@@ -244,8 +297,9 @@ final class ClaudeCodeAdapter: AgentAdapter {
         var session: String?
         var model: String?
         var cost: Double?
+        var usage: ProviderUsage?
 
-        let outcome = try await runner.run(path, args, cwd: request.cwd, stdin: request.prompt, timeout: request.timeoutSeconds) { line in
+        let outcome = try await runner.run(path, args, cwd: request.cwd, stdin: request.prompt, timeout: request.timeoutSeconds, env: env) { line in
             guard let obj = parseJSON(line), let type = obj["type"] as? String else { return }
             switch type {
             case "system":
@@ -275,6 +329,9 @@ final class ClaudeCodeAdapter: AgentAdapter {
             case "result":
                 if let id = obj["session_id"] as? String { session = id }
                 cost = obj["total_cost_usd"] as? Double
+                if let u = obj["usage"] as? [String: Any] {
+                    usage = ProviderUsage(inputTokens: u["input_tokens"] as? Int, outputTokens: u["output_tokens"] as? Int, cachedInputTokens: u["cache_read_input_tokens"] as? Int, cacheWriteTokens: u["cache_creation_input_tokens"] as? Int, source: "Claude Code result")
+                }
                 let text = obj["result"] as? String
                 if obj["is_error"] as? Bool == true {
                     resultError = text ?? (obj["subtype"] as? String) ?? "Claude Code reported an error."
@@ -286,16 +343,22 @@ final class ClaudeCodeAdapter: AgentAdapter {
         }
         if runner.cancelled { throw CancelledByUser() }
         if let error = resultError {
+            if request.resumeSession != nil, ClaudeCodeAdapter.isResumeFailure(error) { throw ResumeFailed(message: error) }
             if error.localizedCaseInsensitiveContains("not logged in") || error.contains("/login") {
                 throw AgentFailure("Claude Code isn't signed in. Open Terminal, run `claude`, and sign in, then retry this step.")
             }
             throw AgentFailure("Claude Code: \(error)")
         }
         if outcome.status != 0 && final == nil {
+            if request.resumeSession != nil, ClaudeCodeAdapter.isResumeFailure(outcome.stderr + outcome.stdoutTail) { throw ResumeFailed(message: String(outcome.stderr.prefix(300))) }
             throw AgentFailure(failureMessage(agent: "Claude Code", outcome: outcome, runner: runner, timeout: request.timeoutSeconds))
         }
         let text = (final?.isEmpty == false ? final! : streamed).trimmingCharacters(in: .whitespacesAndNewlines)
-        return AgentResult(text: text, sessionId: session, model: model, costUsd: cost)
+        return AgentResult(text: text, sessionId: session, model: model, costUsd: cost, usage: usage)
+    }
+
+    static func isResumeFailure(_ text: String) -> Bool {
+        text.localizedCaseInsensitiveContains("no conversation found") || text.localizedCaseInsensitiveContains("session not found")
     }
 
     func cancel() { runner.cancel() }
@@ -304,6 +367,7 @@ final class ClaudeCodeAdapter: AgentAdapter {
 // MARK: - Codex CLI
 
 final class CodexAdapter: AgentAdapter {
+    static let efforts = ["minimal", "low", "medium", "high", "xhigh"]   // config key model_reasoning_effort
     private let runner = ProcessRunner()
     let path: String
     init(path: String) { self.path = path }
@@ -311,18 +375,28 @@ final class CodexAdapter: AgentAdapter {
     func run(_ request: AgentRequest, onEvent: @escaping (AgentEvent) -> Void) async throws -> AgentResult {
         let lastMessage = FileManager.default.temporaryDirectory.appendingPathComponent("relay-codex-\(UUID().uuidString).txt")
         defer { try? FileManager.default.removeItem(at: lastMessage) }
-        let sandbox = request.permission == "full" ? "danger-full-access" : request.permission == "edit" ? "workspace-write" : "read-only"
+        // Codex's own sandbox enforces access. Relay never uses danger-full-access: "Run commands" stays inside the folder.
+        let sandbox = request.permission == "read" ? "read-only" : "workspace-write"
         var args = ["exec", "--json", "--skip-git-repo-check", "--sandbox", sandbox, "-C", request.cwd.path, "--output-last-message", lastMessage.path]
+        if request.permission == "full" { args += ["-c", "sandbox_workspace_write.network_access=true"] }
+        if let delegation = request.delegation { args += delegation.codexOverrides }
         if let model = request.model, !model.isEmpty { args += ["-m", model] }
+        if let effort = request.effort, CodexAdapter.efforts.contains(effort) { args += ["-c", "model_reasoning_effort=\"\(effort)\""] }
+        // `codex exec resume <id>`: -C and --sandbox must come before `resume`.
+        if let session = request.resumeSession, !session.isEmpty { args += ["resume", session] }
         args.append("-")
         let prompt = "<relay_instructions>\n\(request.systemPrompt)\n</relay_instructions>\n\n\(request.prompt)"
 
         var streamed = ""
         var errorText: String?
         var session: String?
+        var usage: ProviderUsage?
         let outcome = try await runner.run(path, args, cwd: request.cwd, stdin: prompt, timeout: request.timeoutSeconds) { line in
             guard let obj = parseJSON(line) else { return }
             let type = obj["type"] as? String ?? ""
+            if type == "turn.completed", let u = obj["usage"] as? [String: Any] {
+                usage = ProviderUsage(inputTokens: u["input_tokens"] as? Int, outputTokens: u["output_tokens"] as? Int, cachedInputTokens: u["cached_input_tokens"] as? Int, source: "Codex turn.completed")
+            }
             if type == "thread.started", let id = obj["thread_id"] as? String { session = id; onEvent(.session(id)) }
             if type == "error" || type == "turn.failed" {
                 errorText = (obj["message"] as? String) ?? ((obj["error"] as? [String: Any])?["message"] as? String) ?? errorText
@@ -350,11 +424,14 @@ final class CodexAdapter: AgentAdapter {
         }
         if runner.cancelled { throw CancelledByUser() }
         let final = (try? String(contentsOf: lastMessage, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let error = errorText, final?.isEmpty ?? true { throw AgentFailure("Codex: \(error)") }
+        if let error = errorText, final?.isEmpty ?? true {
+            if request.resumeSession != nil, error.localizedCaseInsensitiveContains("session") || error.localizedCaseInsensitiveContains("rollout") { throw ResumeFailed(message: error) }
+            throw AgentFailure("Codex: \(error)")
+        }
         if outcome.status != 0 && (final?.isEmpty ?? true) {
             throw AgentFailure(failureMessage(agent: "Codex", outcome: outcome, runner: runner, timeout: request.timeoutSeconds))
         }
-        return AgentResult(text: final?.isEmpty == false ? final! : streamed.trimmingCharacters(in: .whitespacesAndNewlines), sessionId: session, model: request.model, costUsd: nil)
+        return AgentResult(text: final?.isEmpty == false ? final! : streamed.trimmingCharacters(in: .whitespacesAndNewlines), sessionId: session, model: request.model, costUsd: nil, usage: usage)
     }
 
     func cancel() { runner.cancel() }
@@ -375,6 +452,7 @@ final class GeminiAdapter: AgentAdapter {
 
         var streamed = ""
         var plain = ""
+        var usage: ProviderUsage?
         var errorText: String?
         let outcome = try await runner.run(path, args, cwd: request.cwd, stdin: nil, timeout: request.timeoutSeconds) { line in
             guard let obj = parseJSON(line) else { plain += line + "\n"; return }
@@ -393,6 +471,9 @@ final class GeminiAdapter: AgentAdapter {
                 let hint = (params["file_path"] as? String).map { ($0 as NSString).lastPathComponent } ?? (params["query"] as? String) ?? (params["command"] as? String) ?? ""
                 onEvent(.tool(hint.isEmpty ? "Used \(name)" : "\(name): \(String(hint.prefix(80)))"))
             case "result":
+                if let stats = obj["stats"] as? [String: Any] {
+                    usage = ProviderUsage(inputTokens: stats["input_tokens"] as? Int, outputTokens: stats["output_tokens"] as? Int, cachedInputTokens: stats["cached"] as? Int, totalTokens: stats["total_tokens"] as? Int, source: "Gemini result stats")
+                }
                 if obj["status"] as? String == "error" {
                     errorText = ((obj["error"] as? [String: Any])?["message"] as? String) ?? "Gemini reported an error."
                 }
@@ -408,7 +489,7 @@ final class GeminiAdapter: AgentAdapter {
             throw AgentFailure(failureMessage(agent: "Gemini CLI", outcome: outcome, runner: runner, timeout: request.timeoutSeconds))
         }
         if streamed.isEmpty && !plain.isEmpty { onEvent(.replaceText(text)) }
-        return AgentResult(text: text, sessionId: nil, model: request.model, costUsd: nil)
+        return AgentResult(text: text, sessionId: nil, model: request.model, costUsd: nil, usage: usage)
     }
 
     func cancel() { runner.cancel() }
@@ -449,15 +530,19 @@ final class OllamaAdapter: AgentAdapter {
             let (bytes, response) = try await URLSession.shared.bytes(for: http)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw AgentFailure("Ollama returned an error for model \(model).") }
             var text = ""
+            var usage: ProviderUsage?
             for try await line in bytes.lines {
                 guard let obj = parseJSON(line) else { continue }
                 if let error = obj["error"] as? String { throw AgentFailure("Ollama: \(error)") }
+                if obj["done"] as? Bool == true {
+                    usage = ProviderUsage(inputTokens: obj["prompt_eval_count"] as? Int, outputTokens: obj["eval_count"] as? Int, source: "Ollama completion")
+                }
                 if let piece = (obj["message"] as? [String: Any])?["content"] as? String, !piece.isEmpty {
                     text += piece
                     await MainActor.run { onEvent(.text(piece)) }
                 }
             }
-            return AgentResult(text: text.trimmingCharacters(in: .whitespacesAndNewlines), sessionId: nil, model: model, costUsd: nil)
+            return AgentResult(text: text.trimmingCharacters(in: .whitespacesAndNewlines), sessionId: nil, model: model, costUsd: nil, usage: usage)
         }
         task = work
         do { return try await work.value }
@@ -550,6 +635,8 @@ final class HandoffAdapter: AgentAdapter {
 
 final class AgentRegistry {
     static var shared: AgentRegistry!
+    private(set) var lastStatuses: [AgentStatus] = []
+    private(set) var lastCheckedAt: Double = 0
 
     struct AppInfo { let id: String; let name: String; let maker: String; let bundleIds: [String]; let paths: [String]; let detail: String; let url: String }
     static let apps: [AppInfo] = [
@@ -585,38 +672,80 @@ final class AgentRegistry {
     func detectAll() async -> [AgentStatus] {
         var list: [AgentStatus] = []
 
-        // Claude Code
+        // Claude Code — connected only when `claude auth status` says so. Unreadable or missing status is "unknown", never ready.
         if let path = Executables.find("claude") {
             let version = await version(path)
-            var ready = true
-            var detail = "Signed in · uses your Claude plan"
-            if let status = await ProcessRunner.quick(path, ["auth", "status"], timeout: 8),
-               let start = status.output.firstIndex(of: "{"),
-               let obj = parseJSON(String(status.output[start...]).replacingOccurrences(of: "\n", with: " ")) {
-                ready = obj["loggedIn"] as? Bool ?? true
-                if !ready { detail = "Installed · run `claude` in Terminal and sign in" }
+            var s = AgentStatus(id: "claude", name: "Claude Code", maker: "Anthropic", kind: "cli", installed: true, ready: false, canRun: true, path: path, version: version, detail: "", installHint: nil, installURL: nil)
+            s.provider = "Anthropic"
+            let status = await ProcessRunner.quick(path, ["auth", "status"], timeout: 10)
+            let obj = status.flatMap { st in st.output.firstIndex(of: "{").flatMap { parseJSON(String(st.output[$0...]).replacingOccurrences(of: "\n", with: " ")) } }
+            if status == nil {
+                s.authState = "unknown"; s.detail = "Couldn't check sign-in (the status check timed out). Check again or Test connection."
+            } else if let obj, let loggedIn = obj["loggedIn"] as? Bool {
+                if loggedIn {
+                    s.ready = true; s.authState = "connected"
+                    s.authMethod = AgentRegistry.claudeAuthLabel(obj)
+                    let who = obj["email"] as? String
+                    let plan = obj["subscriptionType"] as? String
+                    s.account = [who, plan.map { "Claude \($0.capitalized)" }].compactMap { $0 }.joined(separator: " · ").nilIfEmpty
+                    s.detail = "Signed in · \(s.authMethod ?? "sign-in method not reported")"
+                } else {
+                    s.authState = "signed_out"; s.detail = "Installed · not signed in"
+                }
+            } else {
+                s.authState = "unknown"; s.detail = "Claude Code's status couldn't be read. Check again or Test connection."
             }
-            list.append(AgentStatus(id: "claude", name: "Claude Code", maker: "Anthropic", kind: "cli", installed: true, ready: ready, canRun: true, path: path, version: version, detail: detail, installHint: nil, installURL: nil))
+            list.append(s)
         } else {
-            list.append(AgentStatus(id: "claude", name: "Claude Code", maker: "Anthropic", kind: "cli", installed: false, ready: false, canRun: true, path: nil, version: nil, detail: "Not installed", installHint: "curl -fsSL https://claude.ai/install.sh | bash", installURL: "https://docs.claude.com/en/docs/claude-code/setup"))
+            var s = AgentStatus(id: "claude", name: "Claude Code", maker: "Anthropic", kind: "cli", installed: false, ready: false, canRun: true, path: nil, version: nil, detail: "Not installed", installHint: "curl -fsSL https://claude.ai/install.sh | bash", installURL: "https://docs.claude.com/en/docs/claude-code/setup")
+            s.provider = "Anthropic"
+            list.append(s)
         }
 
-        // Codex CLI
+        // Codex CLI — `codex login status` names the method: ChatGPT sign-in or API key.
         if let path = Executables.find("codex") {
             let version = await version(path)
-            var ready = true
-            if let status = await ProcessRunner.quick(path, ["login", "status"], timeout: 8) { ready = status.status == 0 }
-            list.append(AgentStatus(id: "codex", name: "Codex", maker: "OpenAI", kind: "cli", installed: true, ready: ready, canRun: true, path: path, version: version, detail: ready ? "Signed in · uses your ChatGPT plan" : "Installed · run `codex login` in Terminal", installHint: nil, installURL: nil))
+            var s = AgentStatus(id: "codex", name: "Codex", maker: "OpenAI", kind: "cli", installed: true, ready: false, canRun: true, path: path, version: version, detail: "", installHint: nil, installURL: nil)
+            s.provider = "OpenAI"
+            if let status = await ProcessRunner.quick(path, ["login", "status"], timeout: 10) {
+                let text = status.output.lowercased()
+                if text.contains("not logged in") {
+                    s.authState = "signed_out"; s.detail = "Installed · not signed in"
+                } else if status.status == 0 && text.contains("logged in") {
+                    s.ready = true; s.authState = "connected"
+                    s.authMethod = text.contains("chatgpt") ? "Codex via ChatGPT" : text.contains("api key") ? "Codex via API key (billed per use)" : "Authentication method unknown"
+                    s.detail = "Signed in · \(s.authMethod!)"
+                } else if status.status != 0 && !text.contains("logged in") && (text.contains("login") || text.contains("sign in")) {
+                    s.authState = "signed_out"; s.detail = "Installed · not signed in"
+                } else {
+                    s.authState = "unknown"; s.detail = "Codex's sign-in status couldn't be read. Check again or Test connection."
+                }
+            } else {
+                s.authState = "unknown"; s.detail = "Couldn't check sign-in (the status check timed out)."
+            }
+            list.append(s)
         } else {
-            list.append(AgentStatus(id: "codex", name: "Codex", maker: "OpenAI", kind: "cli", installed: false, ready: false, canRun: true, path: nil, version: nil, detail: "Not installed", installHint: "brew install --cask codex", installURL: "https://developers.openai.com/codex/cli"))
+            var s = AgentStatus(id: "codex", name: "Codex", maker: "OpenAI", kind: "cli", installed: false, ready: false, canRun: true, path: nil, version: nil, detail: "Not installed", installHint: "brew install --cask codex", installURL: "https://developers.openai.com/codex/cli")
+            s.provider = "OpenAI"
+            list.append(s)
         }
 
-        // Gemini CLI
+        // Gemini CLI has no status command, so sign-in is unknown until a Test connection succeeds.
         if let path = Executables.find("gemini") {
             let version = await version(path)
-            list.append(AgentStatus(id: "gemini", name: "Gemini CLI", maker: "Google", kind: "cli", installed: true, ready: true, canRun: true, path: path, version: version, detail: "Installed · uses your Google sign-in", installHint: nil, installURL: nil))
+            var s = AgentStatus(id: "gemini", name: "Gemini CLI", maker: "Google", kind: "cli", installed: true, ready: false, canRun: true, path: path, version: version, detail: "", installHint: nil, installURL: nil)
+            s.provider = "Google"
+            if let verified = ConnectionChecks.shared.verified(path: path, id: "gemini") {
+                s.ready = true; s.authState = "connected"; s.authMethod = "Verified by a test request"
+                s.detail = "Answered a test request \(ConnectionChecks.ago(verified))"
+            } else {
+                s.authState = "unknown"; s.detail = "Installed · sign-in can't be checked. Sign in, then Test connection."
+            }
+            list.append(s)
         } else {
-            list.append(AgentStatus(id: "gemini", name: "Gemini CLI", maker: "Google", kind: "cli", installed: false, ready: false, canRun: true, path: nil, version: nil, detail: "Not installed", installHint: "brew install gemini-cli", installURL: "https://github.com/google-gemini/gemini-cli"))
+            var s = AgentStatus(id: "gemini", name: "Gemini CLI", maker: "Google", kind: "cli", installed: false, ready: false, canRun: true, path: nil, version: nil, detail: "Not installed", installHint: "brew install gemini-cli", installURL: "https://github.com/google-gemini/gemini-cli")
+            s.provider = "Google"
+            list.append(s)
         }
 
         // Apple on-device
@@ -636,7 +765,79 @@ final class AgentRegistry {
             let url = appURL(app)
             list.append(AgentStatus(id: app.id, name: app.name, maker: app.maker, kind: "app", installed: url != nil, ready: url != nil, canRun: false, path: url?.path, version: nil, detail: url != nil ? app.detail : "Not installed", installHint: nil, installURL: app.url))
         }
-        return list
+        // Other command-line agents, local model servers and agents the user added
+        list += await detectExtra()
+        let checked = now()
+        let result = list.map { status -> AgentStatus in
+            var s = status
+            s.checkedAt = checked
+            if s.authState == nil {
+                s.authState = !s.installed ? "not_installed" : s.ready ? "connected" : "needs_attention"
+            }
+            if !s.installed { s.authState = "not_installed" }
+            s.access = AgentRegistry.accessMatrix(for: s)
+            s.efforts = s.id == "claude" ? ClaudeCodeAdapter.efforts : s.id == "codex" ? CodexAdapter.efforts : nil
+            return s
+        }
+        await MainActor.run { self.lastStatuses = result; self.lastCheckedAt = checked }
+        return result
+    }
+
+    /// The latest detection, re-checked if it's older than a minute. Used to refuse runs with agents that aren't connected.
+    func freshStatuses() async -> [AgentStatus] {
+        if !lastStatuses.isEmpty, now() - lastCheckedAt < 60_000 { return lastStatuses }
+        return await detectAll()
+    }
+
+    /// What each access level really allows for an agent. "enforced" means the agent's own permission system or sandbox stops
+    /// anything beyond it; a prompt instruction alone never counts.
+    static func accessMatrix(for a: AgentStatus) -> [String: AccessInfo] {
+        func info(_ supported: Bool, _ label: String, _ enforcement: String, _ note: String = "") -> AccessInfo {
+            AccessInfo(supported: supported, label: label, enforcement: enforcement, note: note)
+        }
+        switch a.id {
+        case "claude":
+            return ["read": info(true, "Reads files and searches the web; can't edit files or run commands", "enforced", "Claude Code refuses tools outside the allowed list."),
+                    "edit": info(true, "Reads and edits files; no shell commands", "enforced", "Claude Code auto-accepts edits only inside the working folder; Bash is blocked."),
+                    "full": info(true, "Edits files and runs shell commands", "partial", "Commands run as your Mac user and aren't confined to the folder. Claude Code's permission rules still apply.")]
+        case "codex":
+            return ["read": info(true, "Read-only sandbox: reads files and may run read-only commands; no writes, no network", "enforced", "Enforced by Codex's macOS sandbox."),
+                    "edit": info(true, "Edits files in the folder; Codex may also run commands inside its folder sandbox", "partial", "Codex can't turn commands off, so this level also allows sandboxed commands in the folder."),
+                    "full": info(true, "Edits files and runs commands inside the folder sandbox, with network access", "enforced", "Relay never gives Codex full disk access.")]
+        case "gemini":
+            return ["read": info(true, "Reads files; tools that need approval are refused", "partial", "Gemini CLI refuses approval-only tools when run without a terminal."),
+                    "edit": info(true, "Edits files; shell commands need approval and are refused", "partial", "Gemini CLI auto-approves edits only."),
+                    "full": info(true, "Runs any tool without asking (YOLO mode)", "none", "Not confined to the folder.")]
+        case "ollama", "apple":
+            let text = info(true, "Text only: can't read or change files", "enforced", "This model has no tools.")
+            return ["read": text, "edit": text, "full": text]
+        default:
+            if a.kind == "app" {
+                let manual = info(true, "You do this step by hand in the app", "none", "Relay copies the task and waits for you to paste the result.")
+                return ["read": manual, "edit": manual, "full": manual]
+            }
+            if a.custom?.kind == "server" || a.kind == "local-server" {
+                let text = info(true, "Text only: can't read or change files", "enforced", "A model server has no tools.")
+                return ["read": text, "edit": text, "full": text]
+            }
+            let open = info(true, "Runs with your Mac user's permissions in the folder", "none", "Relay can't limit what a command-line agent it doesn't know does.")
+            return ["read": open, "edit": open, "full": open]
+        }
+    }
+
+    /// How Claude Code says it's signed in, in words. Only uses what `claude auth status` reports.
+    static func claudeAuthLabel(_ obj: [String: Any]) -> String {
+        let method = (obj["authMethod"] as? String ?? "").lowercased()
+        var label: String
+        switch method {
+        case "claude.ai", "claudeai", "oauth", "subscription": label = "Claude subscription sign-in"
+        case "apikey", "api_key", "api-key", "console": label = "Anthropic API key (billed per use)"
+        case "oauth_token", "token": label = "Long-lived sign-in token"
+        case "": label = "Authentication method unknown"
+        default: label = "Signed in with \(method)"
+        }
+        if let provider = obj["apiProvider"] as? String, !provider.isEmpty, provider != "firstParty" { label += " · through \(provider)" }
+        return label
     }
 
     func makeAdapter(_ id: String) throws -> AgentAdapter {
@@ -654,8 +855,16 @@ final class AgentRegistry {
         case "apple": return AppleOnDeviceAdapter()
         default:
             if id.hasPrefix("handoff:") { return HandoffAdapter(appId: id) }
+            if let adapter = try makeExtraAdapter(id) { return adapter }
             throw AgentFailure("Relay doesn't know the agent “\(id)”.")
         }
+    }
+
+    /// One line on what an agent is good at, for the planner and for agents choosing whom to delegate to.
+    func about(_ id: String) -> String {
+        if let custom = CustomAgents.shared.find(id) { return custom.about.isEmpty ? "an AI agent the user added" : custom.about }
+        if let preset = CLIPresets.all.first(where: { $0.id == id }) { return preset.about }
+        return Orchestrator.strengths[id] ?? (id.hasPrefix("handoff:") ? "a desktop app; the user does this step by hand there" : "an AI agent on this Mac")
     }
 
     static func displayName(_ id: String) -> String {
@@ -665,7 +874,11 @@ final class AgentRegistry {
         case "gemini": return "Gemini CLI"
         case "ollama": return "Ollama"
         case "apple": return "Apple on-device"
-        default: return apps.first { $0.id == id }?.name ?? id
+        default: return apps.first { $0.id == id }?.name ?? extraName(id) ?? id
         }
     }
+}
+
+extension String {
+    var nilIfEmpty: String? { isEmpty ? nil : self }
 }

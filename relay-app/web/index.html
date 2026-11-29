@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; script-src 'self'; connect-src 'none'" />
   <title>Relay</title>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
   <link rel="stylesheet" href="relay.css" />
   <link rel="stylesheet" href="theme.css" />
   <link rel="stylesheet" href="glass.css" />
+  <link rel="stylesheet" href="workspace.css" />
 </head>
 <body>
   <div class="app-shell">
@@ -25,25 +25,25 @@
 
       <div class="nav-group-label">WORKSPACE</div>
       <nav class="primary-nav">
-        <button class="nav-item active" data-page="work"><svg viewBox="0 0 24 24"><path d="M4 5.5h16M4 12h10M4 18.5h16"/><circle cx="18" cy="12" r="2"/></svg><span>Work</span><span class="nav-shortcut">1</span></button>
+        <button class="nav-item active" data-page="work"><svg viewBox="0 0 24 24"><path d="M4 5.5h16M4 12h10M4 18.5h16"/><circle cx="18" cy="12" r="2"/></svg><span>Home</span><span class="nav-shortcut">1</span></button>
         <button class="nav-item" data-page="workflows"><svg viewBox="0 0 24 24"><rect x="3.5" y="4" width="6" height="6" rx="1.5"/><rect x="14.5" y="14" width="6" height="6" rx="1.5"/><path d="M9.5 7h3a2 2 0 0 1 2 2v5"/></svg><span>Workflows</span><span class="nav-count" id="workflow-count">0</span></button>
-        <button class="nav-item" data-page="skills"><svg viewBox="0 0 24 24"><path d="M12 3.5 14 9l5.5 2-5.5 2-2 5.5-2-5.5-5.5-2L10 9l2-5.5Z"/></svg><span>Skills</span><span class="nav-count" id="skill-count">0</span></button>
-        <button class="nav-item" data-page="connections"><svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="m8.3 10.8 7.4-3.6M8.3 13.2l7.4 3.6"/></svg><span>Agents</span><span class="nav-count" id="connection-count">0</span></button>
+        <button class="nav-item" data-page="settings"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/></svg><span>Settings</span></button>
       </nav>
 
       <div class="nav-group-label recent-label">RECENT</div>
       <div class="recent-list" id="recent-list"><div class="recent-empty">Your work will appear here.</div></div>
 
       <div class="sidebar-bottom">
+        <div hidden><span id="skill-count"></span><span id="connection-count"></span></div>
         <div class="usage-mini">
           <div class="usage-mini-head"><span>On this Mac</span><button class="plain-icon" data-action="refresh-agents" aria-label="Check agents again"><svg viewBox="0 0 20 20"><path d="M15.5 8A6 6 0 1 0 16 11.5M16 4v4h-4"/></svg></button></div>
           <div class="usage-mini-number"><strong id="ready-count">0</strong><span> agents ready</span></div>
           <div class="micro-track"><span id="ready-track"></span></div>
           <small>No API keys · no usage fees from Relay</small>
         </div>
-        <button class="profile-button" data-page="settings">
+        <button class="profile-button" data-action="open-profile">
           <span class="profile-avatar" id="profile-avatar">?</span>
-          <span class="profile-text"><strong id="profile-name">Set up your profile</strong><small>Settings</small></span>
+          <span class="profile-text"><strong id="profile-name"></strong><small>Settings</small></span>
           <svg class="more-dots" viewBox="0 0 20 20"><circle cx="4" cy="10" r="1"/><circle cx="10" cy="10" r="1"/><circle cx="16" cy="10" r="1"/></svg>
         </button>
       </div>
@@ -52,7 +52,7 @@
     <main class="main-area">
       <header class="topbar">
         <div class="topbar-left">
-          <div class="breadcrumb"><span>Relay</span><svg viewBox="0 0 20 20"><path d="m7 4 6 6-6 6"/></svg><strong id="topbar-page">Work</strong></div>
+          <div class="breadcrumb"><span>Relay</span><svg viewBox="0 0 20 20"><path d="m7 4 6 6-6 6"/></svg><strong id="topbar-page">Home</strong></div>
         </div>
         <div class="topbar-actions">
           <span class="preview-pill" id="status-pill"><span></span> Checking agents…</span>
@@ -72,29 +72,11 @@
               </div>
             </div>
 
-            <div class="mode-row" role="tablist" aria-label="Work mode">
-              <button class="mode-tab active" data-mode="research" role="tab" aria-selected="true"><span class="mode-glyph">⌕</span> Research</button>
-              <button class="mode-tab" data-mode="code" role="tab" aria-selected="false"><span class="mode-glyph">&lt;/&gt;</span> Code</button>
-              <button class="mode-tab" data-mode="mvp" role="tab" aria-selected="false"><span class="mode-glyph">◈</span> MVP</button>
-              <button class="mode-tab" data-mode="launch" role="tab" aria-selected="false"><span class="mode-glyph">↗</span> Launch</button>
-              <button class="mode-tab" data-mode="marketing" role="tab" aria-selected="false"><span class="mode-glyph">✳</span> Marketing</button>
-            </div>
-
             <div class="conversation-stage" id="conversation-stage">
               <div class="welcome-scene" id="welcome-scene">
-                <div class="orbit-illustration" aria-hidden="true">
-                  <svg viewBox="0 0 360 220" class="orbit-svg">
-                    <ellipse cx="180" cy="110" rx="128" ry="47" transform="rotate(-22 180 110)"/>
-                    <ellipse cx="180" cy="110" rx="89" ry="35" transform="rotate(31 180 110)"/>
-                    <path class="route-line" d="M56 159c28-47 69-69 124-67 49 2 78-28 122-25"/>
-                    <circle class="route-node node-start" cx="56" cy="159" r="4"/><circle class="route-node" cx="180" cy="92" r="5"/><circle class="route-node node-end" cx="302" cy="67" r="4"/>
-                    <circle class="scene-core" cx="180" cy="110" r="23"/><path class="core-mark" d="M169 110h22M180 99v22"/>
-                  </svg>
-                  <div class="orbit-caption caption-left"><span class="tiny-node"></span> YOUR BRIEF</div>
-                  <div class="orbit-caption caption-right"><span class="tiny-node"></span> YOUR AGENTS</div>
-                </div>
-                <h2>One intent. A team of agents.</h2>
-                <p>Tell Relay the outcome. It plans the work, hands each step to an AI agent on your Mac, and keeps every handoff in one thread.</p>
+                <div class="welcome-emblem" aria-hidden="true">✳</div>
+                <h2 id="welcome-title">What would you like to build?</h2>
+                <p>A clear brief. The right agents. One place to bring it together.</p>
                 <div class="starter-prompts">
                   <button class="starter-card" data-prompt="Research the market for a simple habit-tracking app for college students in India. Compare 5 competitors and prepare a sourced brief." data-prompt-mode="research"><span class="starter-index">A</span><span><strong>Research a market</strong><small>Sources → findings → brief</small></span><svg viewBox="0 0 20 20"><path d="M4 10h12m-5-5 5 5-5 5"/></svg></button>
                   <button class="starter-card" data-prompt="Turn this idea into an MVP plan: a WhatsApp bot that reminds small shop owners to follow up with customers. Define the scope, the core user flow, and the first build tickets." data-prompt-mode="mvp"><span class="starter-index">B</span><span><strong>Shape an MVP</strong><small>Idea → scope → build plan</small></span><svg viewBox="0 0 20 20"><path d="M4 10h12m-5-5 5 5-5 5"/></svg></button>
@@ -121,15 +103,12 @@
           </div>
 
           <aside class="inspector" aria-label="Task setup">
-            <div class="inspector-top"><div><div class="panel-kicker">TASK SETUP</div><h2>Agent route</h2></div><button class="plain-icon" data-action="open-agent-settings" aria-label="Edit agent roles"><svg viewBox="0 0 20 20"><path d="M3 5h14M6 10h8m-5 5h2"/><circle cx="7" cy="5" r="1.5"/><circle cx="13" cy="10" r="1.5"/><circle cx="9" cy="15" r="1.5"/></svg></button></div>
-            <div class="route-summary" id="route-summary"></div>
-            <div class="panel-divider"></div>
-            <div class="agent-list-head"><div><div class="panel-kicker">AGENTS IN THIS ROUTE</div><div class="agent-count"><strong id="agent-selected-count">0</strong> selected</div></div><button class="text-link" data-page="connections">Manage</button></div>
-            <div class="agent-route-list" id="agent-route-list"></div>
-            <div class="panel-divider"></div>
-            <div class="usage-panel-title"><span class="panel-kicker">THIS RUN</span></div>
-            <div class="run-facts" id="run-facts"></div>
-            <div class="context-note"><svg viewBox="0 0 20 20"><path d="M10 2.8 16 5v4.6c0 3.4-2.6 5.9-6 7.6-3.4-1.7-6-4.2-6-7.6V5l6-2.2Z"/><path d="m7.5 9.9 1.7 1.7 3.6-3.8"/></svg><span>Agents work only in the folder you choose, at the access level you set.</span></div>
+            <section class="inspector-section mode-section"><div class="section-label">Mode</div><div class="mode-row" role="tablist" aria-label="Work mode">
+<button class="mode-tab active" data-mode="research" role="tab" aria-selected="true">Research</button><button class="mode-tab" data-mode="code" role="tab" aria-selected="false">Coding</button><button class="mode-tab" data-mode="marketing" role="tab" aria-selected="false">Marketing</button><button class="mode-tab" data-mode="mvp" role="tab" aria-selected="false">MVP</button><button class="mode-tab" data-mode="launch" role="tab" aria-selected="false">Launch</button></div><p class="section-note mode-run-note" id="mode-run-note"></p><div id="route-summary" hidden></div></section>
+            <section class="inspector-section"><div class="inspector-section-head"><h2>Working folder</h2><button class="text-link" data-action="pick-project">Change</button></div><div id="working-folder"></div></section>
+            <section class="inspector-section"><div class="inspector-section-head"><h2>AI agents <span id="agent-selected-count">0</span></h2><button class="text-link" data-page="connections">+ Add</button></div><p class="section-note">Your team, with a role for each agent.</p><div class="agent-route-list" id="agent-route-list"></div></section>
+            <section class="inspector-section"><div class="inspector-section-head"><h2>System</h2><span class="metric-live" id="metrics-status">On this Mac</span></div><div id="system-metrics"></div></section>
+            <section class="inspector-section"><div class="inspector-section-head"><h2>AI usage</h2><span class="scope-label">This thread</span></div><div class="run-facts" id="run-facts"></div><div id="ai-usage"></div><p class="usage-disclaimer">As reported by each agent for this thread, including planning and earlier attempts. Subscription balances aren't exposed by these tools.</p></section>
           </aside>
         </div>
       </section>
@@ -161,7 +140,7 @@
       <section class="view" id="view-settings" aria-labelledby="settings-title">
         <div class="page-container settings-container">
           <div class="page-header"><div><div class="eyebrow">PREFERENCES</div><h1 id="settings-title">Settings</h1><p>Make Relay work the way you do.</p></div></div>
-          <div class="settings-layout"><nav class="settings-nav" aria-label="Settings sections"><button class="active" data-settings-tab="profile">Profile</button><button data-settings-tab="agents">Agent roles</button><button data-settings-tab="runs">Runs</button><button data-settings-tab="privacy">Data & privacy</button></nav><div class="settings-content" id="settings-content"></div></div>
+          <div class="settings-layout"><nav class="settings-nav" aria-label="Settings sections"><button class="active" data-settings-tab="profile">Profile</button><button data-settings-tab="agents">Agent roles</button><button data-settings-tab="runs">Runs</button><button data-settings-tab="privacy">Data & privacy</button><button data-page="connections">Connected agents ↗</button><button data-page="skills">Skills ↗</button></nav><div class="settings-content" id="settings-content"></div></div>
         </div>
       </section>
     </main>

@@ -14,7 +14,8 @@ const result = await relay.call("methodName", { ...params });
 // Listen for live updates. Returns a function that removes the listener.
 const off = relay.on(event => { /* event.type: "thread" | "delta" | "replace" */ });
 
-relay.native   // true inside Relay.app. Undefined in a plain browser (app.js then installs its demo bridge).
+relay.native   // true inside Relay.app. In a plain browser app.js installs a stand-in that returns empty
+               // lists and rejects every action with "This only works in Relay.app…". Nothing is simulated.
 ```
 
 - Params and results are plain JSON. Times are milliseconds since 1970 (`Date.now()` style).
@@ -57,7 +58,10 @@ type Run = {
                            // or "Relay was closed while this was running. Retry a step to continue."
   workingFolder?: string;  // absolute path the agents worked in
   config?: object;         // the StartRunParams used; backend-internal, don't rely on it
+  extraUsage?: UsageRecord[];  // usage not on a current step: the planner call, and earlier attempts replaced by Retry
 };
+
+type UsageRecord = { agent: string; kind: "planner" | "retry"; usage?: ProviderUsage; costUsd?: number; at: number };
 ```
 
 ### Step
@@ -75,11 +79,24 @@ type Step = {
   sessionId?: string;      // the agent's own session id (Claude Code, Codex)
   model?: string;          // model the agent reported
   error?: string;          // user-facing reason, set when status is "failed"
-  costUsd?: number;        // only when the agent reports it (Claude Code). Counts against the user's own plan.
+  costUsd?: number;        // only when the agent reports it (Claude Code). API-equivalent estimate, not a bill.
+  usage?: ProviderUsage;   // token counts the agent reported, set when the step finishes
+  delegatedBy?: string;    // set on a helper step: the id of the step whose agent handed this work off
+                           // (see "Agents handing work to each other"). Helpers sit right after that step.
   startedAt?: number;
   finishedAt?: number;
 };
 ```
+
+### ProviderUsage
+```ts
+type ProviderUsage = {
+  inputTokens?: number; outputTokens?: number; cachedInputTokens?: number; cacheWriteTokens?: number; totalTokens?: number;
+  source: string;          // where the numbers came from, e.g. "Claude Code result", "Codex turn.completed", "Ollama completion"
+};
+```
+Any field can be missing: show "not reported", never 0. Apple's on-device model and desktop apps report nothing.
+To total a thread: every step's `usage`/`costUsd` plus every run's `extraUsage`.
 
 ### ThreadSummary (sidebar list)
 ```ts
@@ -101,6 +118,20 @@ type AgentStatus = {
   detail: string;          // one-line status, e.g. "Signed in · uses your Claude plan" or why it isn't ready
   installHint?: string;    // shell command to install it, e.g. "brew install gemini-cli"
   installURL?: string;     // web page with setup steps
+  setupAction?: "install" | "signin" | "start" | "model" | "download";
+                           // set only when not ready: the one step that gets it working. Pass the id to setupAgent
+  setupLabel?: string;     // button text for it: "Install", "Sign in", "Start Ollama", "Get a model", "Get it"
+  custom?: CustomAgent;    // only on agents the user added; use it to fill the edit form
+};
+
+type CustomAgent = {
+  id: string;              // "custom:<slug>", made from the name when first saved
+  name: string;
+  kind: "cli" | "server";
+  command?: string;        // cli: a command line; "{prompt}" marks where the task goes, otherwise it's sent on stdin
+  baseURL?: string;        // server: OpenAI-compatible address, e.g. "http://127.0.0.1:1234/v1"
+  model?: string;          // server: optional; empty uses the server's loaded model
+  about: string;           // what it's good at, ≤ 200 chars; shown to the planner and to agents that delegate
 };
 ```
 
@@ -117,6 +148,11 @@ type AgentStatus = {
 | `handoff:manus` | Manus app | handoff |
 | `handoff:cardboard` | Cardboard app | handoff |
 | `handoff:freebuff` | Freebuff app | handoff |
+| `opencode`, `cursor`, `qwen`, `copilot`, `goose`, `aider`, `amp`, `crush`, `llm` | Other command-line agents (opencode, Cursor Agent, Qwen Code, GitHub Copilot CLI, Goose, Aider, Amp, Crush, llm). Listed only when installed | yes |
+| `lmstudio`, `jan` | LM Studio / Jan local servers. Listed only while running | yes |
+| `custom:<slug>` | Any agent the user added (`saveCustomAgent`) | yes |
+
+New ids can appear at any time, so never hard-code the list: render whatever `detectAgents` returns, and fall back to a generic mark and role for ids you don't know.
 
 ### PlanStep
 ```ts
@@ -128,8 +164,14 @@ In a workflow or the mode's default route, `agent` may also be `"auto"` (best av
 
 ### App and settings
 
-**`appInfo`** → `{ version: string; dataFolder: string; userName: string }`
-`userName` is the macOS full name, useful as the onboarding default.
+**`appInfo`** → `{ version: string; dataFolder: string; workspaceFolder: string; userName: string }`
+`userName` is the first name of the Mac account, used as the default name until the user sets one.
+`workspaceFolder` is the parent of the private per-task folders used when no project folder is chosen.
+
+**`systemMetrics`** `{ path?: string }` → `{ available: true; sampledAt; memoryTotalBytes; memoryUsedBytes?; cpuPercent?; relayResidentBytes?; diskFreeBytes?; diskTotalBytes? }`
+One reading of this Mac. `cpuPercent` needs two readings, so it's missing on the first call; poll every few seconds.
+`memoryUsedBytes` = active + wired + compressed. `relayResidentBytes` is Relay's own process only (not WebView or agents).
+Disk figures are for the volume holding `path` (default: Relay's data folder).
 
 **`getState`** → `string | null`
 The UI's saved settings as a JSON string (parse it), or `null` on first launch. The backend never reads this; the shape belongs to the UI.
@@ -139,6 +181,25 @@ Saves the UI's settings object to `state.json`. Debounce it; it writes to disk e
 
 **`detectAgents`** → `AgentStatus[]`
 Checks every agent and app on the Mac. Takes 1–5 seconds (it runs `--version` and sign-in checks), so show a loading state and don't call it on every render.
+
+**`setupAgent`** `{ id }` → `{ message: string }`
+Does the agent's `setupAction`: opens Terminal running the install or sign-in command (the command is chosen by the backend,
+never sent from the page), starts Ollama, pulls a starter Ollama model, or opens the download page. Show `message`,
+then let the user press Check again (`detectAgents`) once they've finished.
+Rejects: `"Relay doesn't know that agent."`, `"<Name> can't be set up from Relay on this Mac. …"`
+
+**`saveCustomAgent`** `{ agent: CustomAgent }` → `CustomAgent`
+Adds an agent (send `id: ""`) or updates one (send its `id`). Checks that the command exists on this Mac or the address is a valid
+http(s) URL; it doesn't contact the server. Call `detectAgents` afterwards to get its status, and `testAgent` to check it answers.
+Rejects: `"Give the agent a name."`, `"Enter the command that runs the agent, e.g. opencode run {prompt}."`,
+`"Relay can't find “x” on this Mac. Use the full path, e.g. /opt/homebrew/bin/x."`, `"Enter the server address, e.g. http://127.0.0.1:1234/v1."`
+
+**`deleteCustomAgent`** `{ id }` → `true`. Removes it from Relay (nothing is uninstalled). Rejects `"That agent no longer exists."`
+
+**`testAgent`** `{ id }` → `{ ok: boolean; seconds: number; reply?: string; model?: string; error?: string }`
+Sends a one-line prompt to a runnable agent and reports whether a real answer came back (90 s limit). Use it to prove
+an agent works end to end: "installed and signed in" can still fail, e.g. a network gateway that's down.
+Rejects: `"Desktop apps are used by hand, so there's nothing to test."`, `"A test for this agent is already running."`
 
 **`pickFolder`** → `string | null`
 Opens the macOS folder picker. Returns the absolute path, or `null` if cancelled.
@@ -176,6 +237,7 @@ type StartRunParams = {
   workflow?: { title: string; steps: PlanStep[] };  // when set, these steps are used and the planner is skipped
   fallbackPlan: PlanStep[];     // the mode's default route, used if planning is off or fails
   stepTimeoutSeconds?: number;  // per step; default 1800
+  allowDelegation?: boolean;    // default true: Claude Code and Codex may hand parts of their step to the other readyAgents
 };
 ```
 Agents in `workflow` / `fallbackPlan` must be real ids (resolve `auto` / `auto-2` first). Any step whose agent isn't in `readyAgents` is swapped for a ready one.
@@ -225,13 +287,14 @@ The whole thread, sent after any change: run created, status change, plan ready,
 
 ### `delta`
 ```ts
-{ type: "delta"; threadId: string; runId: string; index: number; text: string }
+{ type: "delta"; threadId: string; runId: string; stepId: string; index: number; text: string }
 ```
-New text for the step at `index` while it runs. Append it to that step's live text.
+New text for a running step. Append it to that step's live text. **Find the step by `stepId`**: helper steps can be
+inserted while another step runs, so `index` can be stale (it's kept for older UIs).
 
 ### `replace`
 ```ts
-{ type: "replace"; threadId: string; runId: string; index: number; text: string }
+{ type: "replace"; threadId: string; runId: string; stepId: string; index: number; text: string }
 ```
 The step's full live text so far; replace what you have. (Some agents send whole snapshots rather than pieces.)
 
@@ -254,6 +317,24 @@ thread   steps[1].status = "running" … (same again)
            UI shows a paste box → completeHandoff
 thread   run.status = "done" | "failed" | "cancelled", finishedAt set
 ```
+## Agents handing work to each other
+
+When `allowDelegation` isn't false, Claude Code and Codex steps get a Relay tool (an MCP server, `Relay --mcp`) with two
+functions: `list_agents` and `delegate(agent, task)`. When the agent calls `delegate`:
+
+```
+thread   steps gains a new step right after the caller: { agent: "codex", role: "Helper for <caller role>",
+         instruction: <task>, delegatedBy: <caller step id>, status: "running" }; caller's tools += note "Handed a task to Codex"
+delta*   stepId = the helper's id                      ← stream into the helper, exactly like any step
+thread   helper status = "done" (output = its answer, which also goes back to the caller) | "failed" | "skipped"
+         the caller keeps running and uses the answer in its own result
+```
+- Helpers can be any agent in `readyAgents` except the caller, including desktop apps (the helper is then `waiting` for a pasted answer).
+- Helpers can't delegate further. A step can hand off at most 8 tasks.
+- Skip works on a helper (the caller is told it was skipped). Retry doesn't: retry the caller, which removes its old helpers.
+- A failed helper doesn't fail the run; the caller decides what to do.
+- Number steps by counting only those without `delegatedBy`.
+
 A failed step stops the run (`run.status = "failed"`, `step.error` says why and what to do). Offer Retry (`retryStep`) and, for later steps, Skip.
 
 ## Where things live on disk
@@ -262,7 +343,59 @@ A failed step stops the run (`run.status = "failed"`, `step.error` says why and 
 - `state.json` — the UI's settings (`saveState`)
 - `threads/<threadId>.json` — one file per thread, the `Thread` shape above
 - `workspace/<threadId>/` — the private working folder when no project folder is chosen
+- `workspace/_agent-check/` — where `testAgent` runs
+- `setup/*.command` — the scripts `setupAgent` opens in Terminal
+- `agents.json` — agents the user added
+
+When a run finishes while Relay is in the background, the Dock icon bounces once and its badge counts unseen results (cleared when Relay comes to the front). Stopped runs don't count.
 
 ## Test-only methods
 
-Only available when Relay is launched by `tests/run-autotest.sh` (`RELAY_AUTOTEST` set); they reject otherwise: `testLog { line }`, `testSnapshot { name }`, `testQuit`. The self-test in `tests/autotest.js` drives the real UI, so if Codex renames element ids or `data-action` names, update that script too.
+Only available when Relay is launched by `tests/run-autotest.sh` (`RELAY_AUTOTEST` set); they reject otherwise: `testLog { line }`, `testSnapshot { name }`, `testResize { width, height }`, `testQuit`. The self-test in `tests/autotest.js` drives the real UI, so if Codex renames element ids or `data-action` names, update that script too.
+
+## Connecting accounts
+
+Relay works through the accounts the user already has. Each agent keeps its own sign-in; Relay never sees a password or key.
+
+- `accounts()` → `[{ id, provider, account, name, via, kind: "cli"|"app", installed, connected, signedInAs?, action?, actionLabel?, watching }]`
+  - CLI rows: `claude` (Claude account), `codex` (ChatGPT account), `gemini` (Google account). `connected` is true once the agent reports it is signed in; `signedInAs` is the email/plan it reports.
+  - App rows: `handoff:chatgpt`, `handoff:claude`, `handoff:manus`. These are never `connected` (Relay can't see their sign-in); `action: "open"` opens the app to sign in.
+  - `action` is the next step: `install`, `download`, `signin`, `open`.
+- `connectAccount({ id })` → `{ message }`. Runs that next step (Terminal for install/sign-in, browser for downloads, the app for desktop apps), then watches the account every 3 s for up to 10 minutes.
+- Events: `{ type: "accounts", accounts: [...] }` when a watched account changes (installed, signed in); `{ type: "accountConnected", id, name, account }` once it's connected.
+- `AgentStatus` now also has `account?` (signed-in account) and `provider?` (Anthropic · OpenAI · Google).
+- The UI opens the "Connect your accounts" sheet after onboarding, and on launch while no CLI account is connected. The Agents page has a "Connect accounts" button (`data-action="open-accounts"`).
+
+## Claude model
+
+`StartRunParams.claudeModel` (default `claude-opus-5-5`) is the model Claude Code uses for planning and for every step, unless the user set a model on Claude Code's role. Settings → Runs has a "Claude model" field (`state.settings.claudeModel`).
+
+## Provider integration fields (29 Nov 2026)
+
+All new fields are optional, so older thread files and settings still load. Full rationale: `PROVIDER_INTEGRATION.md`.
+
+### AgentStatus additions
+- `authState`: `not_installed` · `signed_out` · `connected` · `needs_attention` · `unknown`. Only `connected` agents are `ready`. Unknown is never ready.
+- `authMethod?`: what the provider reports, e.g. "Claude subscription sign-in", "Anthropic API key (billed per use)", "Codex via ChatGPT", "Codex via API key (billed per use)", "Authentication method unknown", "Verified by a test request" (Gemini). Absent when not reported. Don't invent one.
+- `account?`: email / plan only when the provider's status command gives it.
+- `checkedAt`: ms timestamp of this detection.
+- `access`: `{ read, edit, full } → AccessInfo { supported, label, enforcement: "enforced"|"partial"|"none", note }`. Show it wherever the access level is picked.
+- `efforts?`: reasoning efforts the agent accepts (`claude`: low…max, `codex`: minimal…xhigh). Absent = no effort control; disable it with a reason.
+
+### Run / Step additions
+- `Run.status` can be `interrupted` (live when Relay quit; never re-run automatically). `Step.status` can be `interrupted` too.
+- `Step.effort?`, `Step.resumedSession?` (provider session this step continued), `Step.contextNote?` (why a follow-up started a new session).
+- `Step.files?: [{ path, change: "created"|"modified", bytes }]` — files Relay saw change on disk during the step. Only show these as deliverables.
+- `Step.attempts?: [{ status, output, error?, model?, sessionId?, startedAt?, finishedAt?, files? }]` — earlier tries replaced by Retry. Their usage is in `Run.extraUsage` (kind `retry`); don't add it twice.
+
+### StartRunParams additions
+- `profiles[].effort?`: must be one of that agent's `efforts`, or the run is refused.
+- `startRun` now refuses: agents that aren't connected (message names the next step), unknown access levels, malformed model IDs, unsupported efforts, and a second run that could write to a folder another live run is using.
+
+### New methods
+- `openPath({ path })` → `{ opened: true }` or `{ revealed: true }`. Opens a file inside a task's working folder with the user's default app; apps, scripts and executables are revealed in Finder instead. Errors if the file is gone or outside working folders.
+- `revealPath` now errors if the path doesn't exist.
+- `testAgent` result also has `checkedAt`. A successful test is recorded (agent, executable path, time) in `connections.json`; for Gemini CLI that's what makes it `connected` (for 24 h).
+
+### Test-only (RELAY_AUTOTEST)
+`testWrite({ path, text })` (under /tmp/relay-test only), `testFileInfo({ path })`, `testPidAlive({ pid })`.

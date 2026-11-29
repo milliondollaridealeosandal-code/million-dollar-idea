@@ -27,12 +27,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             backing: .buffered, defer: false)
         window.title = "Relay"
         window.appearance = NSAppearance(named: .darkAqua)
-        window.backgroundColor = NSColor(red: 0.035, green: 0.035, blue: 0.04, alpha: 1)
+        window.backgroundColor = NSColor(red: 0.043, green: 0.063, blue: 0.051, alpha: 1)
         window.minSize = NSSize(width: 980, height: 640)
         window.contentView = webView
         window.center()
         window.setFrameAutosaveName("RelayMainWindow")
         window.isReleasedWhenClosed = false
+
+        // A run that finishes while Relay is in the background bounces the Dock icon and counts on its badge.
+        NotificationCenter.default.addObserver(forName: .relayRunFinished, object: nil, queue: .main) { [weak self] note in
+            guard !NSApp.isActive, (note.userInfo?["status"] as? String) != "cancelled" else { return }
+            self?.unseenFinished += 1
+            NSApp.dockTile.badgeLabel = "\(self?.unseenFinished ?? 1)"
+            NSApp.requestUserAttention(.informationalRequest)
+        }
 
         guard let webDir = Bundle.main.resourceURL?.appendingPathComponent("web") else { return }
         webView.loadFileURL(webDir.appendingPathComponent("index.html"), allowingReadAccessTo: webDir)
@@ -51,8 +59,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         }
     }
 
+    var unseenFinished = 0
+    func applicationDidBecomeActive(_ notification: Notification) {
+        unseenFinished = 0
+        NSApp.dockTile.badgeLabel = nil
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
-    func applicationWillTerminate(_ notification: Notification) { bridge?.orchestrator.stopAll() }
+    func applicationWillTerminate(_ notification: Notification) {
+        bridge?.orchestrator.stopAll()
+        MainActor.assumeIsolated { bridge?.setup.cancelTests() }
+    }
 
     // Open web links in the user's browser instead of inside Relay.
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
@@ -61,7 +78,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             decisionHandler(.cancel)
             return
         }
-        decisionHandler(.allow)
+        // Only Relay's own bundled pages may load in this window (it has the native bridge). Anything else is refused.
+        if let url = navigationAction.request.url, url.isFileURL,
+           let web = Bundle.main.resourceURL?.appendingPathComponent("web").resolvingSymlinksInPath().path,
+           url.resolvingSymlinksInPath().path.hasPrefix(web + "/") {
+            decisionHandler(.allow)
+            return
+        }
+        if navigationAction.request.url?.absoluteString == "about:blank" { decisionHandler(.allow); return }
+        decisionHandler(.cancel)
     }
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
@@ -120,6 +145,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     @objc private func reloadPage() { webView.reload() }
 }
+
+// `Relay --mcp` is the MCP server agents start to reach Relay's delegate tool; it never opens a window.
+if CommandLine.arguments.contains("--mcp") { MCPHelper.run() }
 
 let app = NSApplication.shared
 let delegate = AppDelegate()

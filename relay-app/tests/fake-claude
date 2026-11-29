@@ -1,7 +1,7 @@
 #!/usr/bin/python3 -I
 """Stand-in for the Claude Code CLI, used only by Relay's self-test.
 Emits the same stream-json events that `claude -p --output-format stream-json --verbose --include-partial-messages` does."""
-import json, sys, time, os
+import json, sys, time, os, subprocess
 
 args = sys.argv[1:]
 with open("/tmp/relay-test/claude-args.log", "a") as f:
@@ -9,14 +9,33 @@ with open("/tmp/relay-test/claude-args.log", "a") as f:
 if args[:1] == ["--version"]:
     print("9.9.9 (Fake Claude Code)"); sys.exit(0)
 if args[:2] == ["auth", "status"]:
-    print(json.dumps({"loggedIn": True, "authMethod": "test"})); sys.exit(0)
+    try: mode = open("/tmp/relay-test/fake-auth").read().strip()
+    except OSError: mode = ""
+    if mode == "signed_out": print(json.dumps({"loggedIn": False, "authMethod": "none", "apiProvider": "firstParty"})); sys.exit(1)
+    if mode == "malformed": print("Something went wrong <html>"); sys.exit(0)
+    if mode == "hang": time.sleep(30); sys.exit(0)
+    if mode == "apikey": print(json.dumps({"loggedIn": True, "authMethod": "apiKey", "apiProvider": "firstParty"})); sys.exit(0)
+    print(json.dumps({"loggedIn": True, "authMethod": "claude.ai", "email": "tester@example.com", "subscriptionType": "max"})); sys.exit(0)
 
 prompt = sys.stdin.read()
-sid = "sess-%d" % int(time.time() * 1000)
+with open("/tmp/relay-test/claude-prompts.log", "a") as f:
+    f.write(json.dumps(prompt[:4000]) + "\n")
+USAGE = {"input_tokens": 1200, "output_tokens": 340, "cache_read_input_tokens": 800, "cache_creation_input_tokens": 0}
+sid = ("gone-%d" if "EXPIRESESSION" in prompt else "sess-%d") % int(time.time() * 1000)
+resumed = args[args.index("--resume") + 1] if "--resume" in args else None
+if resumed and resumed.startswith("gone-"):
+    out_line = json.dumps({"type": "result", "subtype": "error_during_execution", "is_error": True, "result": "No conversation found with session ID: " + resumed, "session_id": resumed})
+    sys.stdout.write(out_line + "\n"); sys.stdout.flush(); sys.exit(1)
+if resumed: sid = resumed
 def out(obj):
     sys.stdout.write(json.dumps(obj) + "\n"); sys.stdout.flush()
 
-out({"type": "system", "subtype": "init", "session_id": sid, "model": "claude-fake-1", "cwd": os.getcwd(), "tools": []})
+out({"type": "system", "subtype": "init", "session_id": sid, "model": (args[args.index("--model") + 1] if "--model" in args else "claude-fake-1"), "cwd": os.getcwd(), "tools": []})
+
+if "Reply with exactly: Relay check OK" in prompt:
+    out({"type": "assistant", "message": {"content": [{"type": "text", "text": "Relay check OK"}]}})
+    out({"type": "result", "subtype": "success", "is_error": False, "result": "Relay check OK", "session_id": sid, "usage": USAGE})
+    sys.exit(0)
 
 if "Reply with only this JSON" in prompt:
     plan = {"steps": [
@@ -24,7 +43,7 @@ if "Reply with only this JSON" in prompt:
         {"agent": "claude", "role": "Writer", "instruction": "Write a short brief comparing them, with a table."}]}
     text = json.dumps(plan)
     out({"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}})
-    out({"type": "result", "subtype": "success", "is_error": False, "result": text, "session_id": sid, "total_cost_usd": 0.001})
+    out({"type": "result", "subtype": "success", "is_error": False, "result": text, "session_id": sid, "total_cost_usd": 0.001, "usage": {"input_tokens": 500, "output_tokens": 90}})
     sys.exit(0)
 
 if "FAILME" in prompt:
@@ -33,17 +52,47 @@ if "FAILME" in prompt:
     out({"type": "result", "subtype": "success", "is_error": True, "result": msg, "session_id": sid})
     sys.exit(1)
 
-slow = "SLOWME" in prompt
+def delegate_through_relay():
+    """Does what Claude Code does with --mcp-config: starts Relay's MCP server and calls its tools."""
+    cfg = json.loads(args[args.index("--mcp-config") + 1])["mcpServers"]["relay"]
+    env = dict(os.environ); env.update(cfg.get("env", {}))
+    p = subprocess.Popen([cfg["command"]] + cfg.get("args", []), stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env, text=True)
+    def rpc(i, method, params):
+        p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": i, "method": method, "params": params}) + "\n"); p.stdin.flush()
+        return json.loads(p.stdout.readline())
+    rpc(1, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "fake-claude", "version": "1"}})
+    p.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n"); p.stdin.flush()
+    listed = rpc(2, "tools/call", {"name": "list_agents", "arguments": {}})["result"]["content"][0]["text"]
+    target = next((l[2:].split(":", 2)[0] + ":" + l[2:].split(":", 2)[1] for l in listed.splitlines() if l.startswith("- custom:")), None)
+    out({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "mcp__relay__delegate", "input": {"agent": target or "?", "task": "Check the shortlist"}}]}})
+    answer = rpc(3, "tools/call", {"name": "delegate", "arguments": {"agent": target, "task": "Check the shortlist and reply HELPER_OK."}})["result"]
+    p.stdin.close(); p.wait(timeout=10)
+    return answer["content"][0]["text"], answer.get("isError", False)
+
+slow = "SLOWME" in prompt or "SLOWCHILD" in prompt
+allowed = args[args.index("--allowedTools") + 1].split(",") if "--allowedTools" in args else []
+if "SLOWCHILD" in prompt:
+    # Like a shell command an agent leaves running: keeps appending to a file until something kills it.
+    child = subprocess.Popen(["/bin/sh", "-c", 'while true; do date >> "$1"; sleep 0.2; done', "sh", os.path.join(os.getcwd(), "ticker.log")])
+    open("/tmp/relay-test/child.pid", "w").write(str(child.pid))
+if "WRITEFILE" in prompt and "Write" in allowed:
+    path = os.path.join(os.getcwd(), "résumé notes.md")
+    open(path, "w").write("# Notes\n\nWritten by the stand-in agent.\n")
+    out({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Write", "input": {"file_path": path}}]}})
 role = "agent"
 for line in prompt.splitlines():
     if "← this is you" in line:
         role = line.split("(")[0].split(".", 1)[-1].strip()
 out({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "WebSearch", "input": {"query": "habit tracker apps students 2026"}}]}})
 out({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Read", "input": {"file_path": os.getcwd() + "/notes.md"}}]}})
+helper_note = ""
+if "DELEGATEME" in prompt and "--mcp-config" in args:
+    text, is_error = delegate_through_relay()
+    helper_note = "\n\nThe helper answered%s: %s" % (" with an error" if is_error else "", text.replace("\n", " "))
 body = ("## %s result\n\nHere is what I found:\n\n| App | Price |\n|---|---|\n| Habitica | Free |\n| Streaks | ₹399 |\n| Loop | Free |\n\n"
-        "- **Habitica** turns habits into a game.\n- Sources: https://habitica.com\n\nThe brief arrived with %d characters of handoff context." % (role, len(prompt)))
+        "- **Habitica** turns habits into a game.\n- Sources: https://habitica.com\n\nThe brief arrived with %d characters of handoff context." % (role, len(prompt))) + helper_note + ("\n\nContinued session %s." % resumed if resumed else "")
 for word in body.split(" "):
     out({"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": word + " "}}})
     time.sleep(1.0 if slow else 0.03)
 out({"type": "assistant", "message": {"content": [{"type": "text", "text": body}]}})
-out({"type": "result", "subtype": "success", "is_error": False, "result": body, "session_id": sid, "total_cost_usd": 0.0123})
+out({"type": "result", "subtype": "success", "is_error": False, "result": body, "session_id": sid, "total_cost_usd": 0.0123, "usage": USAGE})

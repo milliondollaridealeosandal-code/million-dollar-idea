@@ -245,7 +245,7 @@ input[type="text"], input:not([type]), textarea, select, .plan-role, .plan-instr
 .toast { border-radius: 999px; border: 1px solid var(--line); background: var(--panel-raised); color: var(--text); }
 
 @keyframes route-flow { to { stroke-dashoffset: -18; } }
-@keyframes relay-pop { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes relay-pop { from { transform: translateY(6px); } to { transform: none; } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
 }
