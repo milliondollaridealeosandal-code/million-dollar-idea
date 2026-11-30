@@ -3,4 +3,9 @@
 import sys
 prompt = sys.argv[1] if len(sys.argv) > 1 else sys.stdin.read()
 print("Helper says: the task arrived (%d characters)." % len(prompt))
+if "SENTINEL_AFTER_4000" in prompt:
+    print("SENTINEL_SEEN")
 print("HELPER_OK")
+if "GENFAIL" in prompt:
+    print("Started, then hit a problem.")
+    sys.exit(3)

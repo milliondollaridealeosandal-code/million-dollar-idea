@@ -2,6 +2,7 @@ import AppKit
 import WebKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate {
+    static var testActivity: NSObjectProtocol?
     var window: NSWindow!
     var webView: WKWebView!
     var bridge: Bridge!
@@ -11,6 +12,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
         let contentController = WKUserContentController()
         let config = WKWebViewConfiguration()
+        if Bridge.testMode {
+            // The self-test waits with JavaScript timers. Keep the app and its page running at full speed even when the
+            // window is in the background, or macOS App Nap pauses the timers and the suite stalls.
+            AppDelegate.testActivity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical, .idleSystemSleepDisabled], reason: "Relay self-test")
+            if #available(macOS 14.0, *) { config.preferences.inactiveSchedulingPolicy = .none }
+        }
         config.userContentController = contentController
         webView = WKWebView(frame: .zero, configuration: config)
         bridge = Bridge(webView: webView)
@@ -95,6 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     }
 
     func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+        if Bridge.testMode { Bridge.testLog("CONFIRM accepted: \(message.prefix(80))"); completionHandler(true); return }   // nobody to click in the self-test
         let alert = NSAlert()
         alert.messageText = message
         alert.addButton(withTitle: "OK")

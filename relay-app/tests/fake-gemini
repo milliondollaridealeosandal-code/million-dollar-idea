@@ -1,0 +1,18 @@
+#!/usr/bin/python3 -I
+"""Stand-in for Gemini CLI (self-test only): -p prompt, stream-json events like gemini 0.71."""
+import json, sys
+args = sys.argv[1:]
+if args[:1] == ["--version"]: print("0.0.0-fake"); sys.exit(0)
+prompt = args[args.index("-p") + 1] if "-p" in args else sys.stdin.read()
+def out(o): sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
+out({"type": "init", "session_id": "g1", "model": "gemini-fake"})
+if "Reply with exactly: Relay check OK" in prompt:
+    out({"type": "message", "role": "assistant", "content": "Relay check OK"})
+    out({"type": "result", "status": "success", "stats": {"input_tokens": 10, "output_tokens": 3}})
+    sys.exit(0)
+out({"type": "message", "role": "assistant", "content": "Partial Gemini text. "})
+if "GEMFAIL" in prompt:
+    out({"type": "result", "status": "error", "error": {"message": "quota exceeded"}})
+    sys.exit(1)
+out({"type": "message", "role": "assistant", "content": "Done."})
+out({"type": "result", "status": "success", "stats": {"input_tokens": 10, "output_tokens": 3}})

@@ -8,6 +8,14 @@ System readings are sampled natively every five seconds while the window is visi
 
 AI usage comes only from provider output: Claude Code result usage and cost estimate, Codex `turn.completed` usage, Gemini result stats, and Ollama completion counts. Missing values say “not reported.” Claude's reported cost is an API-equivalent estimate, not a subscription balance or a billed total. Counts cover the current thread: every step, delegated helper steps, the planner's call, and attempts replaced by Retry (each counted once). Failed calls that never reported usage stay "not reported", never zero. Relay can't see plan allowances or reset times; it doesn't estimate them. Optional persisted usage fields keep older thread files readable.
 
+## Attaching files
+
+Use the paperclip in the composer, or drag files onto it: images, videos, PDFs, Word documents, text, CSV or code (up to 20 files, 2 GB each). Relay works on its own copy. It pulls out the text of documents and stills from videos, so every agent gets something it can use. Claude Code, Codex and Gemini CLI can open the files. Apple on-device and Ollama get the documents' text. Audio has no transcript yet.
+
+## Preview and comment
+
+When a task builds a website, its run shows **Preview** (and HTML file cards show **Preview** too). It opens in its own window: click **Comment**, click any part of the page and say what should change. Comments collect on the task with a screenshot of the spot. **Send N changes** hands them to Claude Code or Codex as one follow-up that edits the same files, and the preview reloads when it's done. For apps with a dev server, open **Preview** and enter its local address (e.g. `http://localhost:3000`). Previewed pages never run inside Relay's own window.
+
 ## Build and run
 
 ```bash
@@ -39,7 +47,8 @@ Access levels map to each agent's own controls, and the picker shows what each a
 ## Tests
 
 ```bash
-tests/run-autotest.sh
+tests/run-autotest.sh      # exits 0 only if the whole suite completes with no failed assertion
+tests/check-runner.sh      # proves the runner fails on a failed assertion, crash, missing marker or hang
 ```
 
 This builds the app, starts it with a stand-in Claude Code CLI (`tests/fake-claude`) and a throwaway data folder, and drives the real UI through `tests/autotest.js`: planning, streaming, handoffs between steps, follow-ups with session resume (and the fallback when a session is gone or settings changed), plan review, errors, retry with earlier attempts kept, files written to a folder with spaces and accents, read-only enforcement flags, stop killing child processes, sign-in states (signed out, unreadable, API key, subscription), interrupted runs after a restart, any-AI agents and delegation. Screenshots land in `/tmp/relay-test/shots`. The test hooks only switch on when `RELAY_AUTOTEST` is set.

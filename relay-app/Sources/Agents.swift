@@ -16,6 +16,40 @@ struct AgentRequest {
     var delegation: DelegationInfo? = nil   // set when this agent may hand work to other agents
     var effort: String? = nil               // reasoning effort, only for agents that support it
     var resumeSession: String? = nil        // continue this provider session instead of starting a new one
+    var images: [String] = []               // screenshots and uploaded images the agent should look at
+    var readDirs: [String] = []             // extra folders the agent may read (uploads), never write
+    var stallSeconds: Double = Double(ProcessInfo.processInfo.environment["RELAY_STALL_SECONDS"] ?? "") ?? 90   // give up if the agent's API sends nothing back for this long (env: self-test only)
+}
+
+/// Whether an agent has heard anything back from its model API yet.
+final class StallWatch { var heard = false; var stalled = false; var done = false }
+
+/// Reads only the endpoint setting from Claude Code's user settings — never its tokens.
+enum ClaudeSettings {
+    struct Endpoint { let url: URL; let display: String }
+
+    static func customEndpoint() -> Endpoint? {
+        let file = ProcessInfo.processInfo.environment["RELAY_CLAUDE_SETTINGS"].map { URL(fileURLWithPath: $0) }   // self-test only
+            ?? URL(fileURLWithPath: Executables.home).appendingPathComponent(".claude/settings.json")
+        guard let data = try? Data(contentsOf: file),
+              let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let env = obj["env"] as? [String: Any],
+              let raw = (env["ANTHROPIC_BASE_URL"] as? String)?.trimmingCharacters(in: .whitespaces), !raw.isEmpty,
+              let url = URL(string: raw), let host = url.host else { return nil }
+        if host == "api.anthropic.com" { return nil }
+        return Endpoint(url: url, display: url.port.map { "\(host):\($0)" } ?? host)
+    }
+
+    /// Any HTTP answer at all counts; a refused or timed-out connection doesn't.
+    static func reachable(_ url: URL) async -> Bool {
+        var request = URLRequest(url: url, timeoutInterval: 3)
+        request.httpMethod = "HEAD"
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 3
+        config.timeoutIntervalForResource = 4
+        do { _ = try await URLSession(configuration: config).data(for: request); return true }
+        catch { return false }
+    }
 }
 
 struct AgentResult {
@@ -24,12 +58,14 @@ struct AgentResult {
     var model: String?
     var costUsd: Double?
     var usage: ProviderUsage? = nil
+    var toolErrors: [String] = []   // tools that failed during the turn (e.g. a command that couldn't run)
 }
 
 enum AgentEvent {
     case text(String)              // streamed text delta
     case replaceText(String)       // whole text so far (models that stream snapshots)
     case tool(String)              // human-readable tool activity
+    case toolError(String)         // a tool the agent used failed
     case note(String)
     case session(String)
     case model(String)
@@ -48,6 +84,16 @@ struct AgentFailure: LocalizedError {
 
 /// The provider couldn't continue the saved session; the caller may start a new one.
 struct ResumeFailed: LocalizedError { let message: String; var errorDescription: String? { "Couldn't continue the earlier session: \(message)" } }
+
+/// A run that ended in failure: the provider reported an error, exited unsuccessfully or timed out.
+/// Whatever it printed first, and any usage it reported, are kept for the user — but it is never treated as finished.
+struct AgentRunFailure: LocalizedError {
+    let message: String
+    var partial: String = ""
+    var usage: ProviderUsage? = nil
+    var costUsd: Double? = nil
+    var errorDescription: String? { message }
+}
 
 struct CancelledByUser: LocalizedError { var errorDescription: String? { "Stopped." } }
 
@@ -71,8 +117,10 @@ enum Executables {
     static var childPath: String { (searchDirs + ["/usr/sbin", "/sbin"]).joined(separator: ":") }
 
     static func find(_ name: String) -> String? {
-        let override = ProcessInfo.processInfo.environment["RELAY_\(name.uppercased())_PATH"]
-        if let override = override, FileManager.default.isExecutableFile(atPath: override) { return override }
+        if let override = ProcessInfo.processInfo.environment["RELAY_\(name.uppercased())_PATH"] {
+            // Set but not executable (e.g. /nonexistent) hides the agent — the self-test uses this so it never calls real agents.
+            return FileManager.default.isExecutableFile(atPath: override) ? override : nil
+        }
         for dir in searchDirs {
             let path = "\(dir)/\(name)"
             if FileManager.default.isExecutableFile(atPath: path) { return path }
@@ -100,12 +148,20 @@ enum Executables {
 
 final class ProcessRunner {
     private var process: Process?
-    private(set) var cancelled = false
+    private let lock = NSLock()
+    private var _cancelled = false
     private(set) var timedOut = false
+    var cancelled: Bool { lock.lock(); defer { lock.unlock() }; return _cancelled }
 
     struct Outcome { let status: Int32; let stderr: String; let stdoutTail: String }
 
+    /// Writing to a child that already exited must not kill Relay.
+    private static let ignoreSigpipe: Void = { signal(SIGPIPE, SIG_IGN) }()
+
+    /// Runs a child process. Output is read while input is written (so a child that writes before reading can't
+    /// deadlock), the timeout starts the moment the child launches, and a runner cancelled before launch never launches.
     func run(_ executable: String, _ args: [String], cwd: URL, stdin: String?, timeout: Double, env extraEnv: [String: String] = [:], onLine: @escaping (String) -> Void) async throws -> Outcome {
+        _ = ProcessRunner.ignoreSigpipe
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = args
@@ -115,18 +171,23 @@ final class ProcessRunner {
         process.standardOutput = outPipe
         process.standardError = errPipe
         process.standardInput = inPipe
-        self.process = process
 
         return try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
+            DispatchQueue.global(qos: .userInitiated).async { [self] in
+                // Launch and cancellation are one decision: Stop before this point means the child never starts.
+                lock.lock()
+                if _cancelled {
+                    lock.unlock()
+                    DispatchQueue.main.async { continuation.resume(throwing: CancelledByUser()) }
+                    return
+                }
                 do { try process.run() } catch {
+                    lock.unlock()
                     DispatchQueue.main.async { continuation.resume(throwing: AgentFailure("Couldn't start \(executable): \(error.localizedDescription)")) }
                     return
                 }
-                if let stdin = stdin, let data = stdin.data(using: .utf8) {
-                    try? inPipe.fileHandleForWriting.write(contentsOf: data)
-                }
-                try? inPipe.fileHandleForWriting.close()
+                self.process = process
+                lock.unlock()
 
                 let timer = DispatchWorkItem { [weak self] in
                     guard process.isRunning else { return }
@@ -135,56 +196,98 @@ final class ProcessRunner {
                 }
                 DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: timer)
 
-                var stderrData = Data()
-                let errGroup = DispatchGroup()
-                errGroup.enter()
+                let finished = Flag()
+                let readers = DispatchGroup()
+                var stderrTail = Data()
+                var tail = ""
+
+                // stderr: keep only the last 64 KB.
+                readers.enter()
                 DispatchQueue.global().async {
-                    stderrData = errPipe.fileHandleForReading.readDataToEndOfFile()
-                    errGroup.leave()
+                    ProcessRunner.drain(errPipe.fileHandleForReading.fileDescriptor, until: finished) { chunk in
+                        stderrTail.append(chunk)
+                        if stderrTail.count > 65_536 { stderrTail = stderrTail.suffix(65_536) }
+                    }
+                    readers.leave()
                 }
 
-                var buffer = Data()
-                var tail = ""
-                let reader = outPipe.fileHandleForReading
-                while true {
-                    let chunk = reader.availableData
-                    if chunk.isEmpty { break }
-                    buffer.append(chunk)
-                    // A line longer than 16 MB is cut so one runaway event can't exhaust memory.
-                    if buffer.count > 16_000_000, buffer.firstIndex(of: 10) == nil {
-                        let line = String(decoding: buffer.prefix(16_000_000), as: UTF8.self)
-                        buffer = Data()
-                        DispatchQueue.main.async { onLine(line) }
-                        continue
+                // stdout: split into lines; a line longer than 16 MB is cut so one runaway event can't exhaust memory.
+                readers.enter()
+                DispatchQueue.global().async {
+                    var buffer = Data()
+                    ProcessRunner.drain(outPipe.fileHandleForReading.fileDescriptor, until: finished) { chunk in
+                        buffer.append(chunk)
+                        if buffer.count > 16_000_000, buffer.firstIndex(of: 10) == nil {
+                            let line = String(decoding: buffer.prefix(16_000_000), as: UTF8.self)
+                            buffer = Data()
+                            DispatchQueue.main.async { onLine(line) }
+                            return
+                        }
+                        while let newline = buffer.firstIndex(of: 10) {
+                            let line = String(decoding: buffer[buffer.startIndex..<newline], as: UTF8.self)
+                            buffer = Data(buffer[buffer.index(after: newline)...])
+                            if line.isEmpty { continue }
+                            tail = String((tail + line + "\n").suffix(4000))
+                            DispatchQueue.main.async { onLine(line) }
+                        }
                     }
-                    while let newline = buffer.firstIndex(of: 10) {
-                        let line = String(decoding: buffer[buffer.startIndex..<newline], as: UTF8.self)
-                        buffer = Data(buffer[buffer.index(after: newline)...])
-                        if line.isEmpty { continue }
-                        tail = String((tail + line + "\n").suffix(4000))
+                    if !buffer.isEmpty {
+                        let line = String(decoding: buffer, as: UTF8.self)
+                        tail = String((tail + line).suffix(4000))
                         DispatchQueue.main.async { onLine(line) }
                     }
+                    readers.leave()
                 }
-                if !buffer.isEmpty {
-                    let line = String(decoding: buffer, as: UTF8.self)
-                    tail = String((tail + line).suffix(4000))
-                    DispatchQueue.main.async { onLine(line) }
+
+                // stdin: written on its own thread, so a child that never reads can't block anything.
+                DispatchQueue.global().async {
+                    if let stdin, let data = stdin.data(using: .utf8) {
+                        try? inPipe.fileHandleForWriting.write(contentsOf: data)
+                    }
+                    try? inPipe.fileHandleForWriting.close()
                 }
+
                 process.waitUntilExit()
                 timer.cancel()
-                errGroup.wait()
-                let stderr = String(String(decoding: stderrData, as: UTF8.self).suffix(4000))
+                // Something the child started may still hold the output pipes open. Give the readers a moment, then stop reading.
+                if readers.wait(timeout: .now() + 2) == .timedOut { finished.set() }
+                readers.wait()
+                try? outPipe.fileHandleForReading.close()
+                try? errPipe.fileHandleForReading.close()
+                let stderr = String(String(decoding: stderrTail, as: UTF8.self).suffix(4000))
                 let outcome = Outcome(status: process.terminationStatus, stderr: stderr, stdoutTail: tail)
                 DispatchQueue.main.async { continuation.resume(returning: outcome) }
             }
         }
     }
 
+    final class Flag { private let lock = NSLock(); private var value = false
+        func set() { lock.lock(); value = true; lock.unlock() }
+        var isSet: Bool { lock.lock(); defer { lock.unlock() }; return value } }
+
+    /// Reads a file descriptor until end of file, or until `finished` is set (checked every 200 ms).
+    static func drain(_ fd: Int32, until finished: Flag, _ onChunk: (Data) -> Void) {
+        var buf = [UInt8](repeating: 0, count: 65_536)
+        while !finished.isSet {
+            var p = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+            let ready = poll(&p, 1, 200)
+            if ready < 0 { if errno == EINTR { continue } else { break } }
+            if ready == 0 { continue }
+            let n = read(fd, &buf, buf.count)
+            if n > 0 { onChunk(Data(buf[0..<n])) }
+            else if n == 0 { break }
+            else if errno != EINTR && errno != EAGAIN { break }
+        }
+    }
+
     /// Stops the agent and everything it started (shells, MCP servers, helpers), so nothing keeps changing files.
+    /// Before launch, it makes sure the agent never starts.
     func cancel() {
-        cancelled = true
-        guard let process = process, process.isRunning else { return }
-        ProcessTree.stop(process.processIdentifier)
+        lock.lock()
+        _cancelled = true
+        let running = process?.isRunning == true ? process : nil
+        lock.unlock()
+        if let running { ProcessTree.stop(running.processIdentifier) }
     }
 
     /// Short helper for version / status checks.
@@ -282,6 +385,8 @@ final class ClaudeCodeAdapter: AgentAdapter {
         if let model = request.model, !model.isEmpty { args += ["--model", model] }
         if let effort = request.effort, ClaudeCodeAdapter.efforts.contains(effort) { args += ["--effort", effort] }
         if let session = request.resumeSession, !session.isEmpty { args += ["--resume", session] }
+        // Screenshots and uploads live in Relay's data folder: let Claude Code's Read tool open them.
+        for dir in Set(request.images.map { ($0 as NSString).deletingLastPathComponent } + request.readDirs) { args += ["--add-dir", dir] }
         var env: [String: String] = [:]
         if let delegation = request.delegation {
             // Relay's delegate tool, plus permission to call it. MCP_TOOL_TIMEOUT lets a delegated agent work for up to an hour.
@@ -289,6 +394,16 @@ final class ClaudeCodeAdapter: AgentAdapter {
             args += ["--mcp-config", delegation.claudeConfigJSON]
             env["MCP_TOOL_TIMEOUT"] = "3600000"
         }
+
+        // Claude Code retries a dead API connection for a long time without saying so. If nothing comes back from the
+        // API within 90 seconds, stop and explain instead of leaving the step "working" forever.
+        let watch = StallWatch()
+        let stallSeconds = request.stallSeconds
+        Task { @MainActor [runner] in
+            try? await Task.sleep(nanoseconds: UInt64(stallSeconds * 1_000_000_000))
+            if !watch.heard && !watch.done { watch.stalled = true; runner.cancel() }
+        }
+        defer { watch.done = true }
 
         var streamed = ""
         var sawDeltas = false
@@ -301,6 +416,7 @@ final class ClaudeCodeAdapter: AgentAdapter {
 
         let outcome = try await runner.run(path, args, cwd: request.cwd, stdin: request.prompt, timeout: request.timeoutSeconds, env: env) { line in
             guard let obj = parseJSON(line), let type = obj["type"] as? String else { return }
+            if ["stream_event", "assistant", "result", "user"].contains(type) { watch.heard = true }
             switch type {
             case "system":
                 if obj["subtype"] as? String == "init" {
@@ -341,17 +457,27 @@ final class ClaudeCodeAdapter: AgentAdapter {
             default: break
             }
         }
+        if watch.stalled {
+            let gateway = ClaudeSettings.customEndpoint()
+            throw AgentFailure(gateway != nil
+                ? "Claude Code got no reply from its API in \(Int(stallSeconds)) seconds. Your Claude Code settings send requests to \(gateway!.display); check that gateway is running."
+                : "Claude Code got no reply from Anthropic's API in \(Int(stallSeconds)) seconds. Check your internet connection, then retry.")
+        }
         if runner.cancelled { throw CancelledByUser() }
+        let partial = streamed.trimmingCharacters(in: .whitespacesAndNewlines)
         if let error = resultError {
             if request.resumeSession != nil, ClaudeCodeAdapter.isResumeFailure(error) { throw ResumeFailed(message: error) }
             if error.localizedCaseInsensitiveContains("not logged in") || error.contains("/login") {
-                throw AgentFailure("Claude Code isn't signed in. Open Terminal, run `claude`, and sign in, then retry this step.")
+                throw AgentRunFailure(message: "Claude Code isn't signed in. Open Terminal, run `claude`, and sign in, then retry this step.", partial: partial, usage: usage, costUsd: cost)
             }
-            throw AgentFailure("Claude Code: \(error)")
+            throw AgentRunFailure(message: "Claude Code: \(error)", partial: partial, usage: usage, costUsd: cost)
         }
-        if outcome.status != 0 && final == nil {
+        if outcome.status != 0 || runner.timedOut || final == nil {
             if request.resumeSession != nil, ClaudeCodeAdapter.isResumeFailure(outcome.stderr + outcome.stdoutTail) { throw ResumeFailed(message: String(outcome.stderr.prefix(300))) }
-            throw AgentFailure(failureMessage(agent: "Claude Code", outcome: outcome, runner: runner, timeout: request.timeoutSeconds))
+            let message = final == nil && outcome.status == 0 && !runner.timedOut
+                ? "Claude Code ended without a final result."
+                : failureMessage(agent: "Claude Code", outcome: outcome, runner: runner, timeout: request.timeoutSeconds)
+            throw AgentRunFailure(message: message, partial: partial, usage: usage, costUsd: cost)
         }
         let text = (final?.isEmpty == false ? final! : streamed).trimmingCharacters(in: .whitespacesAndNewlines)
         return AgentResult(text: text, sessionId: session, model: model, costUsd: cost, usage: usage)
@@ -382,6 +508,7 @@ final class CodexAdapter: AgentAdapter {
         if let delegation = request.delegation { args += delegation.codexOverrides }
         if let model = request.model, !model.isEmpty { args += ["-m", model] }
         if let effort = request.effort, CodexAdapter.efforts.contains(effort) { args += ["-c", "model_reasoning_effort=\"\(effort)\""] }
+        for image in request.images { args.append("--image=\(image)") }   // `=` form so the list can't swallow the trailing "-"
         // `codex exec resume <id>`: -C and --sandbox must come before `resume`.
         if let session = request.resumeSession, !session.isEmpty { args += ["resume", session] }
         args.append("-")
@@ -391,6 +518,7 @@ final class CodexAdapter: AgentAdapter {
         var errorText: String?
         var session: String?
         var usage: ProviderUsage?
+        var toolErrors: [String] = []
         let outcome = try await runner.run(path, args, cwd: request.cwd, stdin: prompt, timeout: request.timeoutSeconds) { line in
             guard let obj = parseJSON(line) else { return }
             let type = obj["type"] as? String ?? ""
@@ -411,7 +539,15 @@ final class CodexAdapter: AgentAdapter {
                 if !text.isEmpty { streamed += text + "\n\n"; onEvent(.text(text + "\n\n")) }
             case "command_execution", "exec_command_begin":
                 let command = (item["command"] as? String) ?? ((item["command"] as? [String])?.joined(separator: " ") ?? "a command")
-                onEvent(.tool("Ran \(String(command.prefix(90)))"))
+                let exit = item["exit_code"] as? Int
+                if (item["status"] as? String) == "failed" || (exit != nil && exit != 0) {
+                    let why = ((item["aggregated_output"] as? String) ?? "").split(separator: "\n").last.map(String.init) ?? "exit \(exit ?? -1)"
+                    let label = "Command failed: \(String(command.prefix(70))) — \(String(why.prefix(120)))"
+                    toolErrors.append(label)
+                    onEvent(.toolError(label))
+                } else {
+                    onEvent(.tool("Ran \(String(command.prefix(90)))"))
+                }
             case "file_change", "patch_apply_begin":
                 let changes = (item["changes"] as? [[String: Any]])?.compactMap { ($0["path"] as? String).map { ($0 as NSString).lastPathComponent } } ?? []
                 onEvent(.tool(changes.isEmpty ? "Edited files" : "Edited \(changes.joined(separator: ", "))"))
@@ -424,14 +560,15 @@ final class CodexAdapter: AgentAdapter {
         }
         if runner.cancelled { throw CancelledByUser() }
         let final = (try? String(contentsOf: lastMessage, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let error = errorText, final?.isEmpty ?? true {
+        let partial = (final?.isEmpty == false ? final! : streamed).trimmingCharacters(in: .whitespacesAndNewlines)
+        if let error = errorText {
             if request.resumeSession != nil, error.localizedCaseInsensitiveContains("session") || error.localizedCaseInsensitiveContains("rollout") { throw ResumeFailed(message: error) }
-            throw AgentFailure("Codex: \(error)")
+            throw AgentRunFailure(message: "Codex: \(error)", partial: partial, usage: usage)
         }
-        if outcome.status != 0 && (final?.isEmpty ?? true) {
-            throw AgentFailure(failureMessage(agent: "Codex", outcome: outcome, runner: runner, timeout: request.timeoutSeconds))
+        if outcome.status != 0 || runner.timedOut {
+            throw AgentRunFailure(message: failureMessage(agent: "Codex", outcome: outcome, runner: runner, timeout: request.timeoutSeconds), partial: partial, usage: usage)
         }
-        return AgentResult(text: final?.isEmpty == false ? final! : streamed.trimmingCharacters(in: .whitespacesAndNewlines), sessionId: session, model: request.model, costUsd: nil, usage: usage)
+        return AgentResult(text: partial, sessionId: session, model: request.model, costUsd: nil, usage: usage, toolErrors: toolErrors)
     }
 
     func cancel() { runner.cancel() }
@@ -445,9 +582,11 @@ final class GeminiAdapter: AgentAdapter {
     init(path: String) { self.path = path }
 
     func run(_ request: AgentRequest, onEvent: @escaping (AgentEvent) -> Void) async throws -> AgentResult {
-        let approval = request.permission == "full" ? "yolo" : request.permission == "edit" ? "auto_edit" : "default"
+        // Gemini CLI 0.71: "plan" is its read-only mode; auto_edit approves edits only (shell needs approval, refused headless).
+        let approval = request.permission == "full" ? "yolo" : request.permission == "edit" ? "auto_edit" : "plan"
         var args = ["--output-format", "stream-json", "--approval-mode", approval]
         if let model = request.model, !model.isEmpty { args += ["-m", model] }
+        for dir in Set(request.readDirs + request.images.map { ($0 as NSString).deletingLastPathComponent }) { args += ["--include-directories", dir] }
         args += ["-p", "<relay_instructions>\n\(request.systemPrompt)\n</relay_instructions>\n\n\(request.prompt)"]
 
         var streamed = ""
@@ -484,9 +623,9 @@ final class GeminiAdapter: AgentAdapter {
         }
         if runner.cancelled { throw CancelledByUser() }
         let text = (streamed.isEmpty ? plain : streamed).trimmingCharacters(in: .whitespacesAndNewlines)
-        if let error = errorText, text.isEmpty { throw AgentFailure("Gemini: \(error)") }
-        if outcome.status != 0 && text.isEmpty {
-            throw AgentFailure(failureMessage(agent: "Gemini CLI", outcome: outcome, runner: runner, timeout: request.timeoutSeconds))
+        if let error = errorText { throw AgentRunFailure(message: "Gemini: \(error)", partial: text, usage: usage) }
+        if outcome.status != 0 || runner.timedOut {
+            throw AgentRunFailure(message: failureMessage(agent: "Gemini CLI", outcome: outcome, runner: runner, timeout: request.timeoutSeconds), partial: text, usage: usage)
         }
         if streamed.isEmpty && !plain.isEmpty { onEvent(.replaceText(text)) }
         return AgentResult(text: text, sessionId: nil, model: request.model, costUsd: nil, usage: usage)
@@ -498,6 +637,7 @@ final class GeminiAdapter: AgentAdapter {
 // MARK: - Ollama (local models)
 
 final class OllamaAdapter: AgentAdapter {
+    private var cancelledBeforeStart = false
     static let base = URL(string: "http://127.0.0.1:11434")!
     private var task: Task<AgentResult, Error>?
 
@@ -512,6 +652,7 @@ final class OllamaAdapter: AgentAdapter {
     }
 
     func run(_ request: AgentRequest, onEvent: @escaping (AgentEvent) -> Void) async throws -> AgentResult {
+        if cancelledBeforeStart { throw CancelledByUser() }
         let work = Task { () throws -> AgentResult in
             var model = request.model ?? ""
             if model.isEmpty {
@@ -550,12 +691,13 @@ final class OllamaAdapter: AgentAdapter {
         catch let error as URLError where error.code == .cancelled { throw CancelledByUser() }
     }
 
-    func cancel() { task?.cancel() }
+    func cancel() { cancelledBeforeStart = true; task?.cancel() }
 }
 
 // MARK: - Apple on-device model
 
 final class AppleOnDeviceAdapter: AgentAdapter {
+    private var cancelledBeforeStart = false
     private var task: Task<AgentResult, Error>?
 
     static func availability() -> (ready: Bool, detail: String) {
@@ -577,6 +719,7 @@ final class AppleOnDeviceAdapter: AgentAdapter {
     }
 
     func run(_ request: AgentRequest, onEvent: @escaping (AgentEvent) -> Void) async throws -> AgentResult {
+        if cancelledBeforeStart { throw CancelledByUser() }
         #if canImport(FoundationModels)
         if #available(macOS 26.0, *) {
             guard AppleOnDeviceAdapter.availability().ready else { throw AgentFailure(AppleOnDeviceAdapter.availability().detail) }
@@ -602,17 +745,19 @@ final class AppleOnDeviceAdapter: AgentAdapter {
         throw AgentFailure("Apple's on-device model needs macOS 26 or later.")
     }
 
-    func cancel() { task?.cancel() }
+    func cancel() { cancelledBeforeStart = true; task?.cancel() }
 }
 
 // MARK: - Handoff to apps that have no command line
 
 final class HandoffAdapter: AgentAdapter {
+    private var cancelledBeforeStart = false
     let appId: String
     private var continuation: CheckedContinuation<String, Error>?
     init(appId: String) { self.appId = appId }
 
     func run(_ request: AgentRequest, onEvent: @escaping (AgentEvent) -> Void) async throws -> AgentResult {
+        if cancelledBeforeStart { throw CancelledByUser() }
         let brief = "\(request.systemPrompt)\n\n\(request.prompt)"
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(brief, forType: .string)
@@ -628,7 +773,7 @@ final class HandoffAdapter: AgentAdapter {
     }
 
     func complete(_ text: String) { continuation?.resume(returning: text); continuation = nil }
-    func cancel() { continuation?.resume(throwing: CancelledByUser()); continuation = nil }
+    func cancel() { cancelledBeforeStart = true; continuation?.resume(throwing: CancelledByUser()); continuation = nil }
 }
 
 // MARK: - Registry
@@ -679,7 +824,19 @@ final class AgentRegistry {
             s.provider = "Anthropic"
             let status = await ProcessRunner.quick(path, ["auth", "status"], timeout: 10)
             let obj = status.flatMap { st in st.output.firstIndex(of: "{").flatMap { parseJSON(String(st.output[$0...]).replacingOccurrences(of: "\n", with: " ")) } }
-            if status == nil {
+            let gateway = ClaudeSettings.customEndpoint()
+            if let gateway {
+                // Claude Code's own settings send every request to another server. Its sign-in status doesn't apply then;
+                // what matters is whether that server answers.
+                s.authMethod = "Custom gateway at \(gateway.display) (from ~/.claude/settings.json)"
+                if await ClaudeSettings.reachable(gateway.url) {
+                    s.ready = true; s.authState = "connected"
+                    s.detail = "Uses the gateway set in your Claude Code settings · \(gateway.display)"
+                } else {
+                    s.authState = "needs_attention"
+                    s.detail = "Claude Code is set to send requests to \(gateway.display), but nothing is answering there. Start that gateway, or remove ANTHROPIC_BASE_URL from ~/.claude/settings.json to use your Claude account."
+                }
+            } else if status == nil {
                 s.authState = "unknown"; s.detail = "Couldn't check sign-in (the status check timed out). Check again or Test connection."
             } else if let obj, let loggedIn = obj["loggedIn"] as? Bool {
                 if loggedIn {
@@ -767,6 +924,8 @@ final class AgentRegistry {
         }
         // Other command-line agents, local model servers and agents the user added
         list += await detectExtra()
+        // Self-test isolation: only the listed stand-ins and agents the test itself adds are visible.
+        if let allowed = AgentRegistry.testAllowList { list = list.filter { allowed.contains($0.id) || $0.id.hasPrefix("custom:") } }
         let checked = now()
         let result = list.map { status -> AgentStatus in
             var s = status
@@ -805,7 +964,7 @@ final class AgentRegistry {
                     "edit": info(true, "Edits files in the folder; Codex may also run commands inside its folder sandbox", "partial", "Codex can't turn commands off, so this level also allows sandboxed commands in the folder."),
                     "full": info(true, "Edits files and runs commands inside the folder sandbox, with network access", "enforced", "Relay never gives Codex full disk access.")]
         case "gemini":
-            return ["read": info(true, "Reads files; tools that need approval are refused", "partial", "Gemini CLI refuses approval-only tools when run without a terminal."),
+            return ["read": info(true, "Plan (read-only) mode: reads and searches, no edits or commands", "enforced", "Gemini CLI's own read-only approval mode."),
                     "edit": info(true, "Edits files; shell commands need approval and are refused", "partial", "Gemini CLI auto-approves edits only."),
                     "full": info(true, "Runs any tool without asking (YOLO mode)", "none", "Not confined to the folder.")]
         case "ollama", "apple":
@@ -840,7 +999,13 @@ final class AgentRegistry {
         return label
     }
 
+    /// RELAY_TEST_AGENTS (self-test only): comma-separated agent ids Relay may see and run.
+    static let testAllowList: Set<String>? = ProcessInfo.processInfo.environment["RELAY_TEST_AGENTS"].map { Set($0.split(separator: ",").map(String.init)) }
+
     func makeAdapter(_ id: String) throws -> AgentAdapter {
+        if let allowed = AgentRegistry.testAllowList, !allowed.contains(id), !id.hasPrefix("custom:") {
+            throw AgentFailure("\(id) is hidden in the self-test.")
+        }
         switch id {
         case "claude":
             guard let path = Executables.find("claude") else { throw AgentFailure("Claude Code isn't installed.") }

@@ -1,0 +1,27 @@
+#!/usr/bin/python3 -I
+"""Stand-in for the Codex CLI (self-test only): `login status` and `exec --json` events, like codex 0.172."""
+import json, sys
+args = sys.argv[1:]
+if args[:1] == ["--version"]: print("codex-cli 0.0.0-fake"); sys.exit(0)
+if args[:2] == ["login", "status"]: print("Logged in using ChatGPT"); sys.exit(0)
+prompt = sys.stdin.read()
+with open("/tmp/relay-test/codex-args.log", "a") as f: f.write(json.dumps(args) + "\n")
+def out(o): sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
+last = args[args.index("--output-last-message") + 1] if "--output-last-message" in args else None
+out({"type": "thread.started", "thread_id": "codex-thread-1"})
+out({"type": "turn.started"})
+if "Reply with exactly: Relay check OK" in prompt:
+    text = "Relay check OK"
+elif "CODEXTOOLFAIL" in prompt:
+    out({"type": "item.completed", "item": {"id": "i1", "type": "command_execution", "command": "npm run build", "status": "failed", "exit_code": 127, "aggregated_output": "sh: codex-code-mode-host: not found"}})
+    text = "I couldn't run the build, so no files were changed."
+elif "CODEXFAIL" in prompt:
+    out({"type": "item.completed", "item": {"id": "i1", "type": "agent_message", "text": "Partial answer before the failure."}})
+    out({"type": "turn.failed", "error": {"message": "stream disconnected"}})
+    if last: open(last, "w").write("Partial answer before the failure.")
+    sys.exit(1)
+else:
+    text = "Codex result."
+out({"type": "item.completed", "item": {"id": "i2", "type": "agent_message", "text": text}})
+out({"type": "turn.completed", "usage": {"input_tokens": 100, "cached_input_tokens": 0, "output_tokens": 20}})
+if last: open(last, "w").write(text)

@@ -65,7 +65,7 @@ const BUILTIN_WORKFLOWS = [
     { agent: "auto-2", role: "Reviewer", instruction: "Review the change for bugs and missed cases, and list concrete fixes with file and line." }] },
 ];
 
-const STATUS_TEXT = { pending: "Waiting", running: "Working", waiting: "Waiting for you", done: "Done", failed: "Failed", skipped: "Skipped", cancelled: "Stopped", interrupted: "Interrupted",
+const STATUS_TEXT = { pending: "Waiting", running: "Working", waiting: "Waiting for you", done: "Done", failed: "Failed", skipped: "Skipped", cancelled: "Stopped", interrupted: "Interrupted", blocked: "Blocked", needs_attention: "Needs attention",
   planning: "Planning", awaiting_approval: "Review the plan", };
 const PERMISSIONS = { read: { label: "Read only", desc: "Agents can read files and search the web, but not change files." }, edit: { label: "Edit files", desc: "Agents can create and edit files in the folder. What each agent can also do is listed below." }, full: { label: "Run commands", desc: "Agents can edit files and run commands. Some agents' commands aren't limited to the folder — see below." } };
 const AUTH_TEXT = { connected: "CONNECTED", signed_out: "SIGNED OUT", unknown: "UNKNOWN", needs_attention: "NEEDS ATTENTION", not_installed: "NOT INSTALLED" };
@@ -219,12 +219,12 @@ function formatCount(value) { return Number(value).toLocaleString(); }
 function currentRun() { return currentThread?.runs[currentThread.runs.length - 1]; }
 function renderFolder() {
   const run = currentRun();
-  const selected = state.projectPath || appInfo.workspaceFolder || "";
+  const selected = nextFolder() || appInfo.workspaceFolder || "";
   const path = run?.workingFolder || selected;
-  const auto = !state.projectPath;
+  const auto = !nextFolder();
   const active = run && ["planning", "running", "awaiting_approval"].includes(run.status);
-  const differs = run && (run.projectPath || "") !== state.projectPath;
-  $("working-folder").innerHTML = `<div class="folder-title">${icon("folder")}<strong>${esc(folderName(path) || "Relay workspace")}</strong></div><div class="folder-path">${esc(path || (isNative ? "Loading workspace path…" : "Available in Relay.app"))}</div><p class="section-note">${run ? "This run's working directory. Files agents create are written here." : auto ? "Each new task gets its own folder here. Files agents create are written inside it." : "Files agents create are written to this folder."}</p>${path && isNative ? `<button class="folder-reveal" data-action="reveal" data-path="${esc(path)}">Show in Finder ${icon("arrow")}</button>` : ""}<button class="access-row" data-action="pick-permission">${icon("shield")}<span>${esc(PERMISSIONS[run?.permission || state.permission].label)}${run ? " · this run" : ""}</span></button>${differs ? `<div class="next-folder"><strong>${active ? "Next run" : "Next follow-up"}</strong><span>${esc(state.projectPath || appInfo.workspaceFolder || "Relay workspace")}</span><small>${esc(PERMISSIONS[state.permission].label)} · selected folder</small></div>` : run && run.permission !== state.permission ? `<p class="section-note">Next run: ${esc(PERMISSIONS[state.permission].label)}</p>` : ""}`;
+  const differs = run && (run.projectPath || "") !== nextFolder();
+  $("working-folder").innerHTML = `<div class="folder-title">${icon("folder")}<strong>${esc(folderName(path) || "Relay workspace")}</strong></div><div class="folder-path">${esc(path || (isNative ? "Loading workspace path…" : "Available in Relay.app"))}</div><p class="section-note">${run ? "This run's working directory. Files agents create are written here." : auto ? "Each new task gets its own folder here. Files agents create are written inside it." : "Files agents create are written to this folder."}</p>${path && isNative ? `<button class="folder-reveal" data-action="reveal" data-path="${esc(path)}">Show in Finder ${icon("arrow")}</button>` : ""}<button class="access-row" data-action="pick-permission">${icon("shield")}<span>${esc(PERMISSIONS[run?.permission || state.permission].label)}${run ? " · this run" : ""}</span></button>${differs ? `<div class="next-folder"><strong>${active ? "Next run" : "Next follow-up"}</strong><span>${esc(nextFolder() || appInfo.workspaceFolder || "Relay workspace")}</span><small>${esc(PERMISSIONS[state.permission].label)} · selected folder</small></div>` : run && run.permission !== state.permission ? `<p class="section-note">Next run: ${esc(PERMISSIONS[state.permission].label)}</p>` : ""}`;
 }
 function renderSystem() {
   const box = $("system-metrics");
@@ -240,7 +240,7 @@ function renderSystem() {
 async function refreshMetrics() {
   if (!isNative || document.hidden || metricsPending) return;
   metricsPending = true;
-  try { metrics = await relay.call("systemMetrics", { path: currentRun()?.workingFolder || state.projectPath || appInfo.dataFolder }); metricsFailed = false; }
+  try { metrics = await relay.call("systemMetrics", { path: currentRun()?.workingFolder || nextFolder() || appInfo.dataFolder }); metricsFailed = false; }
   catch { metricsFailed = true; }
   finally { metricsPending = false; renderSystem(); }
 }
@@ -269,13 +269,13 @@ function renderRunFacts() {
   const run = currentRun();
   const modeNote = $("mode-run-note");
   if (modeNote) modeNote.textContent = run && run.mode !== mode ? `${["planning", "running", "awaiting_approval"].includes(run.status) ? "Current" : "Last"} run: ${MODES[run.mode]?.label || run.mode}. Next run: ${MODES[mode].label}.` : "";
-  const rows = run ? [["Task", STATUS_TEXT[run.status] || run.status], ["Steps", `${run.steps.filter(s => s.status === "done").length} / ${run.steps.length} done`], ["Duration", duration(run.startedAt, run.finishedAt)]] : [["This thread", "No runs yet"]];
+  const rows = run ? [["Task", STATUS_TEXT[run.status] || run.status], ["Steps", (() => { const main = run.steps.filter(s => !s.delegatedBy); const ok = main.filter(s => s.status === "done" && (s.outcome ?? "completed") === "completed").length; const unconfirmed = main.filter(s => s.status === "done" && s.outcome && s.outcome !== "completed").length; return `${ok} / ${main.length} completed${unconfirmed ? ` · ${unconfirmed} not confirmed` : ""}`; })()], ["Duration", duration(run.startedAt, run.finishedAt)]] : [["This thread", "No runs yet"]];
   $("run-facts").innerHTML = rows.map(([k, v]) => `<div class="fact-row"><span>${k}</span><span>${esc(v)}</span></div>`).join("");
   renderFolder(); renderAIUsage();
 }
 
 function renderComposer() {
-  $("project-label").textContent = state.projectPath ? folderName(state.projectPath) : "Relay workspace";
+  $("project-label").textContent = nextFolder() ? folderName(nextFolder()) : "Relay workspace";
   $("permission-label").textContent = PERMISSIONS[state.permission].label;
   $("task-prompt").placeholder = currentThread ? "Ask a follow-up, or describe the next step…" : MODES[mode].placeholder;
   renderRoute();
@@ -306,7 +306,8 @@ function renderThread() {
   $("work-subtitle").textContent = hasThread ? (currentThread.projectPath ? `Working in ${shortPath(currentThread.projectPath)}` : "Working in Relay's own folder for this task") : "One brief, the right agents, a clear handoff.";
   if (!hasThread) { box.innerHTML = ""; renderRunFacts(); return; }
   const stick = nearBottom();
-  box.innerHTML = currentThread.runs.map(renderRun).join("");
+  const unsavedNote = unsavedThreads[currentThread.id] ? `<div class="save-warning" role="alert"><strong>This task isn't saved.</strong><span>${esc(unsavedThreads[currentThread.id])}</span><span class="save-warning-actions"><button class="mini-button" data-action="retry-save">Save again</button><button class="mini-button" data-action="copy-thread">Copy its history</button></span></div>` : "";
+  box.innerHTML = unsavedNote + currentThread.runs.map(renderRun).join("") + renderComments();
   renderRunFacts();
   if (stick) scrollToBottom();
 }
@@ -315,14 +316,14 @@ function renderRun(run) {
   const isLive = ["planning", "awaiting_approval", "running"].includes(run.status);
   const head = `<div class="run-head"><span class="run-status status-${esc(run.status)}">${isLive ? '<i class="spinner"></i>' : ""}${esc(STATUS_TEXT[run.status] || run.status)}</span>
     <span class="run-meta">${run.workflowTitle ? `Workflow · ${esc(run.workflowTitle)} · ` : ""}${esc(PERMISSIONS[run.permission]?.label || "")} · ${esc(duration(run.startedAt, run.finishedAt))}</span>
-    <span class="run-actions">${isLive ? `<button class="mini-button danger" data-action="stop-run" data-run="${esc(run.id)}">${icon("stop")} Stop</button>` : ""}${run.workingFolder ? `<button class="mini-button" data-action="reveal" data-path="${esc(run.workingFolder)}">${icon("folder")} Folder</button>` : ""}</span></div>`;
+    <span class="run-actions">${isLive ? `<button class="mini-button danger" data-action="stop-run" data-run="${esc(run.id)}">${icon("stop")} Stop</button>` : ""}${!isLive && run === currentThread.runs[currentThread.runs.length - 1] && (previewTargets[currentThread.id] || []).length ? `<button class="mini-button primary" data-action="preview" id="preview-button">Preview</button>` : ""}${run.workingFolder ? `<button class="mini-button" data-action="reveal" data-path="${esc(run.workingFolder)}">${icon("folder")} Folder</button>` : ""}</span></div>`;
   const note = run.planNote ? `<p class="plan-note">${esc(run.planNote)}</p>` : "";
   let body;
   if (run.status === "planning" && !run.steps.length) body = `<div class="planning-card"><i class="spinner"></i> Working out which agents should do what…</div>`;
   else if (run.status === "awaiting_approval") body = renderPlanEditor(run);
   else body = run.steps.map((s, i) => renderStep(run, s, i)).join("");
   const error = run.error && ["failed", "interrupted"].includes(run.status) && !run.steps.some(s => ["failed", "interrupted"].includes(s.status)) ? `<div class="step-error">${esc(run.error)}</div>` : "";
-  return `<article class="thread-message user-message"><div class="user-bubble">${esc(run.brief)}</div></article>
+  return `<article class="thread-message user-message"><div class="user-bubble">${esc(run.brief)}${uploadChips(run)}</div></article>
     <article class="thread-message run-card" data-run="${esc(run.id)}">${head}${note}${body}${error}</article>`;
 }
 
@@ -336,14 +337,15 @@ function renderStep(run, step, i) {
   if (step.status === "waiting") {
     const appName = agentName(step.agent);
     content += `<div class="handoff-box"><p><strong>Your turn in ${esc(appName)}.</strong> The brief is on your clipboard. Paste it into ${esc(appName)}, then paste the answer here so the next agent can use it.</p>
-      <textarea id="handoff-${esc(step.id)}" rows="4" placeholder="Paste ${esc(appName)}'s answer here…"></textarea>
+      <textarea id="handoff-${esc(step.id)}" rows="4" placeholder="Paste ${esc(appName)}'s answer here…">${esc(handoffDrafts[step.id] || "")}</textarea>
       <div class="handoff-actions"><button class="mini-button" data-action="open-app" data-app="${esc(step.agent)}">Open ${esc(appName)}</button><button class="mini-button primary" data-action="complete-handoff" data-run="${esc(run.id)}" data-index="${i}" data-step="${esc(step.id)}">Use this answer</button></div></div>`;
   }
-  if (["failed", "interrupted"].includes(step.status) && step.error) content += `<div class="step-error">${esc(step.error)}</div>`;
-  if (step.files?.length) content += `<div class="artifact-list"><p class="artifact-head">${step.files.length} file${step.files.length === 1 ? "" : "s"} changed on disk</p>${step.files.slice(0, 30).map(f => `<div class="artifact-card"><span><strong>${esc(f.path.split("/").pop())}</strong><small>${esc(f.change)} · ${esc(f.bytes < 1024 ? f.bytes + " B" : Math.round(f.bytes / 1024) + " KB")} · ${esc(shortPath(f.path))}</small></span><span class="artifact-actions"><button class="mini-button" data-action="open-path" data-path="${esc(f.path)}">Open</button><button class="mini-button" data-action="reveal" data-path="${esc(f.path)}">Reveal</button><button class="mini-button" data-action="copy-text" data-text="${esc(f.path)}">Copy path</button></span></div>`).join("")}</div>`;
+  if (["failed", "interrupted", "skipped"].includes(step.status) && step.error) content += `<div class="step-error">${esc(step.error)}</div>`;
+  if (step.status === "done" && step.outcome && step.outcome !== "completed") content += `<p class="step-outcome outcome-${esc(step.outcome)}"><strong>${step.outcome === "blocked" ? "Blocked" : "Not confirmed"}:</strong> ${esc(step.outcomeReason || "")}</p>`;
+  if (step.files?.length) content += `<div class="artifact-list"><p class="artifact-head">${step.files.length} file${step.files.length === 1 ? "" : "s"} changed on disk</p>${step.files.slice(0, 30).map(f => `<div class="artifact-card"><span><strong>${esc(f.path.split("/").pop())}</strong><small>${esc(f.change)} · ${esc(f.bytes < 1024 ? f.bytes + " B" : Math.round(f.bytes / 1024) + " KB")} · ${esc(shortPath(f.path))}</small></span><span class="artifact-actions">${/\.html?$/i.test(f.path) ? `<button class="mini-button primary" data-action="preview-file" data-path="${esc(f.path)}">Preview</button>` : ""}<button class="mini-button" data-action="open-path" data-path="${esc(f.path)}">Open</button><button class="mini-button" data-action="reveal" data-path="${esc(f.path)}">Reveal</button><button class="mini-button" data-action="copy-text" data-text="${esc(f.path)}">Copy path</button></span></div>`).join("")}</div>`;
   if (step.attempts?.length) content += `<details class="step-attempts"><summary>${step.attempts.length} earlier attempt${step.attempts.length === 1 ? "" : "s"}</summary>${step.attempts.map((a, n) => `<div class="attempt"><p><strong>Attempt ${n + 1}</strong> · ${esc(STATUS_TEXT[a.status] || a.status)}${a.model ? ` · ${esc(a.model)}` : ""}</p>${a.error ? `<div class="step-error">${esc(a.error)}</div>` : ""}${a.output ? `<div class="step-output">${md.render(a.output)}</div>` : ""}</div>`).join("")}</details>`;
   const parent = step.delegatedBy ? run.steps.find(s => s.id === step.delegatedBy) : null;
-  const canRetry = !parent && ["failed", "cancelled", "done", "skipped"].includes(step.status) && !["planning", "running", "awaiting_approval"].includes(run.status);
+  const canRetry = !parent && ["failed", "cancelled", "done", "skipped", "interrupted"].includes(step.status) && !["planning", "running", "awaiting_approval"].includes(run.status);
   const actions = [
     step.status === "running" || step.status === "waiting" || (step.status === "pending" && run.status === "running") ? `<button class="mini-button" data-action="skip-step" data-run="${esc(run.id)}" data-index="${i}">${icon("skip")} Skip</button>` : "",
     canRetry ? `<button class="mini-button" data-action="retry-step" data-run="${esc(run.id)}" data-index="${i}">${icon("retry")} ${step.status === "done" ? "Redo from here" : "Retry"}</button>` : "",
@@ -354,32 +356,32 @@ function renderStep(run, step, i) {
   return `<section class="step-card status-${esc(step.status)}${parent ? " is-helper" : ""}">
     ${handedBy}<header class="step-head"><span class="step-index">${number}</span><span class="agent-mark small" data-agent="${step.agent}">${agentMark(step.agent)}</span>
       <span class="step-title"><strong>${esc(step.role)}</strong><small>${esc(agentName(step.agent))}${step.model ? ` · ${esc(step.model)}` : ""}${step.effort ? ` · ${esc(step.effort)} effort` : ""}${step.resumedSession ? " · continued session" : ""}${step.startedAt ? ` · ${esc(duration(step.startedAt, step.finishedAt))}` : ""}</small></span>
-      <span class="step-status">${step.status === "running" ? '<i class="spinner"></i>' : ""}${esc(STATUS_TEXT[step.status] || step.status)}</span></header>
+      <span class="step-status">${step.status === "running" ? '<i class="spinner"></i>' : ""}${esc(step.status === "done" && step.outcome === "blocked" ? "Blocked" : step.status === "done" && step.outcome === "needs_verification" ? "Needs attention" : STATUS_TEXT[step.status] || step.status)}</span></header>
     <p class="step-instruction">${esc(step.instruction)}</p>${step.contextNote ? `<p class="context-note">${esc(step.contextNote)}</p>` : ""}${toolList}${content}${actions ? `<div class="step-actions">${actions}</div>` : ""}</section>`;
 }
 
-function agentOptions(selected, includeAuto = false) {
-  const options = readyAgents().map(a => `<option value="${esc(a.id)}" ${a.id === selected ? "selected" : ""}>${esc(a.name)}${a.canRun ? "" : " (handoff)"}</option>`);
+function agentOptions(selected, includeAuto = false, team = null) {
+  const options = readyAgents().filter(a => !team || team.includes(a.id)).map(a => `<option value="${esc(a.id)}" ${a.id === selected ? "selected" : ""}>${esc(a.name)}${a.canRun ? "" : " (handoff)"}</option>`);
   if (includeAuto) options.unshift(`<option value="auto" ${selected === "auto" ? "selected" : ""}>Best available agent</option>`, `<option value="auto-2" ${selected === "auto-2" ? "selected" : ""}>A second agent (for review)</option>`);
   if (selected && !includeAuto && !readyAgents().some(a => a.id === selected)) options.unshift(`<option value="${esc(selected)}" selected>${esc(agentName(selected))} (not ready)</option>`);
   if (includeAuto && selected && !["auto", "auto-2"].includes(selected) && !readyAgents().some(a => a.id === selected)) options.push(`<option value="${esc(selected)}" selected>${esc(agentName(selected))} (not ready)</option>`);
   return options.join("");
 }
 
-function stepEditorRows(steps, includeAuto) {
-  return steps.map((s, i) => `<div class="plan-row" data-row="${i}"><span class="step-index">${String(i + 1).padStart(2, "0")}</span>
-    <div class="plan-fields"><div class="plan-line"><select class="plan-agent" aria-label="Agent for step ${i + 1}">${agentOptions(s.agent, includeAuto)}</select><input class="plan-role" maxlength="40" value="${esc(s.role)}" aria-label="Role for step ${i + 1}" /></div>
+function stepEditorRows(steps, includeAuto, team = null) {
+  return steps.map((s, i) => `<div class="plan-row" data-row="${i}" data-needs="${esc(JSON.stringify(s.needs || []))}"><span class="step-index">${String(i + 1).padStart(2, "0")}</span>
+    <div class="plan-fields"><div class="plan-line"><select class="plan-agent" aria-label="Agent for step ${i + 1}">${agentOptions(s.agent, includeAuto, team)}</select><input class="plan-role" maxlength="40" value="${esc(s.role)}" aria-label="Role for step ${i + 1}" /></div>
     <textarea class="plan-instruction" rows="2" aria-label="Instruction for step ${i + 1}">${esc(s.instruction)}</textarea></div>
     <div class="plan-row-actions"><button class="plain-icon" data-action="plan-up" data-index="${i}" aria-label="Move step up">↑</button><button class="plain-icon" data-action="plan-remove" data-index="${i}" aria-label="Remove step">${icon("close")}</button></div></div>`).join("");
 }
 
 function readStepEditor(container) {
-  return [...container.querySelectorAll(".plan-row")].map(row => ({ agent: row.querySelector(".plan-agent").value, role: row.querySelector(".plan-role").value.trim() || "Agent", instruction: row.querySelector(".plan-instruction").value.trim() })).filter(s => s.instruction);
+  return [...container.querySelectorAll(".plan-row")].map(row => { let needs = []; try { needs = JSON.parse(row.dataset.needs || "[]"); } catch {} return { agent: row.querySelector(".plan-agent").value, role: row.querySelector(".plan-role").value.trim() || "Agent", instruction: row.querySelector(".plan-instruction").value.trim(), needs }; }).filter(s => s.instruction);
 }
 
 function renderPlanEditor(run) {
   return `<div class="plan-editor" id="plan-${esc(run.id)}"><p class="plan-intro">Here's the plan. Change any agent, role or instruction, then run it.</p>
-    <div class="plan-rows">${stepEditorRows(run.steps, false)}</div>
+    <div class="plan-rows">${stepEditorRows(planDrafts[run.id] || run.steps, false, run.config?.readyAgents || null)}</div>
     <div class="plan-actions"><button class="mini-button" data-action="plan-add" data-run="${esc(run.id)}">${icon("plus")} Add step</button><span></span><button class="mini-button" data-action="stop-run" data-run="${esc(run.id)}">Cancel</button><button class="mini-button primary" data-action="approve-plan" data-run="${esc(run.id)}">Run this plan ${icon("arrow")}</button></div></div>`;
 }
 
@@ -421,6 +423,7 @@ function agentCard(a) {
     a.ready && !a.canRun ? `<button class="provider-connect" data-action="open-app" data-app="${esc(a.id)}">Open</button>` : "",
     !a.ready && a.setupAction ? `<button class="provider-connect" data-action="setup-agent" data-id="${esc(a.id)}">${esc(a.setupLabel || "Set up")}</button>` : "",
     !a.ready && !a.setupAction && a.installURL ? `<button class="provider-connect" data-action="open-url" data-url="${esc(a.installURL)}">How to get it</button>` : "",
+    a.canRun && a.installed && a.access?.[state.permission]?.enforcement === "none" ? `<button class="provider-connect ${(state.grants || []).includes(a.id) ? "on" : ""}" data-action="toggle-grant" data-id="${esc(a.id)}" title="Relay can't limit this agent at the current access level">${(state.grants || []).includes(a.id) ? "Allowed without limits ✓" : "Allow without limits"}</button>` : "",
     a.custom ? `<button class="provider-connect" data-action="edit-custom-agent" data-id="${esc(a.id)}">Edit</button>` : "",
     a.installed && a.canRun && a.authState !== "signed_out" ? `<button class="provider-connect" data-action="test-agent" data-id="${esc(a.id)}" ${agentTests[a.id]?.running ? "disabled" : ""}>${agentTests[a.id]?.running ? "Testing…" : "Test connection"}</button>` : "",
   ].join("");
@@ -436,7 +439,7 @@ function customAgentForm(c) {
   openModal({ title: c ? `Edit ${c.name}` : "Add any AI", subtitle: "Relay runs it with your own install and sign-in, like every other agent.",
     body: `<div class="kind-choice"><label><input type="radio" name="custom-kind" value="cli" data-action="custom-kind" ${kind === "cli" ? "checked" : ""}/> Command-line agent</label><label><input type="radio" name="custom-kind" value="server" data-action="custom-kind" ${kind === "server" ? "checked" : ""}/> Local model server</label></div>
       <label class="field-label" for="custom-name">Name<input id="custom-name" maxlength="40" value="${esc(c?.name || "")}" placeholder="e.g. opencode" /></label>
-      <div data-kind-field="cli" ${kind === "cli" ? "" : "hidden"}><label class="field-label" for="custom-command">Command<input id="custom-command" value="${esc(c?.command || "")}" placeholder="opencode run {prompt}" spellcheck="false" /></label><p class="field-help">Put <code>{prompt}</code> where the task goes. Without it, Relay sends the task on standard input. Relay reads what the command prints.</p></div>
+      <div data-kind-field="cli" ${kind === "cli" ? "" : "hidden"}><label class="field-label" for="custom-command">Command<input id="custom-command" value="${esc(c?.command || "")}" placeholder="opencode run {prompt}" spellcheck="false" /></label><p class="field-help">Put <code>{prompt}</code> where the task goes. Without it, Relay sends the task on standard input. Relay reads what the command prints.</p><label class="check-row"><input type="checkbox" id="custom-ack" ${c && (state.grants || []).includes(c.id) ? "checked" : ""}/> <span><strong>Let it run without limits</strong><small>Relay can't limit what a command-line agent does: it runs with your Mac user's permissions in the folder, even when the access level is Read only.</small></span></label></div>
       <div data-kind-field="server" ${kind === "server" ? "" : "hidden"}><label class="field-label" for="custom-url">Server address<input id="custom-url" value="${esc(c?.baseURL || "")}" placeholder="http://127.0.0.1:1234/v1" spellcheck="false" /></label><label class="field-label" for="custom-model">Model <small>(optional)</small><input id="custom-model" value="${esc(c?.model || "")}" placeholder="Leave empty to use the loaded model" spellcheck="false" /></label></div>
       <label class="field-label" for="custom-about">Good at <small>(helps the planner and other agents pick it)</small><input id="custom-about" maxlength="200" value="${esc(c?.about || "")}" placeholder="e.g. fast at writing code" /></label>`,
     actions: `${c ? `<button class="danger" data-action="delete-custom-agent" data-id="${esc(c.id)}">Remove</button><span class="spacer"></span>` : ""}<button data-action="close-modal">Cancel</button><button class="primary" data-action="save-custom-agent" data-id="${esc(c?.id || "")}">${c ? "Save" : "Add agent"}</button>` });
@@ -448,7 +451,7 @@ function renderAgentsPage() {
   $("provider-grid").innerHTML = runnable.map(agentCard).join("") || `<p class="empty-list">Checking…</p>`;
   $("app-grid").innerHTML = apps.map(agentCard).join("");
   if (!document.getElementById("add-any-agent")) {
-    $("provider-grid").insertAdjacentHTML("afterend", `<div class="add-agent-row"><button class="outline-button" id="add-any-agent" data-action="add-custom-agent">+ Add any AI</button><span>Any command-line agent, or any local model server that speaks the OpenAI API (LM Studio, Jan, llama.cpp…).</span><button class="outline-button" id="connect-accounts" data-action="open-accounts">Connect accounts</button></div>`);
+    $("provider-grid").insertAdjacentHTML("afterend", `<div class="add-agent-row"><button class="outline-button" id="add-any-agent" data-action="add-custom-agent">+ Add any AI</button><span>Any command-line agent, or any local model server that speaks the OpenAI API (LM Studio, Jan, llama.cpp…).</span><button class="outline-button" id="connect-accounts" data-action="open-accounts">Connect accounts</button>${agents.some(a => ["codex", "gemini"].includes(a.id) && !a.installed) ? `<button class="outline-button" data-action="install-recommended">Install Codex + Gemini CLI</button>` : ""}</div>`);
   }
   $("provider-count").textContent = `${runnable.filter(a => a.ready).length} ready`;
 }
@@ -463,7 +466,9 @@ function renderSettings(section = "profile") {
     c.innerHTML = `<div class="settings-section"><h2>Agent roles</h2><p>Each agent's default role and standing instructions. They're added to every step that agent runs. Leave the model empty to use the agent's own default.</p>${list.map(a => `<div class="role-setting-row"><div><strong>${esc(a.name)} · ${esc(roleFor(a.id))}</strong><small>${esc(state.profiles[a.id]?.instructions || "No extra instructions")}${state.profiles[a.id]?.model ? ` · model ${esc(state.profiles[a.id].model)}` : ""}</small></div><button data-action="edit-role" data-id="${esc(a.id)}">Edit</button></div>`).join("") || "<p>No agents installed yet.</p>"}</div>`;
   } else if (section === "runs") {
     const s = state.settings;
-    const plannerOptions = [`<option value="auto" ${s.planner === "auto" ? "selected" : ""}>Automatic (best ready agent)</option>`, `<option value="none" ${s.planner === "none" ? "selected" : ""}>Don't plan, use the mode's default route</option>`, ...readyRunnable().map(a => `<option value="${esc(a.id)}" ${s.planner === a.id ? "selected" : ""}>${esc(a.name)}</option>`)].join("");
+    const plannerOptions = [`<option value="auto" ${s.planner === "auto" ? "selected" : ""}>Automatic (best ready agent)</option>`, `<option value="none" ${s.planner === "none" ? "selected" : ""}>Don't plan, use the mode's default route</option>`, ...readyRunnable().map(a => `<option value="${esc(a.id)}" ${s.planner === a.id ? "selected" : ""}>${esc(a.name)}</option>`),
+      // Keep a chosen planner that isn't available right now, so saving another setting doesn't silently replace it.
+      ...(!["auto", "none"].includes(s.planner) && !readyRunnable().some(a => a.id === s.planner) ? [`<option value="${esc(s.planner)}" selected>${esc(agentName(s.planner))} (not available now — Relay uses Automatic until it is)</option>`] : [])].join("");
     c.innerHTML = `<div class="settings-section"><h2>Planning</h2><p>Before a run, a planner agent splits the brief into steps. Planning uses a small amount of that agent's usage.</p>
       <label class="field-label" for="planner-select">Planner<select id="planner-select">${plannerOptions}</select></label>
       <label class="check-row"><input type="checkbox" id="review-plan" ${s.reviewPlan ? "checked" : ""}/> <span><strong>Let me review the plan first</strong><small>Relay shows the steps and waits for you to approve or edit them.</small></span></label>
@@ -480,14 +485,34 @@ function renderSettings(section = "profile") {
 
 // ───────────────────────── Modals ─────────────────────────
 
+// Dialogs: focus moves in, Tab stays inside, the page behind is inert, and focus returns to whatever opened it.
+let modalReturnFocus = null;
+function modalOpen() { return !$("modal-backdrop").hidden; }
+function setBackgroundInert(on) {
+  for (const el of document.body.children) {
+    if (el.id === "modal-backdrop" || el.id === "toast" || el.tagName === "SCRIPT") continue;
+    if (on) el.setAttribute("inert", ""); else el.removeAttribute("inert");
+  }
+}
+function modalFocusables() {
+  return [...$("modal-content").querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter(el => !el.disabled && el.offsetParent !== null);
+}
 function openModal({ title, subtitle = "", body = "", actions = "", wide = false }) {
+  if (!modalOpen()) modalReturnFocus = document.activeElement;
+  setBackgroundInert(true);
   const root = $("modal-content");
   root.classList.toggle("wide", wide);
   root.innerHTML = `<div class="modal-head"><div><h2 id="modal-title">${esc(title)}</h2>${subtitle ? `<p>${esc(subtitle)}</p>` : ""}</div><button class="modal-close" data-action="close-modal" aria-label="Close">${icon("close")}</button></div><div class="modal-body">${body}</div>${actions ? `<div class="modal-actions">${actions}</div>` : ""}`;
   $("modal-backdrop").hidden = false;
   requestAnimationFrame(() => (root.querySelector("input, textarea, select") || root.querySelector("button"))?.focus());
 }
-function closeModal() { $("modal-backdrop").hidden = true; accountsOpen = false; }
+function closeModal() {
+  if (!modalOpen()) return;
+  $("modal-backdrop").hidden = true; accountsOpen = false;
+  setBackgroundInert(false);
+  const back = modalReturnFocus; modalReturnFocus = null;
+  if (back && document.contains(back) && !back.disabled) back.focus();
+}
 
 function editRole(id) {
   const p = state.profiles[id] || {};
@@ -545,16 +570,41 @@ async function refreshAgents(showToast = false) {
   if (showToast) toast(`${readyRunnable().length} agent${readyRunnable().length === 1 ? "" : "s"} ready.`);
 }
 
+async function checkStorage() {
+  try {
+    const h = await relay.call("storageHealth");
+    const note = $("storage-note") || (() => { const p = document.createElement("p"); p.id = "storage-note"; p.className = "storage-note"; $("recent-list")?.before(p); return p; })();
+    note.textContent = h.ok ? "" : h.error || (h.unreadable?.length ? `${h.unreadable.length} saved task${h.unreadable.length === 1 ? "" : "s"} can't be read (${h.unreadable.slice(0, 2).join(", ")}). They're still in ${h.folder}.` : h.writable === false ? "Relay can't write to its history folder, so new tasks won't start." : "");
+    for (const [id, msg] of Object.entries(h.unsaved || {})) unsavedThreads[id] = msg;
+  } catch { /* browser preview */ }
+}
+
 async function refreshThreads() {
   try { threadList = await relay.call("listThreads") || []; } catch { threadList = []; }
   renderRecent();
 }
 
+// The folder the next run uses. With no task open it's the folder chosen for new tasks. With a task open it's that
+// task's own folder (from its last run; empty means Relay's private workspace), unless the user picked another one
+// while that task was open. Switching tasks never carries one task's folder into another.
+const threadFolderChoice = {};   // threadId → folder picked for that task's next follow-up ("" = private workspace)
+function nextFolder() {
+  if (!currentThread) return state.projectPath || "";
+  if (currentThread.id in threadFolderChoice) return threadFolderChoice[currentThread.id];
+  const last = currentThread.runs[currentThread.runs.length - 1];
+  return (last ? (last.config?.projectPath ?? last.projectPath) : currentThread.projectPath) || "";
+}
+function setNextFolder(path) {
+  if (currentThread) threadFolderChoice[currentThread.id] = path || "";
+  else state.projectPath = path || "";
+  persist();
+}
+
 async function openThread(id) {
   try {
     currentThread = await relay.call("getThread", { id });
+    loadPreviewTargets(id);
     setPage("work");
-    if (currentThread.projectPath) state.projectPath = currentThread.projectPath;
     setMode(currentThread.mode);
     renderComposer(); renderThread(); renderRecent();
     scrollToBottom();
@@ -568,17 +618,20 @@ function newTask() {
   $("task-prompt").focus();
 }
 
+let submitting = false;
 async function runTask() {
+  if (submitting) return;
   const input = $("task-prompt");
   const brief = input.value.trim();
   if (!brief) { input.focus(); toast("Describe the outcome first."); return; }
+  if (pendingUploads.some(u => u.uploading)) { toast("Wait for the files to finish attaching."); return; }
   const route = routeAgents();
   if (!route.length) { toast("No agents are ready. Open Agents to set one up."); setPage("connections"); return; }
   const flow = allWorkflows().find(w => w.id === state.activeWorkflow);
   const params = {
     threadId: currentThread?.id || null,
     mode, brief,
-    projectPath: state.projectPath || null,
+    projectPath: nextFolder() || null,
     permission: state.permission,
     reviewPlan: !!state.settings.reviewPlan,
     planner: state.settings.planner,
@@ -590,17 +643,142 @@ async function runTask() {
     stepTimeoutSeconds: Math.max(2, Number(state.settings.stepTimeoutMin) || 30) * 60,
     allowDelegation: state.settings.allowDelegation !== false,
     claudeModel: state.settings.claudeModel || "claude-opus-5-5",
+    unrestrictedGrants: state.grants || [],
+    uploads: pendingUploads.map(u => u.id),
   };
   const button = $("run-task");
   button.disabled = true;
+  submitting = true;
   try {
     const { threadId } = await relay.call("startRun", params);
     input.value = "";
+    pendingUploads = []; renderAttachments();
     if (!currentThread || currentThread.id !== threadId) currentThread = await relay.call("getThread", { id: threadId });
     renderThread(); scrollToBottom(); refreshThreads();
   } catch (err) { toast(err.message || String(err)); }
-  finally { button.disabled = false; }
+  finally { button.disabled = false; submitting = false; }
 }
+
+// ───────────────────────── Attached files ─────────────────────────
+// Files go to Relay's own uploads folder (a copy; the original is never touched) and are sent with the next message.
+
+let pendingUploads = [];   // [{ id, name, kind, bytes, detail, ... }] or { uploading, name, percent }
+const KIND_ICON = { image: "🖼", video: "🎬", audio: "🎧", document: "📄", text: "📝", other: "📎" };
+function fileSize(n) { return n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1073741824).toFixed(2)} GB`; }
+function renderAttachments() {
+  const box = $("attachment-chips");
+  if (!box) return;
+  box.hidden = !pendingUploads.length;
+  box.innerHTML = pendingUploads.map((u, i) => u.uploading
+    ? `<span class="attachment-chip is-uploading"><span>${esc(u.name)}</span><small>${u.percent}%</small></span>`
+    : `<span class="attachment-chip" title="${esc(u.name)}"><span class="attachment-kind">${KIND_ICON[u.kind] || "📎"}</span><span>${esc(u.name)}</span><small>${esc([u.detail, fileSize(u.bytes)].filter(Boolean).join(" · "))}</small><button class="plain-icon" data-action="remove-upload" data-index="${i}" aria-label="Remove ${esc(u.name)}">${icon("close")}</button></span>`).join("");
+}
+async function attachViaPicker() {
+  try { const added = await relay.call("pickFiles"); if (added?.length) { pendingUploads.push(...added); renderAttachments(); } }
+  catch (err) { toast(err.message || String(err)); }
+}
+// Drag and drop: the page only gets the file's bytes, so they're sent to Relay in 4 MB pieces.
+const CHUNK = 4 * 1024 * 1024;
+async function uploadFile(file) {
+  if (pendingUploads.length >= 20) { toast("Attach up to 20 files at a time."); return; }
+  const slot = { uploading: true, name: file.name, percent: 0 };
+  pendingUploads.push(slot); renderAttachments();
+  try {
+    const { token } = await relay.call("uploadBegin", { name: file.name, bytes: file.size });
+    for (let at = 0; at < file.size; at += CHUNK) {
+      const buf = new Uint8Array(await file.slice(at, at + CHUNK).arrayBuffer());
+      let bin = ""; for (let i = 0; i < buf.length; i += 32768) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 32768));
+      await relay.call("uploadChunk", { token, data: btoa(bin) });
+      slot.percent = Math.round(Math.min(at + CHUNK, file.size) / file.size * 100); renderAttachments();
+    }
+    const upload = await relay.call("uploadFinish", { token });
+    pendingUploads[pendingUploads.indexOf(slot)] = upload;
+  } catch (err) {
+    pendingUploads = pendingUploads.filter(u => u !== slot);
+    toast(err.message || String(err));
+  }
+  renderAttachments();
+}
+function uploadChips(run) {
+  return (run.uploads || []).length ? `<div class="message-attachments">${run.uploads.map(u => `<span class="attachment-chip"><span class="attachment-kind">${KIND_ICON[u.kind] || "📎"}</span><span>${esc(u.name)}</span><small>${esc([u.detail, fileSize(u.bytes)].filter(Boolean).join(" · "))}</small><button class="mini-button" data-action="open-path" data-path="${esc(u.path)}">Open</button><button class="mini-button" data-action="reveal" data-path="${esc(u.path)}">Reveal</button></span>`).join("")}</div>` : "";
+}
+
+// ───────────────────────── Preview and comments ─────────────────────────
+// Websites a task built open in their own preview window (never inside Relay). Comments made there land on the task
+// and can be sent to Claude Code or Codex as one change request.
+
+const previewTargets = {};   // threadId → [{ path, name, folder }]
+async function loadPreviewTargets(threadId) {
+  try { previewTargets[threadId] = await relay.call("previewTargets", { threadId }); } catch { previewTargets[threadId] = []; }
+  if (currentThread?.id === threadId) renderThread();
+}
+function changeAgents() { return readyRunnable().filter(a => ["claude", "codex", "gemini"].includes(a.id) || a.id.startsWith("custom:")); }
+function renderComments() {
+  const all = currentThread?.comments || [];
+  if (!all.length) return "";
+  const open = all.filter(c => c.status === "open"), sent = all.filter(c => c.status === "sent");
+  const choices = changeAgents();
+  const preferred = choices.find(a => a.id === state.changeAgent) || choices[0];
+  return `<section class="comments-panel" id="comments-panel"><header><strong>Preview comments</strong><small>${open.length} open${sent.length ? ` · ${sent.length} sent` : ""}</small></header>
+    ${open.map(c => `<div class="comment-row"><div><p>${esc(c.note)}</p><small>${esc(c.element || c.selector)} · ${esc(c.page || "")} · ${esc(c.viewport)}${c.screenshot ? " · screenshot attached" : ""}</small></div><button class="plain-icon" data-action="delete-comment" data-id="${esc(c.id)}" aria-label="Delete comment">${icon("close")}</button></div>`).join("")}
+    ${open.length ? `<div class="comments-send"><label>Make the changes with <select id="change-agent">${choices.map(a => `<option value="${esc(a.id)}" ${a.id === preferred?.id ? "selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label><button class="mini-button primary" data-action="send-comments" ${choices.length ? "" : "disabled"}>Send ${open.length} change${open.length === 1 ? "" : "s"}</button></div>` : ""}
+    ${sent.length ? `<details class="comments-sent"><summary>Sent comments</summary>${sent.map(c => `<p>${esc(c.note)} <small>· ${esc(c.element || c.selector)}</small></p>`).join("")}</details>` : ""}</section>`;
+}
+async function sendComments() {
+  const open = (currentThread?.comments || []).filter(c => c.status === "open");
+  const agent = $("change-agent")?.value;
+  if (!open.length || !agent) return;
+  state.changeAgent = agent; persist();
+  const ids = open.map(c => c.id);
+  try {
+    const { brief, attachments } = await relay.call("commentsBrief", { threadId: currentThread.id, ids });
+    const permission = state.permission === "read" ? "edit" : state.permission;   // changes need file access
+    const params = {
+      threadId: currentThread.id, mode, brief, projectPath: nextFolder() || null, permission, reviewPlan: false, planner: "none",
+      readyAgents: [agent],
+      profiles: [{ id: agent, role: "Change maker", instructions: state.profiles[agent]?.instructions || "", model: state.profiles[agent]?.model || null, effort: state.profiles[agent]?.effort || null }],
+      skillsPrompt: skillsPrompt(), workflow: null,
+      fallbackPlan: [{ agent, role: "Change maker", instruction: "Make every numbered change in the brief to the files in the working folder, then list what you changed.", needs: ["files"] }],
+      stepTimeoutSeconds: Math.max(2, Number(state.settings.stepTimeoutMin) || 30) * 60,
+      allowDelegation: state.settings.allowDelegation !== false, claudeModel: state.settings.claudeModel || "claude-opus-5-5",
+      unrestrictedGrants: state.grants || [], attachments,
+    };
+    const { runId } = await relay.call("startRun", params);
+    await relay.call("markCommentsSent", { threadId: currentThread.id, ids, runId });
+    toast(`Sent ${ids.length} change${ids.length === 1 ? "" : "s"} to ${agentName(agent)}. The preview reloads when it's done.`);
+  } catch (err) { toast(err.message || String(err)); }
+}
+function choosePreview() {
+  const targets = previewTargets[currentThread.id] || [];
+  if (targets.length === 1) return relay.call("openPreview", { threadId: currentThread.id, path: targets[0].path }).catch(err => toast(err.message || String(err)));
+  openModal({ title: "Preview", subtitle: "Opens in its own window. Click Comment there, then click anything to ask for a change.",
+    body: `${targets.map(t => `<button class="step-choice" data-action="preview-file" data-path="${esc(t.path)}"><span class="provider-logo">◧</span><span><strong>${esc(t.name)}</strong><small>${esc(shortPath(t.folder))}</small></span></button>`).join("")}
+      <label class="field-label" for="preview-url">Or a local dev server<input id="preview-url" placeholder="http://localhost:3000" spellcheck="false" /></label>`,
+    actions: `<button data-action="close-modal">Cancel</button><button class="primary" data-action="preview-url">Open address</button>` });
+}
+
+// Tasks whose latest state Relay couldn't write to disk (kept in memory until a save works).
+const unsavedThreads = {};
+
+// Drafts in plan and handoff editors, kept across re-renders only while that same plan/handoff is still pending.
+const planDrafts = {}, handoffDrafts = {};
+function captureDrafts() {
+  document.querySelectorAll(".plan-editor").forEach(ed => {
+    planDrafts[ed.id.slice(5)] = [...ed.querySelectorAll(".plan-row")].map(row => { let needs = []; try { needs = JSON.parse(row.dataset.needs || "[]"); } catch {} return { agent: row.querySelector(".plan-agent").value, role: row.querySelector(".plan-role").value, instruction: row.querySelector(".plan-instruction").value, needs }; });
+  });
+  document.querySelectorAll(".handoff-box textarea").forEach(ta => { handoffDrafts[ta.id.slice(8)] = ta.value; });
+  const f = document.activeElement;
+  const row = f?.closest?.(".plan-row");
+  const where = f?.id ? { id: f.id } : row ? { plan: f.closest(".plan-editor").id, row: row.dataset.row, cls: [...f.classList].find(c => c.startsWith("plan-")) } : null;
+  const sel = f && "selectionStart" in f ? [f.selectionStart, f.selectionEnd] : null;
+  return () => {
+    let el = null;
+    if (where?.id) el = document.getElementById(where.id);
+    else if (where?.plan) el = document.querySelector(`#${CSS.escape(where.plan)} .plan-row[data-row="${where.row}"] .${where.cls}`);
+    if (el && !el.disabled) { el.focus(); if (sel) try { el.setSelectionRange(sel[0], sel[1]); } catch {} }
+  };
+}
+function clearDrafts(runId, stepId) { if (runId) delete planDrafts[runId]; if (stepId) delete handoffDrafts[stepId]; }
 
 function findRun(runId) { return currentThread?.runs.find(r => r.id === runId); }
 
@@ -626,15 +804,15 @@ const actions = {
   },
   "pick-project": async () => {
     openModal({ title: "Where should agents work?", subtitle: "Choose a project folder, or let Relay keep a private folder for each task.",
-      body: `${state.projectPath ? `<p class="current-folder">${icon("folder")} ${esc(shortPath(state.projectPath))}</p>` : ""}<button class="step-choice" data-action="choose-folder">${icon("folder")}<span><strong>Choose a folder…</strong><small>Agents read and work inside it</small></span></button><button class="step-choice" data-action="clear-folder"><span class="provider-logo">◌</span><span><strong>Relay workspace</strong><small>A private folder per task, inside Relay's data</small></span></button>`,
+      body: `${nextFolder() ? `<p class="current-folder">${icon("folder")} ${esc(shortPath(nextFolder()))}</p>` : ""}<button class="step-choice" data-action="choose-folder">${icon("folder")}<span><strong>Choose a folder…</strong><small>Agents read and work inside it</small></span></button><button class="step-choice" data-action="clear-folder"><span class="provider-logo">◌</span><span><strong>Relay workspace</strong><small>A private folder per task, inside Relay's data</small></span></button>`,
       actions: `<button data-action="close-modal">Close</button>` });
   },
   "choose-folder": async () => {
     closeModal();
     const path = await relay.call("pickFolder").catch(() => null);
-    if (path) { state.projectPath = path; persist(); renderComposer(); toast(`Agents will work in ${folderName(path)}.`); }
+    if (path) { setNextFolder(path); renderComposer(); toast(`Agents will work in ${folderName(path)}.`); }
   },
-  "clear-folder": () => { state.projectPath = ""; persist(); closeModal(); renderComposer(); },
+  "clear-folder": () => { setNextFolder(""); closeModal(); renderComposer(); },
   "pick-permission": () => openModal({ title: "What may agents do?", subtitle: "Applies to the folder agents work in. A working folder isn't a hard boundary unless the agent enforces it.",
     body: Object.entries(PERMISSIONS).map(([k, v]) => `<button class="step-choice ${state.permission === k ? "selected" : ""}" data-action="set-permission" data-value="${k}"><span class="provider-logo">${k === "read" ? "◌" : k === "edit" ? "✎" : "⚡"}</span><span><strong>${v.label}</strong><small>${v.desc}</small>${routeAgents().map(id => agents.find(a => a.id === id)).filter(a => a?.access?.[k]).map(a => `<small class="access-line access-${esc(a.access[k].enforcement)}">${esc(a.name)}: ${esc(a.access[k].label)} · ${esc(ENFORCEMENT_TEXT[a.access[k].enforcement] || a.access[k].enforcement)}</small>`).join("")}</span>${state.permission === k ? icon("check") : ""}</button>`).join(""),
     actions: `<button data-action="close-modal">Close</button>` }),
@@ -660,21 +838,23 @@ const actions = {
   },
   "delete-workflow": () => { if (!builderFlow || !confirm(`Delete “${builderFlow.title}”?`)) return; state.customWorkflows = state.customWorkflows.filter(w => w.id !== builderFlow.id); if (state.activeWorkflow === builderFlow.id) state.activeWorkflow = ""; persist(); closeModal(); renderWorkflows(); renderRoute(); },
   "reset-workflow": () => { delete state.workflowOverrides[builderFlow.id]; persist(); closeModal(); renderWorkflows(); renderRoute(); toast("Template restored."); },
-  "plan-add": t => { const box = $(`plan-${t.dataset.run}`)?.querySelector(".plan-rows"); if (!box) return; const steps = readStepEditor(box.parentElement); steps.push({ agent: routeAgents()[0], role: "Agent", instruction: "" }); box.innerHTML = stepEditorRows(steps.length ? steps : [{ agent: routeAgents()[0], role: "Agent", instruction: "" }], false); },
+  "plan-add": t => { const box = $(`plan-${t.dataset.run}`)?.querySelector(".plan-rows"); if (!box) return; const steps = readStepEditor(box.parentElement); const team = findRun(t.dataset.run)?.config?.readyAgents || null; steps.push({ agent: (team || routeAgents())[0], role: "Agent", instruction: "" }); box.innerHTML = stepEditorRows(steps, false, team); },
   "plan-remove": t => editRows(t, (rows, i) => rows.splice(i, 1)),
   "plan-up": t => editRows(t, (rows, i) => { if (i > 0) [rows[i - 1], rows[i]] = [rows[i], rows[i - 1]]; }),
   "approve-plan": async t => {
     const editor = $(`plan-${t.dataset.run}`);
     const steps = readStepEditor(editor);
     if (!steps.length) { toast("Keep at least one step with an instruction."); return; }
-    try { await relay.call("approvePlan", { runId: t.dataset.run, steps }); } catch (err) { toast(err.message || String(err)); }
+    try { await relay.call("approvePlan", { runId: t.dataset.run, steps }); clearDrafts(t.dataset.run); document.activeElement?.blur?.(); renderThread(); }
+    catch (err) { toast(err.message || String(err)); }
   },
-  "stop-run": async t => { try { await relay.call("stopRun", { runId: t.dataset.run }); } catch (err) { toast(err.message || String(err)); } },
+  "stop-run": async t => { try { await relay.call("stopRun", { runId: t.dataset.run }); clearDrafts(t.dataset.run); } catch (err) { toast(err.message || String(err)); } },
   "skip-step": async t => { try { await relay.call("skipStep", { threadId: currentThread.id, runId: t.dataset.run, index: Number(t.dataset.index) }); } catch (err) { toast(err.message || String(err)); } },
   "retry-step": async t => { try { await relay.call("retryStep", { threadId: currentThread.id, runId: t.dataset.run, index: Number(t.dataset.index) }); } catch (err) { toast(err.message || String(err)); } },
   "complete-handoff": async t => {
     const text = $(`handoff-${t.dataset.step}`)?.value || "";
-    try { await relay.call("completeHandoff", { runId: t.dataset.run, index: Number(t.dataset.index), text }); } catch (err) { toast(err.message || String(err)); }
+    try { await relay.call("completeHandoff", { runId: t.dataset.run, index: Number(t.dataset.index), text }); clearDrafts(null, t.dataset.step); document.activeElement?.blur?.(); renderThread(); }
+    catch (err) { toast(err.message || String(err)); }
   },
   "copy-output": async t => { const step = findRun(t.dataset.run)?.steps[Number(t.dataset.index)]; if (step) { await relay.call("copyText", { text: step.output }); toast("Copied."); } },
   "copy-text": async t => { await relay.call("copyText", { text: t.dataset.text }); toast("Copied. Paste it into Terminal."); },
@@ -686,8 +866,11 @@ const actions = {
     const kind = document.querySelector("input[name=custom-kind]:checked")?.value || "cli";
     const agent = { id: t.dataset.id || "", name: $("custom-name").value, kind, about: $("custom-about").value,
       command: kind === "cli" ? $("custom-command").value : null, baseURL: kind === "server" ? $("custom-url").value : null, model: kind === "server" ? $("custom-model").value : null };
+    if (kind === "cli" && !$("custom-ack").checked) { toast("Tick “Let it run without limits” to add a command-line agent: Relay can't limit what it does."); return; }
     try {
       const saved = await relay.call("saveCustomAgent", { agent });
+      if (kind === "cli") state.grants = [...new Set([...(state.grants || []), saved.id])]; else state.grants = (state.grants || []).filter(x => x !== saved.id);
+      persist();
       closeModal();
       await refreshAgents();
       if (!t.dataset.id) { state.selectedAgents = [...new Set([...routeAgents(), saved.id])]; persist(); renderRoute(); }
@@ -714,9 +897,23 @@ const actions = {
     catch (err) { agentTests[id] = { ok: false, seconds: 0, error: err.message || String(err) }; }
     renderAgentsPage();
     toast(agentTests[id].ok ? `${agentName(id)} answered.` : `${agentName(id)} didn't answer.`);
-    refreshAgents();   // a passing test can change the state (Gemini CLI has no other way to confirm sign-in)
+    refreshAgents().then(() => { if (accountsOpen) loadAccounts(); });   // a passing test can change the state (Gemini CLI has no other way to confirm sign-in)
   },
 
+  "preview": () => choosePreview(),
+  "attach-files": () => attachViaPicker(),
+  "remove-upload": async t => {
+    const u = pendingUploads[Number(t.dataset.index)];
+    if (!u || u.uploading) return;
+    pendingUploads.splice(Number(t.dataset.index), 1); renderAttachments();
+    relay.call("removeUpload", { id: u.id }).catch(() => {});
+  },
+  "preview-file": t => { closeModal(); relay.call("openPreview", { threadId: currentThread.id, path: t.dataset.path }).catch(err => toast(err.message || String(err))); },
+  "preview-url": () => { const url = $("preview-url").value.trim(); closeModal(); relay.call("openPreview", { threadId: currentThread.id, url }).catch(err => toast(err.message || String(err))); },
+  "delete-comment": t => relay.call("deleteComment", { threadId: currentThread.id, id: t.dataset.id }).catch(err => toast(err.message || String(err))),
+  "send-comments": () => sendComments(),
+  "retry-save": async () => { try { await relay.call("retrySave", { threadId: currentThread.id }); toast("Saved."); } catch (err) { toast(err.message || String(err)); } },
+  "copy-thread": async () => { try { await relay.call("copyThreadJSON", { threadId: currentThread.id }); toast("The task's full history is on your clipboard."); } catch (err) { toast(err.message || String(err)); } },
   "open-path": t => relay.call("openPath", { path: t.dataset.path }).catch(err => toast(err.message || String(err))),
   "open-url": t => relay.call("openURL", { url: t.dataset.url }).catch(err => toast(err.message || String(err))),
   "reveal": t => relay.call("revealPath", { path: t.dataset.path }).catch(err => toast(err.message || String(err))),
@@ -732,6 +929,18 @@ const actions = {
   "save-profile": () => { state.name = $("profile-name-input").value.trim(); persist(); renderProfile(); $("profile-save-status").textContent = "Saved."; },
   "save-onboarding": () => { const v = $("onboarding-name").value.trim(); if (!v) { toast("Enter a name to continue."); return; } state.name = v; state.onboardingDone = true; persist(); renderProfile(); closeModal(); openAccounts(); },
   "open-accounts": () => openAccounts(),
+  "toggle-grant": t => {
+    const id = t.dataset.id, granted = (state.grants || []).includes(id);
+    if (!granted && !confirm(`Let ${agentName(id)} run without limits? Relay can't restrict what it does: it runs with your Mac user's permissions, even at Read only.`)) return;
+    state.grants = granted ? state.grants.filter(x => x !== id) : [...new Set([...(state.grants || []), id])];
+    persist(); renderAgentsPage();
+  },
+  "install-recommended": async t => {
+    t.disabled = true;
+    try { const r = await relay.call("installRecommended"); toast(r.message); await loadAccounts(); }
+    catch (err) { toast(err.message || String(err)); }
+    finally { t.disabled = false; }
+  },
   "connect-account": async t => {
     t.disabled = true;
     try { const r = await relay.call("connectAccount", { id: t.dataset.id }); toast(r.message); await loadAccounts(); }
@@ -749,9 +958,10 @@ function editRows(t, change) {
   const container = box.parentElement;
   const isBuilder = box.id === "builder-rows";
   if (isBuilder) { syncBuilder(); change(builderFlow.steps, Number(t.dataset.index)); if (!builderFlow.steps.length) builderFlow.steps.push({ agent: "auto", role: "Agent", instruction: "" }); drawBuilder(); return; }
-  const steps = [...box.querySelectorAll(".plan-row")].map(row => ({ agent: row.querySelector(".plan-agent").value, role: row.querySelector(".plan-role").value, instruction: row.querySelector(".plan-instruction").value }));
+  const steps = [...box.querySelectorAll(".plan-row")].map(row => { let needs = []; try { needs = JSON.parse(row.dataset.needs || "[]"); } catch {} return { agent: row.querySelector(".plan-agent").value, role: row.querySelector(".plan-role").value, instruction: row.querySelector(".plan-instruction").value, needs }; });
   change(steps, Number(t.dataset.index));
-  box.innerHTML = stepEditorRows(steps, false);
+  const runId = container.id?.startsWith("plan-") ? container.id.slice(5) : null;
+  box.innerHTML = stepEditorRows(steps, false, runId ? findRun(runId)?.config?.readyAgents || null : null);
   void container;
 }
 
@@ -779,15 +989,49 @@ function updateSendButton() {
   const svg = $("run-task").querySelector("svg");
   if (svg) svg.innerHTML = active ? '<rect x="5" y="5" width="10" height="10" rx="1.5"/>' : '<path d="M4 10h12m-5-5 5 5-5 5"/>';
 }
-$("run-task").addEventListener("click", () => {
+// One guarded path for the button and Enter. While a task runs, the button stops it and Enter does nothing but say so;
+// while a start request is in flight, neither can send another.
+function composerAction(source) {
   const active = currentThread?.runs.find(r => ["planning", "running", "awaiting_approval"].includes(r.status));
-  if (active) relay.call("stopRun", { runId: active.id }).catch(e => toast(e.message));
-  else runTask();
-});
-$("task-prompt").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); runTask(); } });
+  if (active) {
+    if (source === "button") relay.call("stopRun", { runId: active.id }).catch(e => toast(e.message));
+    else toast("A task is running. Press Stop to end it, or wait for it to finish.");
+    return;
+  }
+  runTask();
+}
+$("run-task").addEventListener("click", () => composerAction("button"));
+// Drop files anywhere on the composer to attach them.
+const composerShell = document.querySelector(".composer-shell");
+if (composerShell) {
+  composerShell.addEventListener("dragover", e => { if ([...(e.dataTransfer?.types || [])].includes("Files")) { e.preventDefault(); composerShell.classList.add("is-dropping"); } });
+  composerShell.addEventListener("dragleave", () => composerShell.classList.remove("is-dropping"));
+  composerShell.addEventListener("drop", e => {
+    composerShell.classList.remove("is-dropping");
+    if (!e.dataTransfer?.files?.length) return;
+    e.preventDefault();
+    [...e.dataTransfer.files].forEach(f => uploadFile(f));
+  });
+}
+// Dropping a file elsewhere must not navigate the window away from Relay.
+window.addEventListener("dragover", e => e.preventDefault());
+window.addEventListener("drop", e => e.preventDefault());
+$("task-prompt").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); composerAction("enter"); } });
 $("modal-backdrop").addEventListener("mousedown", e => { if (e.target.id === "modal-backdrop") closeModal(); });
 document.addEventListener("keydown", e => {
-  if (e.key === "Escape") closeModal();
+  if (modalOpen()) {
+    if (e.key === "Escape") { e.preventDefault(); closeModal(); return; }
+    if (e.key === "Tab") {
+      const items = modalFocusables();
+      if (!items.length) { e.preventDefault(); return; }
+      const first = items[0], last = items[items.length - 1];
+      if (!$("modal-content").contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+      else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    }
+    if (e.metaKey && (e.key.toLowerCase() === "n" || /^[1-5]$/.test(e.key))) e.preventDefault();   // no page changes behind a dialog
+    return;
+  }
   if (e.metaKey && e.key.toLowerCase() === "n") { e.preventDefault(); newTask(); }
   if (e.metaKey && /^[1-5]$/.test(e.key)) { e.preventDefault(); setPage(["work", "workflows", "skills", "connections", "settings"][Number(e.key) - 1]); }
 });
@@ -809,12 +1053,14 @@ function accountRow(a) {
     : a.authState === "unknown" ? "Sign-in can't be confirmed · use Test connection on the Connected agents page"
     : a.authState === "needs_attention" ? "Needs attention"
     : a.installed ? "Not signed in" : "Not installed";
-  const button = a.connected ? "" : a.action ? `<button class="${a.kind === "app" ? "outline-button" : "primary"}" data-action="connect-account" data-id="${esc(a.id)}">${esc(a.actionLabel || "Connect")}</button>` : "";
+  const button = a.connected ? "" : a.id === "gemini" && a.installed && a.authState === "unknown" ? `<button class="primary" data-action="test-agent" data-id="gemini">Test connection</button>` : a.action ? `<button class="${a.kind === "app" ? "outline-button" : "primary"}" data-action="connect-account" data-id="${esc(a.id)}">${esc(a.actionLabel || "Connect")}</button>` : "";
   return `<div class="account-row ${a.connected ? "is-connected" : ""}"><div><strong>${esc(a.account)}</strong><small>${esc(a.provider)} · ${esc(a.via)}</small>${a.connected && a.authMethod ? `<small>${esc(a.authMethod)}</small>` : ""}<small class="account-status">${status}</small></div>${button}</div>`;
 }
 function drawAccounts() {
   const cli = accounts.filter(a => a.kind === "cli"), apps = accounts.filter(a => a.kind === "app");
+  const missing = cli.filter(a => ["codex", "gemini"].includes(a.id) && !a.installed);
   const body = `<p>Sign in once with the accounts you already pay for. Relay then hands work to those agents under your own plans: no API keys, nothing extra to pay.</p>
+    ${missing.length ? `<div class="install-recommended"><div><strong>Install ${esc(missing.map(a => a.name).join(" and "))}</strong><small>Free command-line agents. Relay downloads them from the official sources into ~/.local (no admin password), then opens each sign-in.</small></div><button class="primary" data-action="install-recommended">Install</button></div>` : ""}
     <div class="account-list">${cli.map(accountRow).join("") || "<p>Checking…</p>"}</div>
     <h3 class="account-sub">Desktop apps</h3><div class="account-list">${apps.map(accountRow).join("")}</div>`;
   const wasOpen = !$("modal-backdrop").hidden && $("modal-title")?.textContent === "Connect your accounts";
@@ -839,14 +1085,25 @@ relay.on(event => {
     if (i >= 0) threadList.splice(i, 1);
     threadList.unshift(summary);
     renderRecent();
+    for (const run of t.runs) for (const s of run.steps) if (!["running", "waiting"].includes(s.status)) delete live[s.id];
     if (currentThread?.id === t.id) {
-      for (const run of t.runs) for (const s of run.steps) if (!["running", "waiting"].includes(s.status)) delete live[s.id];
+      const wasLive = currentThread.runs.some(r => ["planning", "running", "awaiting_approval"].includes(r.status));
+      const nowLive = t.runs.some(r => ["planning", "running", "awaiting_approval"].includes(r.status));
+      if (wasLive && !nowLive) loadPreviewTargets(t.id);
       currentThread = t;
       renderRoute();
-      const focused = document.activeElement;
-      const editing = focused && focused.closest && focused.closest(".plan-editor, .handoff-box");
-      if (!editing) renderThread(); else renderRunFacts();
+      // Always show state changes. Text typed into a plan or handoff that is still pending is kept, with focus.
+      const restore = captureDrafts();
+      renderThread();
+      restore();
     }
+  } else if (event.type === "saveError") {
+    unsavedThreads[event.threadId] = event.message;
+    toast("Relay couldn't save a task. It's kept open; see the note in the task.");
+    if (currentThread?.id === event.threadId) renderThread();
+  } else if (event.type === "saved") {
+    delete unsavedThreads[event.threadId];
+    if (currentThread?.id === event.threadId) renderThread();
   } else if (event.type === "accounts") {
     accounts = event.accounts || [];
     if (accountsOpen && !$("modal-backdrop").hidden && $("modal-title")?.textContent === "Connect your accounts") drawAccounts();
@@ -854,11 +1111,13 @@ relay.on(event => {
     toast(`${event.name} is connected${event.account ? ` · ${event.account}` : ""}.`);
     refreshAgents().then(() => { renderAgentsPage(); renderRoute(); });
   } else if (event.type === "delta" || event.type === "replace") {
+    // Keep every task's stream, even ones not on screen, so switching back shows all of it exactly once.
+    if (event.stepId) live[event.stepId] = event.type === "replace" ? event.text : (live[event.stepId] || "") + event.text;
     if (currentThread?.id !== event.threadId) return;
     const run = currentThread.runs.find(r => r.id === event.runId);
     const step = run?.steps.find(s => s.id === event.stepId) || run?.steps[event.index];
     if (!step) return;
-    live[step.id] = event.type === "replace" ? event.text : (live[step.id] || "") + event.text;
+    if (!event.stepId) live[step.id] = event.type === "replace" ? event.text : (live[step.id] || "") + event.text;
     const out = document.getElementById(`out-${step.id}`);
     if (out) { const stick = nearBottom(); out.innerHTML = md.render(live[step.id]); if (stick) scrollToBottom(); }
     else renderThread();
@@ -880,7 +1139,7 @@ function renderAll() { renderProfile(); renderStatus(); renderComposer(); render
   setMode(mode);
   renderSystem(); refreshMetrics();
   setInterval(refreshMetrics, 5000);
-  await Promise.all([refreshAgents(), refreshThreads()]);
+  await Promise.all([refreshAgents(), refreshThreads(), checkStorage()]);
   if (!state.onboardingDone) {
     openModal({ title: "Welcome to Relay", subtitle: "Your AI agents, working as one team on your Mac.",
       body: `<p>Relay found <strong>${readyRunnable().length}</strong> agent${readyRunnable().length === 1 ? "" : "s"} ready to run${readyRunnable().length ? `: ${esc(readyRunnable().map(a => a.name).join(", "))}` : ""}. Nothing to pay, no API keys: each agent uses your own sign-in.</p><label class="field-label" for="onboarding-name">What should we call you?<input id="onboarding-name" maxlength="60" value="${esc(state.name)}" autocomplete="given-name" /></label>`,

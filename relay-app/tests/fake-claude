@@ -19,7 +19,7 @@ if args[:2] == ["auth", "status"]:
 
 prompt = sys.stdin.read()
 with open("/tmp/relay-test/claude-prompts.log", "a") as f:
-    f.write(json.dumps(prompt[:4000]) + "\n")
+    f.write(json.dumps(prompt[:400000]) + "\n")
 USAGE = {"input_tokens": 1200, "output_tokens": 340, "cache_read_input_tokens": 800, "cache_creation_input_tokens": 0}
 sid = ("gone-%d" if "EXPIRESESSION" in prompt else "sess-%d") % int(time.time() * 1000)
 resumed = args[args.index("--resume") + 1] if "--resume" in args else None
@@ -31,6 +31,10 @@ def out(obj):
     sys.stdout.write(json.dumps(obj) + "\n"); sys.stdout.flush()
 
 out({"type": "system", "subtype": "init", "session_id": sid, "model": (args[args.index("--model") + 1] if "--model" in args else "claude-fake-1"), "cwd": os.getcwd(), "tools": []})
+
+if "STALLME" in prompt:
+    time.sleep(120)   # like a dead API: started, then silence
+    sys.exit(0)
 
 if "Reply with exactly: Relay check OK" in prompt:
     out({"type": "assistant", "message": {"content": [{"type": "text", "text": "Relay check OK"}]}})
@@ -65,7 +69,10 @@ def delegate_through_relay():
     listed = rpc(2, "tools/call", {"name": "list_agents", "arguments": {}})["result"]["content"][0]["text"]
     target = next((l[2:].split(":", 2)[0] + ":" + l[2:].split(":", 2)[1] for l in listed.splitlines() if l.startswith("- custom:")), None)
     out({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "mcp__relay__delegate", "input": {"agent": target or "?", "task": "Check the shortlist"}}]}})
-    answer = rpc(3, "tools/call", {"name": "delegate", "arguments": {"agent": target, "task": "Check the shortlist and reply HELPER_OK."}})["result"]
+    task = "Check the shortlist and reply HELPER_OK."
+    if "LONGTASK" in prompt:
+        task = "Constraints follow. " + ("x" * 5000) + " SENTINEL_AFTER_4000"
+    answer = rpc(3, "tools/call", {"name": "delegate", "arguments": {"agent": target, "task": task}})["result"]
     p.stdin.close(); p.wait(timeout=10)
     return answer["content"][0]["text"], answer.get("isError", False)
 
@@ -91,8 +98,18 @@ if "DELEGATEME" in prompt and "--mcp-config" in args:
     helper_note = "\n\nThe helper answered%s: %s" % (" with an error" if is_error else "", text.replace("\n", " "))
 body = ("## %s result\n\nHere is what I found:\n\n| App | Price |\n|---|---|\n| Habitica | Free |\n| Streaks | ₹399 |\n| Loop | Free |\n\n"
         "- **Habitica** turns habits into a game.\n- Sources: https://habitica.com\n\nThe brief arrived with %d characters of handoff context." % (role, len(prompt))) + helper_note + ("\n\nContinued session %s." % resumed if resumed else "")
+# The structured outcome line Relay asks for (stripped from the shown reply).
+written = ["résumé notes.md"] if ("WRITEFILE" in prompt and "Write" in allowed) else []
+if "CLAIMFILE" in prompt:
+    outcome = {"status": "completed", "files": ["ghost-report.md"]}
+elif "BLOCKME" in prompt:
+    outcome = {"status": "blocked", "files": [], "reason": "The build tool isn't installed."}
+else:
+    outcome = {"status": "completed", "files": written}
+body += "\n\nRELAY_OUTCOME " + json.dumps(outcome, ensure_ascii=False)
 for word in body.split(" "):
     out({"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": word + " "}}})
     time.sleep(1.0 if slow else 0.03)
 out({"type": "assistant", "message": {"content": [{"type": "text", "text": body}]}})
-out({"type": "result", "subtype": "success", "is_error": False, "result": body, "session_id": sid, "total_cost_usd": 0.0123, "usage": USAGE})
+# Like Claude Code: a resumed session reports its running total (earlier cost included).
+out({"type": "result", "subtype": "success", "is_error": False, "result": body, "session_id": sid, "total_cost_usd": 0.03 if resumed else 0.0123, "usage": USAGE})

@@ -399,3 +399,69 @@ All new fields are optional, so older thread files and settings still load. Full
 
 ### Test-only (RELAY_AUTOTEST)
 `testWrite({ path, text })` (under /tmp/relay-test only), `testFileInfo({ path })`, `testPidAlive({ pid })`.
+
+### Installing agents
+- `installRecommended()` → `{ message, installing: ["codex", "gemini"] }`. Opens one Terminal window that installs whichever of Codex and Gemini CLI is missing (official sources, into ~/.local), then runs each sign-in. Relay watches both and sends `accounts` / `accountConnected` events as they become ready. Show it while either is `not_installed` (the accounts sheet and Connected agents page do).
+- Claude Code's `authState` is `needs_attention` when its settings point at a gateway that isn't answering; `authMethod` then names the gateway.
+
+## Audit fixes (29 Nov 2026, second pass)
+
+### Outcomes: "the turn finished" vs "the work happened"
+- `Step.status` still says whether the agent's turn ran (`done`, `failed`, …). `Step.outcome` says whether the requested work happened: `completed` · `needs_verification` · `blocked`, with `Step.outcomeReason` in words. Show the outcome, not just the status.
+- `Run.status` can now be `blocked` (a main step was blocked; later steps were not run and are `skipped` with an error saying why) or `needs_attention` (a step's work couldn't be confirmed).
+- Evidence used: the agent's final `RELAY_OUTCOME {…}` line (stripped from `output`), files that really changed on disk, and failed tools (`ToolEvent.kind = "error"`). Never the agent's prose.
+- `PlanStep.needs` / `Step.needs`: `files` · `web` · `commands`. Steps that need them are moved off text-only agents (Apple on-device, Ollama, model servers); the plan note says so.
+- `Step.reportedCostUsd`: the provider's raw running total when a resumed session reports one; `costUsd` is then this step's share. Sum `costUsd` only.
+
+### Failures keep their partial output
+Explicit provider errors, non-zero exits and timeouts are always `failed`, even if text arrived first. `output` keeps that text, and `usage`/`costUsd` keep whatever the provider reported.
+
+### Persistence
+- `startRun` fails (and nothing runs) if the task can't be saved first.
+- Events: `{ type: "saveError", threadId, message }` when a later save fails — the thread stays in memory; `{ type: "saved", threadId }` when it's on disk again.
+- `retrySave({ threadId })`, `copyThreadJSON({ threadId })` (to the clipboard), `storageHealth()` → `{ ok, unreadable: [file], writable, folder, unsaved: { threadId: message }, error? }`.
+- `getThread` returns the in-memory copy first (live or unsaved), with streamed text so far on running steps.
+
+### Other contract changes
+- `approvePlan` refuses steps whose agent isn't in the run's `readyAgents`, empty or over-long instructions, more than 8 steps, and re-checks sign-in/access for the agents used. The editor should offer only `run.config.readyAgents`.
+- `retryStep`/`startRun` refuse a second writer for the same folder, a parent folder or a subfolder (after resolving symlinks).
+- `retryStep`, `skipStep`, `completeHandoff` reject any index outside the step list.
+- Delegated tasks are passed in full (up to 20,000 characters) — never cut.
+- Steps with status `interrupted` can be retried.
+- `deleteAllData` waits for running work to stop and can't be undone by late updates.
+
+### Test-only additions
+`testPrecancel`, `testPipes`, `testBreakStorage`, `testFixStorage`, `testInject`, `testCrash`. `RELAY_TEST_AGENTS` hides every agent not listed (plus `custom:` ones the test adds).
+
+## Preview and comment
+
+Websites a task built open in their own native preview window — never in Relay's main window, which has the bridge. The preview has no bridge, no shared storage (non-persistent data store), and can only navigate inside the task's folder (or the local address it was opened with); other links open in the browser.
+
+- `previewTargets({ threadId })` → `[{ path, name, folder }]`: `.html` pages in the task's working folders (≤ 4 levels, build/dependency folders skipped), `index.html` first. Reload after a run finishes.
+- `openPreview({ threadId, path })` opens one of those pages; `openPreview({ threadId, url })` opens a local dev server (`http(s)://localhost|127.0.0.1|[::1]` only). Errors for anything else.
+- In the preview: **Comment** toggles comment mode — hover highlights, click opens a note box, ⌘↩ adds. Desktop / Tablet (820) / Mobile (390) widths, Reload, Open in browser. The overlay runs in WebKit's isolated `.defaultClient` world, so the page's own scripts can't read it or post comments.
+- Each comment becomes `RelayThread.comments[]`: `{ id, target, page, selector, element, note, screenshot?, viewport, status: "open"|"sent", sentInRun?, createdAt }`, delivered by the normal `thread` event. `screenshot` is a PNG of the area in Relay's `previews/<threadId>/` folder.
+- `deleteComment({ threadId, id })`.
+- `commentsBrief({ threadId, ids })` → `{ brief, attachments }`: a numbered change request (note, element, selector, page relative to the task folder, view, screenshot path) and the screenshots. Start it as a follow-up with `startRun({ …, brief, attachments, readyAgents: [agent], permission ≥ "edit", planner: "none", fallbackPlan: [{ agent, role, instruction, needs: ["files"] }] })`, then `markCommentsSent({ threadId, ids, runId })`.
+- `StartRunParams.attachments`: only files in Relay's `previews/` folder are accepted. Claude Code gets `--add-dir` for them so its Read tool can open them; Codex gets `--image=<file>`.
+- Open previews of a task reload by themselves when one of its runs finishes.
+- Test-only: `testPreviewComment`, `testPreviewState`, `testClosePreviews`.
+
+## Attaching files
+
+Images, videos, audio, PDFs, Word/RTF/ODT/HTML documents, text, CSV, JSON and code. Relay copies each file into `uploads/<id>/` (the original is never touched; nothing leaves the Mac except through the agents themselves), extracts text from documents (`extracted.txt`, up to 200,000 characters), and takes 6 stills from videos (`frame-NN-Ns.jpg`). Max 2 GB per file, 20 per message.
+
+- `pickFiles()` → `[Upload]` from the native file picker.
+- Drag and drop: `uploadBegin({ name, bytes })` → `{ token }`, then `uploadChunk({ token, data })` (base64, ~4 MB each, in order), then `uploadFinish({ token })` → `Upload`. Relay refuses more bytes than announced and incomplete files.
+- `removeUpload({ id })` removes a file not yet sent; files that are part of a task can't be removed this way.
+- `Upload`: `{ id, name, kind: image|video|audio|document|text|other, path, bytes, detail?, textPath?, textChars?, frames?, addedAt }`.
+- Send with `startRun({ …, uploads: [id] })`; the run records them as `Run.uploads`. Unknown ids are refused.
+- What agents get: every file attached anywhere in the task so far.
+  - **Claude Code:** the uploads folders via `--add-dir`.
+  - **Gemini CLI:** the same folders via `--include-directories`.
+  - **Codex:** images and video stills via `--image=` (its sandbox can already read the files; Relay never uses its `--add-dir`, which would make the folder writable).
+  - **Agents that can open files:** the paths plus a short excerpt of each document.
+  - **Text-only models:** the documents' text inline (up to about 60,000 characters), and a note that they can't see images or videos.
+  - **The planner:** the list of files, so steps that must look at images or videos go to agents that can.
+- `openPath`/`revealPath` work on uploaded files.
+- Test-only: `testIngest({ path })`, `testMakeSamples()`.

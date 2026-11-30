@@ -46,8 +46,17 @@ struct Step: Codable {
     var contextNote: String? = nil     // why a follow-up started a new provider session instead of resuming
     var files: [ArtifactFile]? = nil   // files that changed in the working folder while this step ran (checked on disk)
     var attempts: [StepAttempt]? = nil // earlier tries replaced by Retry, oldest first
+    var needs: [String]? = nil         // files · web · commands, from the plan
+    var outcome: String? = nil         // completed · needs_verification · blocked — whether the requested work happened (status says whether the turn ran)
+    var outcomeReason: String? = nil   // why, in words, when not completed
+    var reportedCostUsd: Double? = nil // the provider's raw cost figure when it is a running session total (costUsd is then this step's share)
     var startedAt: Double?
     var finishedAt: Double?
+
+    init(_ plan: PlanStep) {
+        self.init(agent: plan.agent, role: plan.role, instruction: plan.instruction)
+        needs = plan.needs
+    }
 
     init(agent: String, role: String, instruction: String) {
         id = newId("step")
@@ -91,7 +100,7 @@ struct Run: Codable {
     var id: String
     var brief: String
     var mode: String
-    var status: String         // planning · awaiting_approval · running · done · failed · cancelled · interrupted
+    var status: String         // planning · awaiting_approval · running · done · needs_attention · blocked · failed · cancelled · interrupted
     var permission: String     // read · edit · full
     var projectPath: String?
     var planSource: String     // workflow · planner · default
@@ -104,6 +113,7 @@ struct Run: Codable {
     var workingFolder: String?
     var config: StartRunParams?
     var extraUsage: [UsageRecord]? = nil
+    var uploads: [Upload]? = nil      // files the user attached to this message
 }
 
 struct RelayThread: Codable {
@@ -114,6 +124,7 @@ struct RelayThread: Codable {
     var createdAt: Double
     var updatedAt: Double
     var runs: [Run]
+    var comments: [PreviewComment]? = nil   // comments left in the preview window, waiting to be sent as changes
 }
 
 struct ThreadSummary: Codable {
@@ -128,6 +139,7 @@ struct PlanStep: Codable {
     var agent: String
     var role: String
     var instruction: String
+    var needs: [String]? = nil        // capabilities the step needs: files · web · commands (empty/nil = text only)
 }
 
 struct AgentProfile: Codable {
@@ -153,6 +165,9 @@ struct StartRunParams: Codable {
     var fallbackPlan: [PlanStep]      // the mode's default route
     var stepTimeoutSeconds: Double?
     var allowDelegation: Bool?        // let Claude Code and Codex hand parts of a step to other agents (default true)
+    var uploads: [String]? = nil      // ids of files the user attached to this message (Relay's uploads folder)
+    var attachments: [String]? = nil  // screenshots from preview comments (Relay's previews folder only), shown to the agent
+    var unrestrictedGrants: [String]? = nil   // agents the user explicitly allowed to run where Relay can't limit them
     var claudeModel: String?          // model for Claude Code when the agent has no model of its own (default claude-opus-5-5)
 }
 

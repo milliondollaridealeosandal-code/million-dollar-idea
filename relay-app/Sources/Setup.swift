@@ -19,7 +19,7 @@ final class AgentSetup {
     /// The one next step that gets this agent working, if there is one.
     func action(for a: AgentStatus) -> Action? {
         if a.ready { return nil }
-        let brew = Executables.find("brew"), npm = Executables.find("npm")
+        let brew = Executables.find("brew")
         switch a.id {
         case "claude":
             return a.installed
@@ -27,15 +27,12 @@ final class AgentSetup {
                 : Action(kind: "install", label: "Install", command: "curl -fsSL https://claude.ai/install.sh | bash", url: nil)
         case "codex":
             if a.installed { return Action(kind: "signin", label: "Sign in", command: "\(quoted(a.path ?? "codex")) login", url: nil) }
-            if let brew { return Action(kind: "install", label: "Install", command: "\(quoted(brew)) install --cask codex", url: nil) }
-            if let npm { return Action(kind: "install", label: "Install", command: "\(quoted(npm)) install -g @openai/codex", url: nil) }
-            return Action(kind: "download", label: "Get it", command: nil, url: a.installURL)
+            if let brew { return Action(kind: "install", label: "Install", command: "\(quoted(brew)) install --cask codex && codex login", url: nil) }
+            return Action(kind: "install", label: "Install", command: installer("install-codex", Installers.codex), url: nil)
         case "gemini":
             // Gemini CLI has no separate login command: starting it asks to sign in with Google the first time.
             if a.installed { return Action(kind: "signin", label: "Sign in", command: quoted(a.path ?? "gemini"), url: nil) }
-            if let brew { return Action(kind: "install", label: "Install", command: "\(quoted(brew)) install gemini-cli", url: nil) }
-            if let npm { return Action(kind: "install", label: "Install", command: "\(quoted(npm)) install -g @google/gemini-cli", url: nil) }
-            return Action(kind: "download", label: "Get it", command: nil, url: a.installURL)
+            return Action(kind: "install", label: "Install", command: installer("install-gemini", Installers.gemini), url: nil)
         case "ollama":
             if a.installed && a.detail.hasPrefix("Running") {
                 let ollama = Executables.find("ollama") ?? "ollama"
@@ -70,7 +67,7 @@ final class AgentSetup {
             guard let command = action.command else { throw BridgeError("Nothing to run for \(status.name).") }
             let title = "\(action.label) · \(status.name)"
             try openInTerminal(command: command, title: title, name: "\(action.kind)-\(id.replacingOccurrences(of: ":", with: "-"))")
-            if action.kind == "signin" && id == "gemini" { return "Terminal opened Gemini CLI. Choose “Sign in with Google”, finish in your browser, then come back — Relay notices on its own." }
+            if action.kind == "signin" && id == "gemini" { return "Terminal opened Gemini CLI. Choose “Sign in with Google” and finish in your browser. Gemini has no sign-in check, so then press Test connection here: it sends one small real request." }
             return action.kind == "signin"
                 ? "Terminal opened to sign in to \(status.name). Finish there — Relay connects it as soon as you're signed in."
                 : "Terminal opened to \(action.label.lowercased()) \(status.name). When it finishes, press Check again."
@@ -102,6 +99,31 @@ final class AgentSetup {
         } catch {
             return ["ok": false, "seconds": Date().timeIntervalSince(started), "error": error.localizedDescription]
         }
+    }
+
+    /// Writes an installer script into Relay's setup folder and returns the command that runs it.
+    private func installer(_ name: String, _ body: String, args: String = "") -> String {
+        let folder = store.root.appendingPathComponent("setup", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("\(name).sh")
+        try? body.write(to: file, atomically: true, encoding: .utf8)
+        return "/bin/zsh \(quoted(file.path))\(args.isEmpty ? "" : " " + args)"
+    }
+
+    /// Installs every free command-line agent that's missing (Codex, Gemini CLI) in one Terminal window, then signs each in.
+    /// Returns the ids it started installing, or a message when there's nothing to do.
+    func installRecommended() async throws -> (ids: [String], message: String) {
+        let statuses = await registry.detectAll()
+        let missing = ["codex", "gemini"].filter { id in statuses.first { $0.id == id }?.installed == false }
+        guard !missing.isEmpty else { return ([], "Codex and Gemini CLI are already installed.") }
+        var steps: [String] = []
+        if missing.contains("codex") { steps.append(installer("install-codex", Installers.codex, args: "--no-login")) }
+        if missing.contains("gemini") { steps.append(installer("install-gemini", Installers.gemini, args: "--no-login")) }
+        if missing.contains("codex") { steps.append("echo; echo '▸ Sign in to Codex with your ChatGPT account (a browser window opens)…'; \"$HOME/.local/bin/codex\" login") }
+        if missing.contains("gemini") { steps.append("echo; echo '▸ Gemini CLI: choose “Sign in with Google”, finish in the browser, then type /quit.'; \"$HOME/.local/bin/gemini\"") }
+        let names = missing.map { AgentRegistry.displayName($0) }.joined(separator: " and ")
+        try openInTerminal(command: steps.joined(separator: " && "), title: "Install \(names)", name: "install-recommended")
+        return (missing, "Terminal opened to install \(names) from the official sources, then sign in. Relay picks them up as soon as they're ready.")
     }
 
     func cancelTests() { tests.values.forEach { $0.cancel() } }

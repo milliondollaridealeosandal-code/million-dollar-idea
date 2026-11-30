@@ -7,8 +7,8 @@ Audit of Relay against the *Direct AI Provider Integration* brief (29 Nov 2026),
 | Provider | Version on this Mac | Interface Relay uses | Checked against |
 |---|---|---|---|
 | Claude Code | 2.1.300 | `claude -p --output-format stream-json --verbose --include-partial-messages`, `auth status` (JSON), `--permission-mode`, `--allowedTools/--disallowedTools`, `--model`, `--effort`, `--resume`, `--mcp-config` | `claude --help` and `claude auth status` on this Mac |
-| Codex CLI | not installed | `codex exec --json --sandbox … -C … --output-last-message …`, `exec resume <id>`, `login status`, `-c model_reasoning_effort=…`, `-c mcp_servers.relay.*` | Codex docs (non-interactive mode, authentication), fetched 29 Nov 2026 |
-| Gemini CLI | not installed | `--output-format stream-json --approval-mode …` | Earlier docs; not re-verified |
+| Codex CLI | 0.172.0 (installed by Relay's installer, ~/.local/bin) | `codex exec --json --sandbox … -C … --output-last-message …`, `exec resume <id> -` (prompt on stdin), `login status`, `-c model_reasoning_effort=…`, `-c mcp_servers.relay.*` | `codex exec --help`, `codex exec resume --help`, `codex login status` on this Mac |
+| Gemini CLI | 0.71.1 on Node 22 (installed by Relay's installer) | `-p … --output-format stream-json --approval-mode plan|auto_edit|yolo` | `gemini --help` on this Mac |
 
 Claude Code 2.1.300 no longer accepts `--permission-mode default`; Relay's read-only mode used it and now uses `dontAsk` (refuse anything not on the allow list, never wait for an approval).
 
@@ -38,9 +38,22 @@ Claude Code 2.1.300 no longer accepts `--permission-mode default`; Relay's read-
 | Other command-line agents | Relay can't limit them — **not enforced** at any level | | |
 | Desktop apps | You do the step by hand | | |
 
+## Installing the free agents
+
+Relay can install Codex and Gemini CLI itself (Connected agents → **Install Codex + Gemini CLI**, also offered right after the welcome screen). No Homebrew, Node or admin password needed:
+
+- **Codex** — the standalone binary from the latest `openai/codex` GitHub release → `~/.local/bin/codex`, then `codex login` (ChatGPT sign-in in the browser).
+- **Gemini CLI** — Node.js 22 LTS from nodejs.org, verified against its `SHASUMS256.txt`, into `~/.local/share/relay-node` (skipped if Node 20+ exists), then `npm install -g @google/gemini-cli --prefix ~/.local`, then Gemini's own Google sign-in.
+
+The scripts are written to Relay's `setup/` folder and run visibly in Terminal. With Homebrew present, Relay uses `brew` for Codex instead.
+
+## Claude Code through a gateway
+
+If `~/.claude/settings.json` sets `env.ANTHROPIC_BASE_URL` (Relay reads only that key, never the token), Claude Code sends every request there and its own sign-in doesn't apply. Relay checks the address: if nothing answers, Claude Code shows **Needs attention** with the address; if it answers, it shows **Connected · custom gateway**. Separately, any Claude Code call that gets no reply from its API within 90 seconds is stopped with that explanation instead of hanging.
+
 ## Remaining limits
 
-- **Codex and Gemini CLI were not run.** Neither is installed here. Codex flags follow its current docs; `exec resume <id> -` with the prompt on stdin, the `-c mcp_servers.relay.*` overrides and the effort key are unverified against a real install.
+- **Codex and Gemini CLI flags are checked against the installed versions, but no real request was sent** (that uses your plan). The `-c mcp_servers.relay.*` overrides and the effort key are accepted config syntax but unexercised.
 - **Real Claude Code was not run.** When checked from this session's shell, `claude auth status` reported `loggedIn: false`, so Relay would show it as signed out until you sign in. All execution tests use the stand-in CLI.
 - **Subscription use by a third-party app.** Relay starts each provider's own CLI under the user's own sign-in; it never handles tokens. Whether a given plan's terms cover automated use through another app is the provider's policy — check before distributing Relay.
 - Claude Code's "Run commands" isn't sandboxed. Turning on Claude Code's own sandbox setting would confine it, but Relay doesn't change your Claude Code settings.
@@ -50,7 +63,7 @@ Claude Code 2.1.300 no longer accepts `--permission-mode default`; Relay's read-
 
 ## Tests
 
-`tests/run-autotest.sh` — builds, launches the real app with stand-in agents and a throwaway data folder, and drives the UI. Last run: **71 PASS, 0 FAIL** (plus the two shell checks: every Claude Code run used `claude-opus-5-5`; the interrupted run wasn't re-run). Native UI coverage is real (the app window, WebView and bridge); provider coverage is fixture-only.
+`tests/run-autotest.sh` — builds, launches the real app with stand-in agents and a throwaway data folder, and drives the UI. Last run: **74 PASS, 0 FAIL** (plus the two shell checks: every Claude Code run used `claude-opus-5-5`; the interrupted run wasn't re-run). Native UI coverage is real (the app window, WebView and bridge); provider coverage is fixture-only.
 
 ## Live tests (you run these; they use your plan)
 

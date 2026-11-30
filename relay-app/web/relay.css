@@ -214,3 +214,32 @@ select { font: inherit; }
 .preset-note { display: grid; gap: 4px; padding: 10px 12px; border-radius: 10px; border: 1px dashed var(--line, rgba(127,127,127,.35)); }
 .preset-note small { opacity: .75; }
 .status-interrupted .step-status { color: #e0a84a; }
+.install-recommended { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; margin: 10px 0; border-radius: 12px; border: 1px solid var(--accent, #9be15d); }
+.install-recommended > div { display: grid; gap: 3px; }
+.install-recommended small { opacity: .75; }
+.save-warning { display: grid; gap: 4px; padding: 12px 14px; margin-bottom: 12px; border-radius: 12px; border: 1px solid #e0a84a; }
+.save-warning span { font-size: 13px; opacity: .85; }
+.save-warning-actions { display: flex; gap: 8px; margin-top: 4px; }
+.storage-note:empty { display: none; }
+.storage-note { font-size: 12px; color: #e0a84a; margin: 4px 0 8px; }
+.step-outcome { margin: 8px 0 0; padding: 8px 10px; border-radius: 10px; font-size: 13px; border: 1px solid #e0a84a; }
+.step-outcome.outcome-blocked { border-color: #e06a4a; }
+
+/* Preview comments */
+.comments-panel { margin: 14px 0; padding: 14px; border-radius: 14px; border: 1px solid var(--line, rgba(127,127,127,.25)); display: grid; gap: 8px; }
+.comments-panel header { display: flex; align-items: baseline; justify-content: space-between; }
+.comments-panel header small, .comment-row small { opacity: .7; }
+.comment-row { display: flex; justify-content: space-between; gap: 10px; padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,.03); }
+.comment-row p { margin: 0 0 2px; }
+.comments-send { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+.comments-send select { margin-left: 6px; }
+.comments-sent p { margin: 4px 0; font-size: 13px; opacity: .8; }
+
+/* Attached files */
+.attachment-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px 0; }
+.attachment-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 4px 6px 4px 8px; border-radius: 10px; font-size: 12.5px; background: rgba(255,255,255,.06); border: 1px solid var(--line, rgba(127,127,127,.25)); }
+.attachment-chip > span:not(.attachment-kind) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+.attachment-chip small { opacity: .65; white-space: nowrap; }
+.attachment-chip.is-uploading { opacity: .7; }
+.message-attachments { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.composer-shell.is-dropping { outline: 2px dashed var(--accent, #b7f36b); outline-offset: 4px; }

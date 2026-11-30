@@ -15,7 +15,13 @@ final class Orchestrator {
     private var stopping: Set<String> = []
     private var skipping: Set<String> = []                    // stepIds being skipped
     private var helperBusy: Set<String> = []                  // runIds with a delegated helper running
+    private(set) var unsaved: [String: String] = [:]          // threadId → why its latest state couldn't be saved
+    private var partialText: [String: String] = [:]           // stepId → text streamed so far (running steps)
+    private var partialSavedAt: [String: Double] = [:]
     private var delegateTokens: [String: (threadId: String, runId: String, stepId: String, count: Int)] = [:]
+
+    /// Where attached files live; set by the bridge.
+    var uploads: Uploads?
 
     /// Set by the bridge once the loopback server is listening; 0 turns delegation off.
     var delegationPort: UInt16 = 0
@@ -46,24 +52,28 @@ final class Orchestrator {
             let title = String(brief.split(separator: "\n").first?.prefix(70) ?? "New task")
             thread = RelayThread(id: newId("thr"), title: title, mode: p.mode, projectPath: p.projectPath, createdAt: now(), updatedAt: now(), runs: [])
         }
-        if let path = p.projectPath { thread.projectPath = path }
+        thread.projectPath = p.projectPath   // a follow-up without a folder goes to the task's private workspace
 
         let folder = try workingFolder(for: thread, project: p.projectPath)
-        // Two runs changing the same folder at once would overwrite each other's work.
-        for (otherRun, otherThread) in runThread where runTasks[otherRun] != nil {
-            guard let other = currentRun(otherThread, otherRun), Orchestrator.liveStatuses.contains(other.status),
-                  other.workingFolder == folder.path, p.permission != "read" || other.permission != "read" else { continue }
-            throw BridgeError("Another task is working in \(folder.lastPathComponent) and can change files there. Wait for it or stop it first.")
-        }
-        let run = Run(id: newId("run"), brief: brief, mode: p.mode, status: "planning", permission: p.permission,
+        try checkFolderFree(folder.path, permission: p.permission, excluding: nil)
+        var run = Run(id: newId("run"), brief: brief, mode: p.mode, status: "planning", permission: p.permission,
                       projectPath: p.projectPath, planSource: p.workflow == nil ? "planner" : "workflow", planNote: nil,
                       workflowTitle: p.workflow?.title, steps: [], startedAt: now(), finishedAt: nil, error: nil,
                       workingFolder: folder.path, config: p)
+        let files = try (p.uploads ?? []).map { id -> Upload in
+            guard let upload = uploads?.find(id), FileManager.default.fileExists(atPath: upload.path) else { throw BridgeError("An attached file is missing. Attach it again.") }
+            return upload
+        }
+        guard files.count <= 20 else { throw BridgeError("Attach up to 20 files at a time.") }
+        run.uploads = files.isEmpty ? nil : files
         thread.runs.append(run)
         thread.updatedAt = now()
+        // Nothing starts unless the task is safely on disk first.
+        do { try store.saveThread(thread) }
+        catch { throw BridgeError("\(error.localizedDescription) The task didn't start.") }
         threads[thread.id] = thread
         runThread[run.id] = thread.id
-        save(thread.id)
+        emitThread(thread)
 
         let threadId = thread.id, runId = run.id
         runTasks[runId] = Task { @MainActor [weak self] in
@@ -72,7 +82,28 @@ final class Orchestrator {
         return ["threadId": threadId, "runId": runId]
     }
 
+    /// The run settings of a plan waiting for approval, so an edited plan can be checked against them.
+    func awaitingConfig(_ runId: String) throws -> StartRunParams {
+        guard approvals[runId] != nil, let threadId = runThread[runId], let config = currentRun(threadId, runId)?.config else {
+            throw BridgeError("This plan is no longer waiting for approval.")
+        }
+        return config
+    }
+
+    /// Runs an edited plan only if every step is well formed and uses an agent from this run's team.
     func approvePlan(runId: String, steps: [PlanStep]) throws {
+        let config = try awaitingConfig(runId)
+        guard !steps.isEmpty else { throw BridgeError("The plan needs at least one step.") }
+        guard steps.count <= 8 else { throw BridgeError("A plan can have at most 8 steps.") }
+        for (n, step) in steps.enumerated() {
+            guard config.readyAgents.contains(step.agent) else {
+                throw BridgeError("Step \(n + 1) uses \(AgentRegistry.displayName(step.agent)), which isn't in this task's team. Pick one of: \(config.readyAgents.map(AgentRegistry.displayName).joined(separator: ", ")).")
+            }
+            let instruction = step.instruction.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !instruction.isEmpty, instruction.count <= 4000 else { throw BridgeError("Step \(n + 1) needs an instruction (up to 4,000 characters).") }
+            guard step.role.count <= 60 else { throw BridgeError("Step \(n + 1)'s role is too long.") }
+            if let needs = step.needs, !Set(needs).isSubset(of: ["files", "web", "commands"]) { throw BridgeError("Step \(n + 1) has an unknown need.") }
+        }
         guard let continuation = approvals.removeValue(forKey: runId) else { throw BridgeError("This plan is no longer waiting for approval.") }
         continuation.resume(returning: steps)
     }
@@ -102,7 +133,18 @@ final class Orchestrator {
         guard runTasks[runId] == nil else { throw BridgeError("This run is still going.") }
         guard var thread = threads[threadId] ?? store.loadThread(threadId),
               let runIndex = thread.runs.firstIndex(where: { $0.id == runId }) else { throw BridgeError("That run no longer exists.") }
-        guard index >= 0, index < thread.runs[runIndex].steps.count else { throw BridgeError("That step no longer exists.") }
+        if let folder = thread.runs[runIndex].workingFolder {
+            try checkFolderFree(folder, permission: thread.runs[runIndex].permission, excluding: runId)
+            // A task's private folder is Relay's to recreate; a missing project folder is the user's to fix.
+            if !FileManager.default.fileExists(atPath: folder) {
+                let workspace = Orchestrator.canonical(store.root.appendingPathComponent("workspace").path)
+                guard Orchestrator.canonical(folder).hasPrefix(workspace + "/") else {
+                    throw BridgeError("The folder this task worked in is gone: \(folder). Restore it, or start a new task in another folder.")
+                }
+                try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+            }
+        }
+        guard thread.runs[runIndex].steps.indices.contains(index) else { throw BridgeError("That step no longer exists.") }
         guard thread.runs[runIndex].config != nil else { throw BridgeError("This run was made by an older Relay and can't be retried. Start a new task instead.") }
         guard thread.runs[runIndex].steps[index].delegatedBy == nil else { throw BridgeError("This step was handed off by another agent. Retry that agent's step instead.") }
         for i in (index..<thread.runs[runIndex].steps.count).reversed() where thread.runs[runIndex].steps[i].delegatedBy != nil {
@@ -118,6 +160,7 @@ final class Orchestrator {
             }
             var step = Step(agent: previous.agent, role: previous.role, instruction: previous.instruction)
             step.id = previous.id
+            step.needs = previous.needs
             // Keep what the earlier try produced. Its usage moved to extraUsage above, so it's counted once.
             var attempts = previous.attempts ?? []
             if previous.status != "pending" {
@@ -142,7 +185,7 @@ final class Orchestrator {
 
     func skip(runId: String, index: Int) throws {
         guard let threadId = runThread[runId] ?? findThread(forRun: runId), let run = currentRun(threadId, runId),
-              index < run.steps.count else { throw BridgeError("That step no longer exists.") }
+              run.steps.indices.contains(index) else { throw BridgeError("That step no longer exists.") }
         let status = run.steps[index].status
         if status == "running" || status == "waiting" {
             let stepId = run.steps[index].id
@@ -156,7 +199,7 @@ final class Orchestrator {
     }
 
     func completeHandoff(runId: String, index: Int, text: String) throws {
-        guard let threadId = runThread[runId], let run = currentRun(threadId, runId), index < run.steps.count,
+        guard let threadId = runThread[runId], let run = currentRun(threadId, runId), run.steps.indices.contains(index),
               let handoff = adapters[run.steps[index].id] as? HandoffAdapter else { throw BridgeError("That step isn't waiting for a handoff.") }
         let answer = text.trimmingCharacters(in: .whitespacesAndNewlines)
         handoff.complete(answer.isEmpty ? "(Completed in \(AgentRegistry.displayName(handoff.appId)) with no notes.)" : answer)
@@ -167,7 +210,7 @@ final class Orchestrator {
         guard !clean.isEmpty, var thread = threads[id] ?? store.loadThread(id) else { return }
         thread.title = clean
         if threads[id] != nil { threads[id] = thread }
-        store.saveThread(thread)
+        persist(thread)
         emitThread(thread)
     }
 
@@ -186,7 +229,7 @@ final class Orchestrator {
             }
             changed = true
         }
-        if changed { store.saveThread(thread) }
+        if changed { persist(thread) }
         return thread
     }
 
@@ -212,18 +255,32 @@ final class Orchestrator {
             if p.readyAgents.contains(step.agent) { return step }
             guard let substitute = runnable.first ?? p.readyAgents.first else { return step }
             swapped.append("\(AgentRegistry.displayName(step.agent)) → \(AgentRegistry.displayName(substitute))")
-            return PlanStep(agent: substitute, role: step.role, instruction: step.instruction)
+            return PlanStep(agent: substitute, role: step.role, instruction: step.instruction, needs: step.needs)
         }
         if !swapped.isEmpty {
             note = [note, "Swapped agents that aren't ready: \(swapped.joined(separator: ", "))."].compactMap { $0 }.joined(separator: " ")
         }
+        // A step that needs files, the web or commands can't go to a text-only model: move it to an agent that can.
+        var moved: [String] = [], unmet: [String] = []
+        plan = plan.map { step in
+            let needs = Set(step.needs ?? [])
+            guard !needs.isSubset(of: AgentRegistry.capabilities(step.agent)) else { return step }
+            if let capable = runnable.first(where: { needs.isSubset(of: AgentRegistry.capabilities($0)) }) {
+                moved.append("\(step.role) → \(AgentRegistry.displayName(capable))")
+                return PlanStep(agent: capable, role: step.role, instruction: step.instruction, needs: step.needs)
+            }
+            unmet.append(step.role)
+            return step
+        }
+        if !moved.isEmpty { note = [note, "Moved steps that need files, web or commands to an agent that has them: \(moved.joined(separator: ", "))."].compactMap { $0 }.joined(separator: " ") }
+        if !unmet.isEmpty { note = [note, "No agent in this run can do what \(unmet.joined(separator: ", ")) needs; those steps can only answer in text."].compactMap { $0 }.joined(separator: " ") }
         guard !plan.isEmpty else {
             mutate(threadId, runId) { $0.status = "failed"; $0.error = "Relay couldn't make a plan."; $0.finishedAt = now() }
             return finish(threadId: threadId, runId: runId)
         }
 
         mutate(threadId, runId) { run in
-            run.steps = plan.map { Step(agent: $0.agent, role: $0.role, instruction: $0.instruction) }
+            run.steps = plan.map(Step.init)
             run.planNote = note
             run.planSource = source
             run.status = p.reviewPlan ? "awaiting_approval" : "running"
@@ -235,7 +292,7 @@ final class Orchestrator {
                 return finish(threadId: threadId, runId: runId)
             }
             mutate(threadId, runId) { run in
-                run.steps = steps.map { Step(agent: $0.agent, role: $0.role, instruction: $0.instruction) }
+                run.steps = steps.map(Step.init)
                 run.status = "running"
             }
         }
@@ -252,6 +309,17 @@ final class Orchestrator {
             if step.delegatedBy != nil || step.status == "skipped" || step.status == "done" { index += 1; continue }
             let ok = await runStep(threadId: threadId, runId: runId, stepId: step.id)
             if !ok { return }
+            // A blocked step means later steps would build on work that didn't happen: stop and say so.
+            if currentRun(threadId, runId)?.steps.first(where: { $0.id == step.id })?.outcome == "blocked" {
+                let number = (currentRun(threadId, runId)?.steps.prefix { $0.id != step.id }.filter { $0.delegatedBy == nil }.count ?? 0) + 1
+                mutate(threadId, runId) { run in
+                    for i in run.steps.indices where run.steps[i].status == "pending" {
+                        run.steps[i].status = "skipped"
+                        run.steps[i].error = "Not run: step \(number) was blocked, so this step had nothing to build on."
+                    }
+                }
+                return
+            }
             // Helpers the step started were inserted right after it; move past them.
             index = (currentRun(threadId, runId)?.steps.firstIndex { $0.id == step.id } ?? index) + 1
         }
@@ -300,6 +368,11 @@ final class Orchestrator {
             timeoutSeconds: p.stepTimeoutSeconds ?? 1800,
             delegation: delegation,
             effort: profile?.effort?.nilIfEmpty)
+        request.images = step.delegatedBy == nil ? (p.attachments ?? []) : []
+        // Files the user attached anywhere in this task: images and video stills to look at, folders to read.
+        let taskFiles = taskUploads(threadId, upTo: runId)
+        request.images += taskFiles.flatMap { $0.kind == "image" ? [$0.path] : ($0.frames ?? []) }.prefix(24)
+        request.readDirs = Array(Set(taskFiles.map { ($0.path as NSString).deletingLastPathComponent }))
 
         // Follow-ups continue the agent's own session when nothing that matters changed; otherwise say why not.
         let resume = resumePlan(threadId: threadId, run: run, step: step, request: request)
@@ -322,12 +395,18 @@ final class Orchestrator {
                 switch event {
                 case .text(let delta):
                     live += delta
+                    self.partialText[stepId] = live
+                    self.savePartialIfDue(threadId, runId, stepId)
                     self.emit(["type": "delta", "threadId": threadId, "runId": runId, "stepId": stepId, "index": index(), "text": delta])
                 case .replaceText(let text):
                     live = text
+                    self.partialText[stepId] = live
+                    self.savePartialIfDue(threadId, runId, stepId)
                     self.emit(["type": "replace", "threadId": threadId, "runId": runId, "stepId": stepId, "index": index(), "text": text])
                 case .tool(let label):
                     self.update(threadId, runId, stepId, save: false) { $0.tools.append(ToolEvent(kind: "tool", label: label, at: now())) }
+                case .toolError(let label):
+                    self.update(threadId, runId, stepId, save: false) { $0.tools.append(ToolEvent(kind: "error", label: label, at: now())) }
                 case .note(let label):
                     self.update(threadId, runId, stepId, save: false) { $0.tools.append(ToolEvent(kind: "note", label: label, at: now())) }
                 case .session(let id):
@@ -338,11 +417,14 @@ final class Orchestrator {
             }
         }
         do {
+            // Stop or Skip may have arrived while the folder was being scanned: then nothing is launched.
+            if stopping.contains(runId) || skipping.contains(stepId) { throw CancelledByUser() }
             var result: AgentResult
             do {
                 result = try await attempt(adapter, request)
             } catch let failure as ResumeFailed where !stopping.contains(runId) && skipping.contains(stepId) == false {
                 // The saved session couldn't be continued (expired or deleted). Start fresh with the earlier result as context.
+                if stopping.contains(runId) || skipping.contains(stepId) { throw CancelledByUser() }
                 let fresh = try registry.makeAdapter(step.agent)
                 adapters[stepId] = fresh
                 live = ""
@@ -362,12 +444,28 @@ final class Orchestrator {
             if p.permission == "read", !changed.isEmpty {
                 update(threadId, runId, stepId, save: false) { $0.tools.append(ToolEvent(kind: "error", label: "Files changed even though access was Read only", at: now())) }
             }
+            // The turn finished. Whether the requested work happened is a separate question, answered from evidence:
+            // the agent's structured outcome line, files on disk and tool failures — never from its prose.
+            let raw = result.text.isEmpty ? live.trimmingCharacters(in: .whitespacesAndNewlines) : result.text
+            let (clean, reported) = Outcome.extract(raw)
+            let judged = Outcome.judge(reported: reported, needs: step.needs ?? [], permission: p.permission,
+                                       changed: changed, toolErrors: result.toolErrors, folder: folder)
             update(threadId, runId, stepId) { step in
                 step.files = changed.isEmpty ? nil : changed
-                step.output = result.text.isEmpty ? live.trimmingCharacters(in: .whitespacesAndNewlines) : result.text
+                step.output = clean
+                step.outcome = judged.outcome
+                step.outcomeReason = judged.reason
                 step.status = "done"
                 step.finishedAt = now()
-                step.costUsd = result.costUsd
+                // Claude Code's total_cost_usd for a resumed session includes what the session cost before, so store the
+                // increase over that session's previous total; summing raw totals would count earlier spend twice.
+                if let session = request.resumeSession, let reported = result.costUsd,
+                   let prior = self.priorSessionCost(threadId, session), reported >= prior {
+                    step.costUsd = reported - prior
+                    step.reportedCostUsd = reported
+                } else {
+                    step.costUsd = result.costUsd
+                }
                 step.usage = result.usage
                 if let model = result.model { step.model = model }
                 if let session = result.sessionId { step.sessionId = session }
@@ -391,12 +489,23 @@ final class Orchestrator {
                 }
                 return false
             }
-            failStep(threadId, runId, stepId, error.localizedDescription, partial: live)
+            let failure = error as? AgentRunFailure
+            failStep(threadId, runId, stepId, error.localizedDescription, partial: (failure?.partial.isEmpty == false ? failure!.partial : live))
+            if let failure, failure.usage != nil || failure.costUsd != nil {
+                update(threadId, runId, stepId) { $0.usage = failure.usage; $0.costUsd = failure.costUsd }
+            }
             let after = await FolderSnapshot.take(folder)
             let changed = FolderSnapshot.changes(from: before, to: after)
             if !changed.isEmpty { update(threadId, runId, stepId) { $0.files = changed } }
             return false
         }
+    }
+
+    /// The running total last reported for a provider session, from the step that produced it.
+    private func priorSessionCost(_ threadId: String, _ session: String) -> Double? {
+        guard let thread = threads[threadId] ?? store.loadThread(threadId) else { return nil }
+        let step = thread.runs.flatMap(\.steps).last { $0.sessionId == session && $0.status == "done" && ($0.reportedCostUsd ?? $0.costUsd) != nil }
+        return step.flatMap { $0.reportedCostUsd ?? $0.costUsd }
     }
 
     /// Whether this step can continue the same agent's session from the previous task in the thread.
@@ -478,7 +587,7 @@ final class Orchestrator {
             if stopping.contains(ctx.runId) { return ["ok": false, "error": "The user stopped this run."] }
             delegateTokens[token]?.count += 1
 
-            var helper = Step(agent: agent, role: "Helper for \(parent.role)", instruction: String(task.prefix(4000)))
+            var helper = Step(agent: agent, role: "Helper for \(parent.role)", instruction: task)   // the whole accepted task, never cut
             helper.delegatedBy = parent.id
             let helperId = helper.id
             mutate(ctx.threadId, ctx.runId) { run in
@@ -503,6 +612,8 @@ final class Orchestrator {
                 return ["ok": false, "error": "The helper step disappeared."]
             }
             switch done.status {
+            case "done" where done.outcome == "blocked":
+                return ["ok": false, "error": "\(AgentRegistry.displayName(agent)) couldn't do it: \(done.outcomeReason ?? "it reported being blocked"). Its notes: \(done.output.prefix(4000))"]
             case "done": return ["ok": true, "text": done.output.isEmpty ? "(\(AgentRegistry.displayName(agent)) finished with no text.)" : done.output]
             case "skipped": return ["ok": false, "error": "The user skipped this handoff. Carry on without it."]
             case "cancelled": return ["ok": false, "error": "The user stopped this handoff."]
@@ -521,7 +632,10 @@ final class Orchestrator {
             } else if run.steps.contains(where: { $0.status == "failed" && $0.delegatedBy == nil }) || run.status == "failed" {
                 run.status = "failed"
             } else if run.status == "running" {
-                run.status = "done"
+                let main = run.steps.filter { $0.delegatedBy == nil && $0.status == "done" }
+                if main.contains(where: { $0.outcome == "blocked" }) { run.status = "blocked" }
+                else if main.contains(where: { $0.outcome == "needs_verification" }) { run.status = "needs_attention" }
+                else { run.status = "done" }
             } else if Orchestrator.liveStatuses.contains(run.status) {
                 run.status = "cancelled"
             }
@@ -532,10 +646,11 @@ final class Orchestrator {
         }
         stopping.remove(runId)
         runTasks.removeValue(forKey: runId)
-        if let steps = currentRun(threadId, runId)?.steps { steps.forEach { adapters.removeValue(forKey: $0.id); skipping.remove($0.id) } }
+        if let steps = currentRun(threadId, runId)?.steps { steps.forEach { adapters.removeValue(forKey: $0.id); skipping.remove($0.id); partialText.removeValue(forKey: $0.id); partialSavedAt.removeValue(forKey: $0.id) } }
         adapters.removeValue(forKey: "plan-\(runId)")
         delegateTokens = delegateTokens.filter { $0.value.runId != runId }
-        if !runTasks.keys.contains(where: { runThread[$0] == threadId }) { threads.removeValue(forKey: threadId) }
+        // Keep a thread in memory while its latest state isn't on disk, so history isn't lost.
+        if !runTasks.keys.contains(where: { runThread[$0] == threadId }), unsaved[threadId] == nil { threads.removeValue(forKey: threadId) }
     }
 
     // MARK: Planning
@@ -574,8 +689,11 @@ final class Orchestrator {
 
         let agents = p.readyAgents.map { id -> String in
             let strength = registry.about(id)
-            return "- \(id): \(AgentRegistry.displayName(id)), \(strength)"
+            let can = AgentRegistry.capabilities(id)
+            return "- \(id): \(AgentRegistry.displayName(id)), \(strength). Can use: \(can.isEmpty ? "text only (can't open files, browse or run anything)" : can.sorted().joined(separator: ", "))"
         }.joined(separator: "\n")
+        let attached = taskUploads(threadId, upTo: runId)
+        let attachedNote = attached.isEmpty ? "" : "\nThe user attached these files (agents that can use files can open them; text-only agents only get the text of documents and can't see images or videos, so give steps that must look at images or videos \"needs\": [\"files\"]):\n" + attached.map { "- \($0.name) (\($0.kind)\($0.detail.map { ", \($0)" } ?? ""))" }.joined(separator: "\n") + "\n"
         let system = "You are the planner inside Relay, an app that splits a task across AI agents. You only plan; you never do the task. Reply with JSON only."
         let prompt = """
         Plan this \(p.mode) task as 1 to 5 steps. Each step is done by one agent, in order, and each agent sees the earlier steps' results.
@@ -586,9 +704,10 @@ final class Orchestrator {
 
         Task:
         \(p.brief)
-
+        \(attachedNote)
         Reply with only this JSON, no other text:
-        {"steps":[{"agent":"<id>","role":"<short role, e.g. Researcher>","instruction":"<what this agent must do and hand back, 1-3 sentences>"}]}
+        {"steps":[{"agent":"<id>","role":"<short role, e.g. Researcher>","instruction":"<what this agent must do and hand back, 1-3 sentences>","needs":["files"|"web"|"commands", ...]}]}
+        "needs" lists what the step must really use: "files" to read or change project files, "web" to look up current sources, "commands" to run programs. Use [] for steps that only write or review text. Only give a step to an agent that can use everything it needs.
         """
         let request = AgentRequest(systemPrompt: system, prompt: prompt, cwd: FileManager.default.temporaryDirectory, permission: "read", model: Orchestrator.model(for: planner, profile: p.profiles.first { $0.id == planner }, p), timeoutSeconds: 240)
         do {
@@ -628,7 +747,8 @@ final class Orchestrator {
             guard let agent = item["agent"] as? String, allowed.contains(agent),
                   let instruction = item["instruction"] as? String, !instruction.isEmpty else { return nil }
             let role = (item["role"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Agent"
-            return PlanStep(agent: agent, role: String(role.prefix(40)), instruction: String(instruction.prefix(600)))
+            let needs = (item["needs"] as? [String])?.filter { ["files", "web", "commands"].contains($0) }
+            return PlanStep(agent: agent, role: String(role.prefix(40)), instruction: String(instruction.prefix(600)), needs: needs)
         }
         return steps.isEmpty ? nil : Array(steps)
     }
@@ -652,6 +772,10 @@ final class Orchestrator {
         case "edit": parts.append("You may read, create and edit files in the working folder, but don't run shell commands.")
         default: parts.append("You may read files but must not create, change or delete any. Put your results in your reply.")
         }
+        if AgentRegistry.capabilities(step.agent).isEmpty {
+            parts.append("You can't open files, browse the web or run anything. Work only from the text in this handoff. Never say you checked, opened, tested or changed a file, and don't present facts you can't see here as verified.")
+        }
+        if !step.agent.hasPrefix("handoff:") { parts.append(Outcome.instruction) }
         let skills = p.skillsPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         if !skills.isEmpty { parts.append("Follow these skills whenever they apply to your step:\n\(skills)") }
         return parts.joined(separator: "\n\n")
@@ -661,7 +785,52 @@ final class Orchestrator {
         let parent = run.steps.first { $0.id == step.delegatedBy }
         var out = "# Task from \(parent.map { AgentRegistry.displayName($0.agent) } ?? "another agent")\(parent.map { " (\($0.role))" } ?? "")\n\(step.instruction)\n"
         out += "\n# Background: what the user asked for overall\n\(run.brief)\n"
+        if let threadId = runThread[run.id] { out += uploadsSection(threadId: threadId, run: run, textOnly: AgentRegistry.capabilities(step.agent).isEmpty) }
         if let project = run.projectPath { out += "\nThe user's project folder is the current working directory: \(project)\n" }
+        return out
+    }
+
+    /// True when a saved task already uses this upload.
+    func isUploadUsed(_ id: String) -> Bool {
+        store.listThreadSummaries().contains { summary in
+            (thread(summary.id)?.runs ?? []).contains { $0.uploads?.contains { $0.id == id } == true }
+        }
+    }
+
+    /// Every file attached in this task up to and including this run.
+    func taskUploads(_ threadId: String, upTo runId: String) -> [Upload] {
+        guard let thread = threads[threadId] ?? store.loadThread(threadId) else { return [] }
+        var out: [Upload] = []
+        for r in thread.runs { out += r.uploads ?? []; if r.id == runId { break } }
+        return out
+    }
+
+    /// What the agent is told about attached files. Agents that can open files get paths (and the extracted text's path);
+    /// text-only models get the text itself, since they can't open anything.
+    private func uploadsSection(threadId: String, run: Run, textOnly: Bool) -> String {
+        let files = taskUploads(threadId, upTo: run.id)
+        guard !files.isEmpty else { return "" }
+        let fresh = Set((run.uploads ?? []).map(\.id))
+        var out = "\n# Files the user attached\n"
+        out += textOnly
+            ? "You can't open files, so the text of documents is included below. You can't see images or videos; say so if the task depends on them.\n"
+            : "Relay keeps copies of these files; read them from the paths below (don't change them). Images and video stills are also attached as pictures where your tools allow.\n"
+        var budget = textOnly ? 60_000 : 12_000
+        for f in files {
+            out += "\n- \(f.name) — \(f.kind)\(f.detail.map { ", \($0)" } ?? ""), \(ByteCountFormatter.string(fromByteCount: Int64(f.bytes), countStyle: .file))\(fresh.contains(f.id) ? "" : " (attached earlier in this task)")\n"
+            if !textOnly {
+                out += "  File: \(f.path)\n"
+                if let t = f.textPath { out += "  Its text: \(t)\n" }
+                if let frames = f.frames, !frames.isEmpty { out += "  Stills: \(frames.joined(separator: ", "))\n" }
+            }
+            if let t = f.textPath, budget > 0, let text = try? String(contentsOfFile: t, encoding: .utf8) {
+                // Capable agents get a short excerpt (they can read the rest); text-only models get as much as fits.
+                let limit = min(budget, textOnly ? 30_000 : 3_000)
+                let excerpt = String(text.prefix(limit))
+                budget -= excerpt.count
+                out += "  \(excerpt.count < text.count ? "Beginning of its text" : "Its text"):\n<<<\n\(excerpt)\n>>>\n"
+            }
+        }
         return out
     }
 
@@ -690,6 +859,7 @@ final class Orchestrator {
                 out += "\n## \(s.delegatedBy == nil ? "Step" : "Helper step") \(i + 1) · \(s.role) (\(AgentRegistry.displayName(s.agent)))\n\(trim(s.output, budget))\n"
             }
         }
+        out += uploadsSection(threadId: threadId, run: run, textOnly: AgentRegistry.capabilities(run.steps[index].agent).isEmpty)
         out += "\n# Your step\n\(run.steps[index].instruction)\n"
         if let project = run.projectPath { out += "\nThe user's project folder is the current working directory: \(project)\n" }
         return out
@@ -713,11 +883,35 @@ final class Orchestrator {
         return folder
     }
 
+    /// Two runs that could change files in the same folder — or one inside the other — would overwrite each other's work.
+    /// Paths are compared after resolving symlinks, so different spellings of one folder still conflict.
+    func checkFolderFree(_ path: String, permission: String, excluding: String?) throws {
+        let mine = Orchestrator.canonical(path)
+        for (otherRun, otherThread) in runThread where runTasks[otherRun] != nil && otherRun != excluding {
+            guard let other = currentRun(otherThread, otherRun), Orchestrator.liveStatuses.contains(other.status),
+                  let theirs = other.workingFolder.map(Orchestrator.canonical),
+                  permission != "read" || other.permission != "read" else { continue }
+            if Orchestrator.overlaps(mine, theirs) {
+                throw BridgeError("Another task is working in \((theirs as NSString).lastPathComponent) and can change files there. Wait for it or stop it first.")
+            }
+        }
+    }
+
+    static func canonical(_ path: String) -> String {
+        URL(fileURLWithPath: path, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL.path
+    }
+
+    static func overlaps(_ a: String, _ b: String) -> Bool {
+        a == b || a.hasPrefix(b.hasSuffix("/") ? b : b + "/") || b.hasPrefix(a.hasSuffix("/") ? a : a + "/")
+    }
+
     /// True when the file sits inside a working folder Relay used for some run (checked against saved threads).
     func isInsideAWorkingFolder(_ url: URL) -> Bool {
         let path = url.path
         let workspace = store.root.appendingPathComponent("workspace").resolvingSymlinksInPath().path
         if path.hasPrefix(workspace + "/") { return true }
+        let uploadsDir = store.root.appendingPathComponent("uploads").resolvingSymlinksInPath().path
+        if path.hasPrefix(uploadsDir + "/") { return true }
         let folders = Set(store.listThreadSummaries().compactMap { store.loadThread($0.id) }.flatMap { $0.runs.compactMap(\.workingFolder) })
         return folders.contains { path.hasPrefix(URL(fileURLWithPath: $0).resolvingSymlinksInPath().path + "/") }
     }
@@ -736,13 +930,154 @@ final class Orchestrator {
         change(&thread.runs[i])
         thread.updatedAt = now()
         if threads[threadId] != nil || runTasks[runId] != nil { threads[threadId] = thread }
-        if shouldSave || threads[threadId] == nil { store.saveThread(thread) }
+        if unsaved[threadId] != nil { threads[threadId] = thread }   // memory is the only full copy until a save works
+        if shouldSave || threads[threadId] == nil { persist(thread) }
         if notify { emitThread(thread) }
+    }
+
+    /// Saves a thread. On failure the thread stays in memory, marked unsaved, and the UI shows why with a way to retry.
+    private func persist(_ thread: RelayThread) {
+        do {
+            try store.saveThread(thread)
+            if unsaved.removeValue(forKey: thread.id) != nil { emit(["type": "saved", "threadId": thread.id]) }
+        } catch {
+            unsaved[thread.id] = error.localizedDescription
+            threads[thread.id] = thread
+            emit(["type": "saveError", "threadId": thread.id, "message": error.localizedDescription])
+        }
+    }
+
+    /// Streamed text is kept in memory and written into the thread at most every 10 seconds, so a reload or a crash
+    /// keeps most of a long answer without a disk write per token.
+    private func savePartialIfDue(_ threadId: String, _ runId: String, _ stepId: String) {
+        let t = now()
+        guard t - (partialSavedAt[stepId] ?? 0) > 10_000, let text = partialText[stepId] else { return }
+        partialSavedAt[stepId] = t
+        update(threadId, runId, stepId, notify: false) { $0.output = text }
+    }
+
+    /// Running steps carry the text streamed so far, so opening a task mid-run or reloading shows it all.
+    private func withPartials(_ thread: RelayThread) -> RelayThread {
+        var t = thread
+        for r in t.runs.indices { for i in t.runs[r].steps.indices where ["running", "waiting"].contains(t.runs[r].steps[i].status) {
+            if let text = partialText[t.runs[r].steps[i].id] { t.runs[r].steps[i].output = text }
+        } }
+        return t
+    }
+
+    // MARK: Preview comments
+
+    private func mutateThread(_ threadId: String, _ change: (inout RelayThread) -> Void) throws {
+        guard var thread = threads[threadId] ?? store.loadThread(threadId) else { throw BridgeError("That task no longer exists.") }
+        change(&thread)
+        thread.updatedAt = now()
+        if threads[threadId] != nil { threads[threadId] = thread }
+        persist(thread)
+        emitThread(thread)
+    }
+
+    func addComment(_ threadId: String, _ comment: PreviewComment) throws {
+        try mutateThread(threadId) { $0.comments = ($0.comments ?? []) + [comment] }
+    }
+
+    func deleteComment(_ threadId: String, _ id: String) throws {
+        try mutateThread(threadId) { t in
+            if let shot = t.comments?.first(where: { $0.id == id })?.screenshot { try? FileManager.default.removeItem(atPath: shot) }
+            t.comments?.removeAll { $0.id == id }
+        }
+    }
+
+    func markCommentsSent(_ threadId: String, _ ids: [String], runId: String) throws {
+        try mutateThread(threadId) { t in
+            for i in (t.comments ?? []).indices where ids.contains(t.comments![i].id) {
+                t.comments![i].status = "sent"; t.comments![i].sentInRun = runId
+            }
+        }
+    }
+
+    /// The change request an agent gets for the selected comments, plus the screenshots to attach.
+    func commentsBrief(_ threadId: String, _ ids: [String]) throws -> (brief: String, attachments: [String]) {
+        guard let thread = thread(threadId) else { throw BridgeError("That task no longer exists.") }
+        let picked = (thread.comments ?? []).filter { ids.contains($0.id) && $0.status == "open" }
+        guard !picked.isEmpty else { throw BridgeError("Pick at least one open comment.") }
+        var out = "Make these changes the user asked for while previewing what was built in this task. Edit the existing files in the working folder; don't start over.\n"
+        for (n, c) in picked.enumerated() {
+            // Page paths relative to the task's folder, so the agent knows which file to edit.
+            let folders = thread.runs.compactMap(\.workingFolder).map(Orchestrator.canonical)
+            let pageFile = Orchestrator.canonical(c.page.isEmpty ? c.target : c.page)
+            let page = folders.first { pageFile.hasPrefix($0 + "/") }.map { String(pageFile.dropFirst($0.count + 1)) } ?? (c.page.isEmpty ? c.target : c.page)
+            out += "\n\(n + 1). \(c.note)\n   Where: \(c.element.isEmpty ? c.selector : c.element) — CSS selector `\(c.selector)` in \(page) (\(c.viewport) view)"
+            if let shot = c.screenshot { out += "\n   Screenshot of that area: \(shot)" }
+            out += "\n"
+        }
+        out += "\nAfter the changes, list each comment number with what you changed and in which file."
+        return (out, picked.compactMap(\.screenshot).filter { FileManager.default.fileExists(atPath: $0) })
+    }
+
+    /// HTML pages in this task's working folders that can be previewed, index.html first.
+    func previewTargets(_ threadId: String) -> [[String: Any]] {
+        guard let thread = thread(threadId) else { return [] }
+        var seen = Set<String>(), out: [[String: Any]] = []
+        for folder in Set(thread.runs.compactMap(\.workingFolder).map(Orchestrator.canonical)) {
+            let root = URL(fileURLWithPath: folder)
+            guard let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }
+            for case let url as URL in walker {
+                if walker.level > 4 || FolderSnapshot.skipped.contains(url.lastPathComponent) && (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true { walker.skipDescendants(); continue }
+                guard ["html", "htm"].contains(url.pathExtension.lowercased()), seen.insert(url.path).inserted else { continue }
+                let path = Orchestrator.canonical(url.path)
+                out.append(["path": path, "name": path.hasPrefix(folder + "/") ? String(path.dropFirst(folder.count + 1)) : url.lastPathComponent, "folder": folder])
+                if out.count >= 50 { break }
+            }
+        }
+        return out.sorted { a, b in
+            let an = (a["name"] as? String ?? ""), bn = (b["name"] as? String ?? "")
+            let ai = an.hasSuffix("index.html") ? 0 : 1, bi = bn.hasSuffix("index.html") ? 0 : 1
+            return ai != bi ? ai < bi : an.count < bn.count
+        }
+    }
+
+    /// The working folder of this task that contains the file, if any.
+    func workingFolder(of threadId: String, containing file: URL) -> URL? {
+        guard let thread = thread(threadId) else { return nil }
+        let path = Orchestrator.canonical(file.path)
+        return thread.runs.compactMap(\.workingFolder).map { URL(fileURLWithPath: Orchestrator.canonical($0)) }
+            .first { path.hasPrefix($0.path + "/") }
+    }
+
+    /// The user pressed "Save again".
+    func retrySave(_ threadId: String) throws {
+        guard let thread = threads[threadId] else { throw BridgeError("That task is already saved.") }
+        try store.saveThread(thread)
+        unsaved.removeValue(forKey: threadId)
+        emit(["type": "saved", "threadId": threadId])
+        if !runTasks.keys.contains(where: { runThread[$0] == threadId }) { threads.removeValue(forKey: threadId) }
+    }
+
+    /// The freshest copy: in memory (live or unsaved) first, then disk.
+    func thread(_ id: String) -> RelayThread? {
+        if let live = threads[id] { return withPartials(live) }
+        return store.loadThread(id).map(liveThread)
+    }
+
+    /// Delete everything safely: stop every run, drop the in-memory copies so late callbacks have nothing to save,
+    /// wait for the runs to wind down, then delete. A deleted thread can't come back.
+    func deleteAll(deleteFiles: () -> Void) async {
+        let tasks = Array(runTasks.values)
+        stopAll()
+        threads.removeAll(); runThread.removeAll(); unsaved.removeAll(); delegateTokens.removeAll()
+        deleteFiles()
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { for task in tasks { await task.value } }
+            group.addTask { try? await Task.sleep(nanoseconds: 15_000_000_000) }
+            await group.next(); group.cancelAll()
+        }
+        threads.removeAll(); runThread.removeAll(); unsaved.removeAll()
+        deleteFiles()   // anything written while the runs were winding down
     }
 
     private func save(_ threadId: String) {
         guard let thread = threads[threadId] else { return }
-        store.saveThread(thread)
+        persist(thread)
         emitThread(thread)
     }
 

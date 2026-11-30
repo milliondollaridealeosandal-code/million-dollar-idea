@@ -35,11 +35,36 @@ final class Store {
         return try? JSONDecoder().decode(RelayThread.self, from: data)
     }
 
-    func saveThread(_ thread: RelayThread) {
-        guard let url = threadURL(thread.id) else { return }
+    /// Writes a thread atomically. Throws when it can't, so callers never mistake a lost save for a saved one.
+    func saveThread(_ thread: RelayThread) throws {
+        guard let url = threadURL(thread.id) else { throw BridgeError("Relay made an invalid task id.") }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        if let data = try? encoder.encode(thread) { try? data.write(to: url, options: [.atomic]) }
+        let data: Data
+        do { data = try encoder.encode(thread) } catch { throw BridgeError("Relay couldn't encode this task: \(error.localizedDescription)") }
+        do {
+            try fm.createDirectory(at: threadsDir, withIntermediateDirectories: true)
+            try data.write(to: url, options: [.atomic])
+        } catch {
+            throw BridgeError("Relay couldn't save this task to \(threadsDir.path): \(error.localizedDescription)")
+        }
+    }
+
+    /// Thread files that exist but can't be read, so the UI can tell "no history" from "history Relay can't read".
+    func storageHealth() -> [String: Any] {
+        var isDir: ObjCBool = false
+        guard fm.fileExists(atPath: threadsDir.path, isDirectory: &isDir), isDir.boolValue else {
+            return ["ok": false, "error": "Relay's history folder is missing or isn't a folder: \(threadsDir.path)", "unreadable": []]
+        }
+        guard let files = try? fm.contentsOfDirectory(at: threadsDir, includingPropertiesForKeys: nil) else {
+            return ["ok": false, "error": "Relay can't read its history folder: \(threadsDir.path)", "unreadable": []]
+        }
+        let bad = files.filter { $0.pathExtension == "json" }.filter { url in
+            guard let data = try? Data(contentsOf: url) else { return true }
+            return (try? JSONDecoder().decode(RelayThread.self, from: data)) == nil
+        }.map(\.lastPathComponent)
+        let writable = fm.isWritableFile(atPath: threadsDir.path)
+        return ["ok": bad.isEmpty && writable, "unreadable": bad, "writable": writable, "folder": threadsDir.path]
     }
 
     func deleteThread(_ id: String) {
@@ -58,6 +83,8 @@ final class Store {
     func deleteEverything() {
         try? fm.removeItem(at: threadsDir)
         try? fm.removeItem(at: root.appendingPathComponent("state.json"))
+        try? fm.removeItem(at: root.appendingPathComponent("previews"))
+        try? fm.removeItem(at: root.appendingPathComponent("uploads"))
         try? fm.createDirectory(at: threadsDir, withIntermediateDirectories: true)
     }
 }

@@ -3,15 +3,23 @@
 (function () {
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-  function inline(text) {
-    let s = esc(text);
-    const codes = [];
-    s = s.replace(/`([^`]+)`/g, (_, c) => { codes.push(c); return `\u0000${codes.length - 1}\u0000`; });
-    s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label, url) => `<a href="${url}" rel="noreferrer">${label}</a>`);
-    s = s.replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, (_, pre, url) => `${pre}<a href="${url}" rel="noreferrer">${url}</a>`);
+  // Emphasis only ever runs on plain text: links are set aside first as opaque tokens, so a destination like
+  // https://example.com/**x** keeps its exact href.
+  function emphasis(s) {
     s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
     s = s.replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>");
-    s = s.replace(/~~([^~]+)~~/g, "<del>$1</del>");
+    return s.replace(/~~([^~]+)~~/g, "<del>$1</del>");
+  }
+
+  function inline(text) {
+    let s = esc(text);
+    const codes = [], links = [];
+    const hold = html => { links.push(html); return `\u0001${links.length - 1}\u0001`; };
+    s = s.replace(/`([^`]+)`/g, (_, c) => { codes.push(c); return `\u0000${codes.length - 1}\u0000`; });
+    s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label, url) => hold(`<a href="${url}" rel="noreferrer">${emphasis(label)}</a>`));
+    s = s.replace(/(^|[\s(])(https?:\/\/[^\s<)\u0001]+)/g, (_, pre, url) => `${pre}${hold(`<a href="${url}" rel="noreferrer">${url}</a>`)}`);
+    s = emphasis(s);
+    s = s.replace(/\u0001(\d+)\u0001/g, (_, i) => links[Number(i)]);
     s = s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${codes[Number(i)]}</code>`);
     return s;
   }

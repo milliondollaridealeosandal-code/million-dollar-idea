@@ -39,6 +39,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
     private let systemMetrics = SystemMetrics()
     lazy var orchestrator = Orchestrator(store: store, registry: registry) { [weak self] event in self?.emit(event) }
     lazy var setup = AgentSetup(store: store, registry: registry)
+    lazy var uploads = Uploads(root: store.root)
 
     /// First name for greetings, from the Mac account.
     static var firstName: String {
@@ -60,6 +61,51 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
         }
         delegationServer.start()
         orchestrator.delegationPort = delegationServer.port
+        watchRunsForPreviews()
+        orchestrator.uploads = uploads
+    }
+
+    // MARK: Preview
+
+    private var previews: [String: [PreviewController]] = [:]   // threadId → open preview windows
+
+    /// Opens a website from this task's folder (or a local dev server) in its own window, with comment mode.
+    @MainActor
+    func openPreview(threadId: String, path: String?, url: String?) throws {
+        let shots = store.root.appendingPathComponent("previews/\(threadId)", isDirectory: true)
+        let onComment: (PreviewComment) -> Void = { [weak self] comment in
+            do { try self?.orchestrator.addComment(threadId, comment) }
+            catch { self?.emit(["type": "saveError", "threadId": threadId, "message": error.localizedDescription]) }
+        }
+        var controller: PreviewController
+        if let path, !path.isEmpty {
+            let file = URL(fileURLWithPath: path).resolvingSymlinksInPath()
+            guard ["html", "htm"].contains(file.pathExtension.lowercased()), FileManager.default.fileExists(atPath: file.path) else {
+                throw BridgeError("Relay can preview .html files. That file isn't one, or it's gone.")
+            }
+            guard let folder = orchestrator.workingFolder(of: threadId, containing: file) else {
+                throw BridgeError("Relay only previews files inside this task's working folder.")
+            }
+            controller = PreviewController(threadId: threadId, file: file, readAccess: folder, url: nil, shotsDir: shots, onComment: onComment, onClose: {})
+        } else if let raw = url, let web = URL(string: raw), ["http", "https"].contains(web.scheme ?? ""),
+                  ["localhost", "127.0.0.1", "::1", "[::1]"].contains(web.host ?? "") {
+            controller = PreviewController(threadId: threadId, file: nil, readAccess: nil, url: web, shotsDir: shots, onComment: onComment, onClose: {})
+        } else {
+            throw BridgeError("Give a page from this task, or a local address like http://localhost:3000.")
+        }
+        previews[threadId, default: []].append(controller)
+        controller.show()
+    }
+
+    /// When a run in a task finishes, open previews of that task reload, so the user sees the changes.
+    func watchRunsForPreviews() {
+        NotificationCenter.default.addObserver(forName: .relayRunFinished, object: nil, queue: .main) { [weak self] note in
+            guard let threadId = note.userInfo?["threadId"] as? String else { return }
+            MainActor.assumeIsolated {
+                self?.previews[threadId] = self?.previews[threadId]?.filter { $0.window.isVisible }
+                self?.previews[threadId]?.forEach { $0.reload() }
+            }
+        }
     }
 
     // MARK: Accounts
@@ -198,6 +244,10 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
             return ["message": try await setup.perform(id)]
         case "accounts":
             return try await accountsPayload()
+        case "installRecommended":
+            let result = try await setup.installRecommended()
+            result.ids.forEach { watchAccount($0) }
+            return ["message": result.message, "installing": result.ids]
         case "connectAccount":
             guard let id = p["id"] as? String, AccountWatch.providers.contains(where: { $0.agent == id }) else { throw BridgeError("Relay can't connect that account.") }
             if id.hasPrefix("handoff:") {
@@ -215,8 +265,8 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
         case "listThreads":
             return EncodableBox(store.listThreadSummaries())
         case "getThread":
-            guard let id = p["id"] as? String, let thread = store.loadThread(id) else { throw BridgeError("That thread no longer exists.") }
-            return EncodableBox(orchestrator.liveThread(thread))
+            guard let id = p["id"] as? String, let thread = orchestrator.thread(id) else { throw BridgeError("That thread no longer exists.") }
+            return EncodableBox(thread)
         case "deleteThread":
             guard let id = p["id"] as? String else { throw BridgeError("Missing thread.") }
             orchestrator.stopThread(id)
@@ -229,10 +279,19 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
         case "startRun":
             let params = try Bridge.decode(StartRunParams.self, p)
             try RunValidation.check(params, statuses: await registry.freshStatuses())
+            // Attachments can only be Relay's own preview screenshots.
+            let previews = Orchestrator.canonical(store.root.appendingPathComponent("previews").path)
+            for file in params.attachments ?? [] where !Orchestrator.canonical(file).hasPrefix(previews + "/") || !FileManager.default.fileExists(atPath: file) {
+                throw BridgeError("Relay only attaches its own preview screenshots.")
+            }
             return try orchestrator.start(params)
         case "approvePlan":
             guard let runId = p["runId"] as? String else { throw BridgeError("Missing run.") }
             let steps = try Bridge.decode(PlanApproval.self, p).steps
+            // Re-check sign-in and access for the agents the edited plan actually uses.
+            var config = try orchestrator.awaitingConfig(runId)
+            config.readyAgents = Array(Set(steps.map(\.agent)).intersection(config.readyAgents))
+            try RunValidation.check(config, statuses: await registry.freshStatuses())
             try orchestrator.approvePlan(runId: runId, steps: steps)
             return true
         case "stopRun":
@@ -282,15 +341,130 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
             NSWorkspace.shared.open(url)
             return true
         case "deleteAllData":
-            orchestrator.stopAll()
             setup.cancelTests()
+            await orchestrator.deleteAll { self.store.deleteEverything() }
             CustomAgents.shared.deleteAll()
             ConnectionChecks.shared.clear()
-            store.deleteEverything()
+            return true
+        case "storageHealth":
+            var health = store.storageHealth()
+            health["unsaved"] = orchestrator.unsaved
+            return health
+        case "retrySave":
+            guard let id = p["threadId"] as? String else { throw BridgeError("Missing task.") }
+            try orchestrator.retrySave(id)
+            return true
+        case "copyThreadJSON":
+            guard let id = p["threadId"] as? String, let thread = orchestrator.thread(id),
+                  let data = try? JSONEncoder().encode(thread), let json = String(data: data, encoding: .utf8) else { throw BridgeError("That task can't be copied.") }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(json, forType: .string)
             return true
         case "testLog" where Bridge.testMode:
             Bridge.testLog(p["line"] as? String ?? "")
             return true
+        case "testPrecancel" where Bridge.testMode:
+            // R02: a runner stopped before launch must never start its child.
+            let marker = "/tmp/relay-test/precancel-marker"
+            try? FileManager.default.removeItem(atPath: marker)
+            let runner = ProcessRunner()
+            runner.cancel()
+            var threw = false
+            do { _ = try await runner.run("/bin/sh", ["-c", "touch '\(marker)'"], cwd: URL(fileURLWithPath: "/tmp"), stdin: nil, timeout: 5) { _ in } }
+            catch { threw = error is CancelledByUser }
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            return ["launched": FileManager.default.fileExists(atPath: marker), "cancelledError": threw]
+        case "testPipes" where Bridge.testMode:
+            // R09: big input and output both ways, a child that never reads, and a grandchild holding the pipe open.
+            func timed(_ args: [String], stdin: String?, timeout: Double) async -> [String: Any] {
+                let runner = ProcessRunner(); var last = ""
+                let start = Date()
+                let outcome = try? await runner.run(args[0], Array(args.dropFirst()), cwd: URL(fileURLWithPath: "/tmp"), stdin: stdin, timeout: timeout) { last = $0 }
+                return ["seconds": Date().timeIntervalSince(start), "timedOut": runner.timedOut, "last": String(last.suffix(40)), "status": Int(outcome?.status ?? -1)]
+            }
+            let mib = String(repeating: "y", count: 1_048_576)
+            let both = await timed(["/usr/bin/python3", "-c", "import sys; sys.stdout.write('x'*1048576+'\\n'); sys.stdout.flush(); print(len(sys.stdin.read()))"], stdin: mib, timeout: 10)
+            let noRead = await timed(["/usr/bin/python3", "-c", "import time; time.sleep(30)"], stdin: mib, timeout: 1)
+            let holder = await timed(["/bin/sh", "-c", "(sleep 30 &); echo hi"], stdin: nil, timeout: 20)
+            return ["both": both, "noRead": noRead, "holder": holder]
+        case "testBreakStorage" where Bridge.testMode:
+            // R06: make the history folder unwritable by putting a file where it should be.
+            let dir = store.root.appendingPathComponent("threads"), bak = store.root.appendingPathComponent("threads.bak")
+            try FileManager.default.moveItem(at: dir, to: bak)
+            FileManager.default.createFile(atPath: dir.path, contents: Data("not a folder".utf8))
+            return true
+        case "testFixStorage" where Bridge.testMode:
+            let dir = store.root.appendingPathComponent("threads"), bak = store.root.appendingPathComponent("threads.bak")
+            try? FileManager.default.removeItem(at: dir)
+            try FileManager.default.moveItem(at: bak, to: dir)
+            return true
+        case "pickFiles":
+            // The native file picker: the page never sees file paths it wasn't given.
+            let panel = NSOpenPanel()
+            panel.allowsMultipleSelection = true
+            panel.canChooseDirectories = false
+            panel.message = "Choose files for the agents: images, videos, PDFs, Word documents, text or code."
+            panel.prompt = "Attach"
+            guard panel.runModal() == .OK else { return [] as [Any] }
+            var added: [Upload] = []
+            for url in panel.urls.prefix(20) { added.append(try await uploads.ingest(url)) }
+            return EncodableBox(added)
+        case "uploadBegin":
+            guard let name = p["name"] as? String, let bytes = p["bytes"] as? Int else { throw BridgeError("Missing file.") }
+            return ["token": try uploads.beginStaged(name: name, bytes: bytes)]
+        case "uploadChunk":
+            guard let token = p["token"] as? String, let data = p["data"] as? String else { throw BridgeError("Missing data.") }
+            try uploads.appendStaged(token, base64: data)
+            return true
+        case "uploadFinish":
+            guard let token = p["token"] as? String else { throw BridgeError("Missing upload.") }
+            return EncodableBox(try await uploads.finishStaged(token))
+        case "removeUpload":
+            // Only files not yet sent with a message; sent ones belong to the task's history.
+            guard let id = p["id"] as? String, uploads.find(id) != nil else { throw BridgeError("That file isn't attached.") }
+            guard !orchestrator.isUploadUsed(id) else { throw BridgeError("That file is part of a task already.") }
+            uploads.remove(id)
+            return true
+        case "testIngest" where Bridge.testMode:
+            guard let path = p["path"] as? String, path.hasPrefix("/tmp/relay-test/") else { throw BridgeError("Bad test path.") }
+            return EncodableBox(try await uploads.ingest(URL(fileURLWithPath: path)))
+        case "testMakeSamples" where Bridge.testMode:
+            return try await TestSamples.make(in: URL(fileURLWithPath: "/tmp/relay-test/inputs"))
+        case "previewTargets":
+            guard let threadId = p["threadId"] as? String else { throw BridgeError("Missing task.") }
+            return orchestrator.previewTargets(threadId)
+        case "openPreview":
+            guard let threadId = p["threadId"] as? String, orchestrator.thread(threadId) != nil else { throw BridgeError("That task no longer exists.") }
+            try openPreview(threadId: threadId, path: p["path"] as? String, url: p["url"] as? String)
+            return true
+        case "deleteComment":
+            guard let threadId = p["threadId"] as? String, let id = p["id"] as? String else { throw BridgeError("Missing comment.") }
+            try orchestrator.deleteComment(threadId, id)
+            return true
+        case "commentsBrief":
+            guard let threadId = p["threadId"] as? String, let ids = p["ids"] as? [String] else { throw BridgeError("Missing comments.") }
+            let result = try orchestrator.commentsBrief(threadId, ids)
+            return ["brief": result.brief, "attachments": result.attachments]
+        case "markCommentsSent":
+            guard let threadId = p["threadId"] as? String, let ids = p["ids"] as? [String], let runId = p["runId"] as? String else { throw BridgeError("Missing comments.") }
+            try orchestrator.markCommentsSent(threadId, ids, runId: runId)
+            return true
+        case "testPreviewComment" where Bridge.testMode:
+            guard let threadId = p["threadId"] as? String, let preview = previews[threadId]?.last else { throw BridgeError("No preview open.") }
+            if let mode = p["commentMode"] as? Bool { preview.setCommentMode(mode) }
+            try await preview.testComment(selector: p["selector"] as? String ?? "body", note: p["note"] as? String ?? "")
+            return true
+        case "testPreviewState" where Bridge.testMode:
+            guard let threadId = p["threadId"] as? String, let preview = previews[threadId]?.last else { return ["open": false] }
+            return ["open": preview.window.isVisible, "reloads": preview.reloads, "pageCanPost": await preview.testPageCanPost(),
+                    "url": preview.webView.url?.absoluteString ?? "", "title": preview.webView.title ?? ""]
+        case "testClosePreviews" where Bridge.testMode:
+            previews.values.flatMap { $0 }.forEach { $0.window.close() }
+            return true
+        case "testInject" where Bridge.testMode:
+            return ProcessInfo.processInfo.environment["RELAY_TEST_INJECT"] ?? ""
+        case "testCrash" where Bridge.testMode:
+            abort()
         case "testWrite" where Bridge.testMode:
             // Self-test only: files under /tmp/relay-test, e.g. to switch the stand-in agent's sign-in state.
             guard let path = p["path"] as? String, path.hasPrefix("/tmp/relay-test/"), !path.contains("..") else { throw BridgeError("Bad test path.") }
@@ -381,6 +555,10 @@ enum RunValidation {
             }
             if let access = a.access?[p.permission], !access.supported {
                 throw BridgeError("\(a.name) can't work at this access level: \(access.note)")
+            }
+            // Where Relay can't limit an agent at all, a prompt rule isn't enough: the user has to allow it explicitly.
+            if a.kind != "app", a.access?[p.permission]?.enforcement == "none", !(p.unrestrictedGrants ?? []).contains(id) {
+                throw BridgeError("Relay can't limit what \(a.name) does at “\(p.permission == "read" ? "Read only" : p.permission == "edit" ? "Edit files" : "Run commands")”. Allow it on its card in Connected agents, or take it out of the team.")
             }
         }
         for profile in p.profiles where p.readyAgents.contains(profile.id) {

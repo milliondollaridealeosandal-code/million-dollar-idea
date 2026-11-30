@@ -150,10 +150,9 @@ final class GenericCLIAdapter: AgentAdapter {
         }
         if runner.cancelled { throw CancelledByUser() }
         let result = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if outcome.status != 0 && result.isEmpty {
-            throw AgentFailure(failureMessage(agent: name, outcome: outcome, runner: runner, timeout: request.timeoutSeconds))
+        if outcome.status != 0 || runner.timedOut {
+            throw AgentRunFailure(message: failureMessage(agent: name, outcome: outcome, runner: runner, timeout: request.timeoutSeconds), partial: result)
         }
-        if outcome.status != 0 { onEvent(.note("\(name) exited with code \(outcome.status).")) }
         return AgentResult(text: result, sessionId: nil, model: nil, costUsd: nil)
     }
 
@@ -162,6 +161,7 @@ final class GenericCLIAdapter: AgentAdapter {
 
 /// Streams from any OpenAI-compatible chat server (LM Studio, Jan, llama.cpp, vLLM, LocalAI…).
 final class OpenAICompatibleAdapter: AgentAdapter {
+    private var cancelledBeforeStart = false
     let name: String, baseURL: String, model: String?
     private var task: Task<AgentResult, Error>?
     init(name: String, baseURL: String, model: String?) { self.name = name; self.baseURL = baseURL; self.model = model }
@@ -175,6 +175,7 @@ final class OpenAICompatibleAdapter: AgentAdapter {
     }
 
     func run(_ request: AgentRequest, onEvent: @escaping (AgentEvent) -> Void) async throws -> AgentResult {
+        if cancelledBeforeStart { throw CancelledByUser() }
         let name = self.name, baseURL = self.baseURL, preferred = request.model?.isEmpty == false ? request.model : model
         let work = Task { () throws -> AgentResult in
             var chosen = preferred ?? ""
@@ -222,7 +223,7 @@ final class OpenAICompatibleAdapter: AgentAdapter {
         catch { throw AgentFailure("\(name): \(error.localizedDescription)") }
     }
 
-    func cancel() { task?.cancel() }
+    func cancel() { cancelledBeforeStart = true; task?.cancel() }
 }
 
 // MARK: - Detection and adapters for these agents
