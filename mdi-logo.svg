@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 76" role="img" aria-labelledby="title desc">
+  <title id="title">Million Dollar Idea</title>
+  <desc id="desc">Three rising lime bars beside the Million Dollar Idea wordmark.</desc>
+  <g fill="#b7ff3f" transform="skewX(-17)">
+    <rect x="17" y="42" width="12" height="23" rx="2" opacity=".65" />
+    <rect x="35" y="27" width="12" height="38" rx="2" opacity=".84" />
+    <rect x="53" y="10" width="12" height="55" rx="2" />
+  </g>
+  <text x="91" y="32" fill="#e5e8de" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" letter-spacing="2.2">MILLION</text>
+  <text x="91" y="54" fill="#b7ff3f" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="700" letter-spacing="1.65">DOLLAR IDEA</text>
+</svg>

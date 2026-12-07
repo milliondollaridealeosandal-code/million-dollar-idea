@@ -8,7 +8,7 @@ function setUnavailable(message) {
 }
 
 try {
-  const mdiAuth = await import('./mdi-auth-core.js?v=20261029-1');
+  const mdiAuth = await import('./mdi-auth-core.js?v=20261207-1');
   if (!mdiAuth.firebaseConfigured) {
     setUnavailable('Sign-in is temporarily unavailable. Please try again shortly.');
   } else {
@@ -27,7 +27,7 @@ try {
       isMdiAdmin: mdiAuth.isMdiAdmin,
       getMdiAccess: mdiAuth.getMdiAccess
     });
-    await import('./auth.js?v=20261120-1');
+    await import('./auth.js?v=20261207-1');
   }
 } catch (error) {
   console.error('Authentication could not be initialized.', error);

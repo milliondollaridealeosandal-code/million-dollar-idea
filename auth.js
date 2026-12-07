@@ -187,6 +187,11 @@ function setStatus(message, isError = false) {
   status.classList.toggle('is-error', isError);
 }
 function authMessage(error) {
+  if (error?.code === 'mdi/in-app-browser') {
+    return /Android/i.test(navigator.userAgent || '')
+      ? `${error.app}'s built-in browser blocks Google sign-in. We're opening this page in Chrome; if it doesn't open, tap ⋮ and choose Open in Chrome, or sign up with your email below.`
+      : `${error.app}'s built-in browser blocks Google sign-in. Tap ••• and choose Open in external browser (Safari), or sign up with your email below.`;
+  }
   const messages = {
     'auth/invalid-credential': 'That email and password combination wasn’t recognized.',
     'auth/user-not-found': 'No account was found for that email.',

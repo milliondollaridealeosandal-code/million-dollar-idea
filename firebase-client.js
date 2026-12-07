@@ -1,4 +1,4 @@
-import { firebaseAuth, firebaseConfigured, app, auth, authReady as authStateReady } from './mdi-auth-core.js?v=20261029-1';
+import { firebaseAuth, firebaseConfigured, app, auth, authReady as authStateReady } from './mdi-auth-core.js?v=20261207-1';
 const { GoogleAuthProvider, GithubAuthProvider, OAuthProvider, signInWithPopup, signInWithRedirect,
   createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, EmailAuthProvider, reauthenticateWithCredential,
   updateProfile, onAuthStateChanged, signOut, getRedirectResult } = firebaseAuth;
@@ -107,8 +107,39 @@ async function fetchPublicMdiEvent(slug, countView = false) {
   const event = Object.values(snapshot.val() || {})[0];
   if (!event) throw workspaceApiError('This event is not available.', 404);
   const registered = Boolean(auth?.currentUser && (await get(databaseRef(realtimeDb, `mdiEventRegistrations/${auth.currentUser.uid}/${event.id}`))).val()?.status === 'registered');
-  const count = eventCountValue((await get(databaseRef(realtimeDb, `mdiEventCounts/${event.id}`))).val());
+  let count = 0;
+  try { count = eventCountValue((await get(databaseRef(realtimeDb, `mdiEventCounts/${event.id}`))).val()); } catch { count = 0; }
   return { event: { ...event, registrationCount: count, isFull: event.capacity != null && count >= Number(event.capacity), registered }, registered };
+}
+
+// Founder Connect talent listings (people who want to join a startup).
+export const getMyTalentListing = () => callMdiBackend('getMyTalentListing');
+export const saveTalentListing = listing => callMdiBackend('saveMdiTalentListing', listing);
+export async function listTalent() {
+  if (!cloudflareConfig.backendUrl) throw new Error('Talent listings are not available right now.');
+  let response;
+  try { response = await fetch(`${cloudflareConfig.backendUrl.replace(/\/$/, '')}/public/talent`, { cache: 'no-store' }); }
+  catch { throw new Error('Talent listings could not load. Check your connection.'); }
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw workspaceApiError(result.error || 'Talent listings could not load.', response.status);
+  return result.talent || [];
+}
+
+// Event registration without an account: free sign-up, Razorpay order and payment check.
+// The backend identifies a guest by the email they enter; signed-in visitors use their account instead.
+export async function guestEventAction(action, data) {
+  if (!cloudflareConfig.backendUrl) throw new Error('Event registration is not available right now.');
+  let response;
+  try {
+    response = await fetch(`${cloudflareConfig.backendUrl.replace(/\/$/, '')}/public/event-action`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, data }),
+    });
+  } catch (error) {
+    throw new Error('Connection issue. Check your internet and try again.');
+  }
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw workspaceApiError(result.error || 'Registration could not be completed.', response.status);
+  return result.data;
 }
 
 // ₹2 pre-registration for 20% off a future MDI subscription.
@@ -551,6 +582,9 @@ async function syncProfileToMemberships(user, profile) {
   if (Object.keys(changes).length) await update(databaseRef(realtimeDb), changes);
 }
 
+// Realtime Database reports refusals as code PERMISSION_DENIED on writes but as a plain "Permission denied" on get().
+export const isPermissionDenied = error => error?.code === 'PERMISSION_DENIED' || /permission[_ ]denied/i.test(error?.message || '');
+
 async function profileRequest(user, method = 'GET', profile) {
   if (!realtimeDatabaseConfigured || !realtimeDb) throw new Error('Firebase Realtime Database is not configured.');
   if (!user) throw new Error('Sign in before accessing your MDI profile.');
@@ -586,13 +620,29 @@ async function profileRequest(user, method = 'GET', profile) {
   const commitmentOptions = ['Equity-based','Paid','Trial','Open to discussing'];
   const commitmentValue = isFounder ? String(profile?.commitment ?? currentProfile?.commitment ?? '').trim() : '';
   const commitment = commitmentOptions.includes(commitmentValue) ? commitmentValue : '';
+  // Investor role (stored as a non-founder) and founder fundraising. Values are checked against fixed lists.
+  const moneyRanges = ['under-5l', '5-10l', '10-25l', '25-50l', '50l-1cr', '1cr-plus'];
+  const investSectorOptions = ['AI & data', 'Software & SaaS', 'Finance & fintech', 'Healthcare & biotech', 'Education & learning', 'Consumer & retail', 'Climate & energy', 'Food & agriculture', 'Media & entertainment', 'Mobility & logistics', 'Manufacturing & hardware', 'Real estate & construction', 'Professional services', 'Other'];
+  const requestedType = String(profile?.accountType ?? currentProfile?.accountType ?? '').trim();
+  const accountType = isFounder ? 'founder' : requestedType === 'investor' ? 'investor' : 'contributor';
+  const isInvestor = accountType === 'investor';
+  const seekingInvestment = isFounder && (profile?.seekingInvestment ?? currentProfile?.seekingInvestment) === true;
+  const fundingAsk = seekingInvestment ? String(profile?.fundingAsk ?? currentProfile?.fundingAsk ?? '').trim() : '';
+  const investorType = isInvestor ? String(profile?.investorType ?? currentProfile?.investorType ?? '').trim() : '';
+  const investRange = isInvestor ? String(profile?.investRange ?? currentProfile?.investRange ?? '').trim() : '';
+  const rawSectors = isInvestor ? (Array.isArray(profile?.investSectors) ? profile.investSectors : currentProfile?.investSectors || []) : [];
+  const investSectors = [...new Set(rawSectors.map(item => String(item).trim()))].filter(item => investSectorOptions.includes(item));
+  if (seekingInvestment && !moneyRanges.includes(fundingAsk)) throw new Error('Choose how much you are raising.');
+  if (isInvestor && !['angel', 'vc'].includes(investorType)) throw new Error('Choose angel investor or VC.');
+  if (isInvestor && !moneyRanges.includes(investRange)) throw new Error('Choose how much you usually invest in one startup.');
+  if (isInvestor && (investSectors.length < 1 || investSectors.length > 3)) throw new Error('Pick one to three industries you want to invest in.');
   if (!/^[a-z0-9_]{3,20}$/.test(username)) throw new Error('Username must be 3–20 characters using letters, numbers, or underscores.');
   if (displayName.length < 2 || displayName.length > 80) throw new Error('Enter your name (2–80 characters).');
   if (isFounder && (startupName.length < 2 || startupName.length > 100)) throw new Error('Enter your startup or idea name (2–100 characters).');
   if (isFounder && !['idea', 'validation', 'building', 'launch'].includes(founderStage)) throw new Error('Choose your current founder stage.');
   if (isFounder && sector.length > 60) throw new Error('Keep the startup industry under 60 characters.');
   if (isFounder && (founderCode.length < 8 || founderCode.length > 180)) throw new Error('Your unique startup code could not be created. Please retry.');
-  if (!isFounder && !skills.length && !otherSkill) throw new Error('Choose at least one skill or add another role.');
+  if (accountType === 'contributor' && !skills.length && !otherSkill) throw new Error('Choose at least one skill or add another role.');
   if (otherSkill.length > 80 || sector.length > 60 || lookingFor.length > 500 || summary.length > 500 || customerProblem.length > 500 || currentNeed.length > 300 || location.length > 100) throw new Error('Keep the role, sector, and startup listing details within their character limits.');
   if (listedInFounderConnect && !founderAttested) throw new Error('Confirm you are a founder before listing your startup.');
   if (listedInFounderConnect) {
@@ -606,6 +656,7 @@ async function profileRequest(user, method = 'GET', profile) {
     sector: isFounder ? sector : '',
     founderCode,
     listedInFounderConnect, founderAttested, lookingFor, sector, summary, customerProblem, currentNeed, location, commitment,
+    accountType, seekingInvestment, fundingAsk, investorType, investRange, investSectors,
     ...(currentProfile?.adminStartupStatus ? { adminStartupStatus: currentProfile.adminStartupStatus, adminStartupRemovedAt: currentProfile.adminStartupRemovedAt } : {}),
     ...(user.email ? { email: user.email } : {}),
     onboardingComplete: true,
@@ -619,10 +670,17 @@ async function profileRequest(user, method = 'GET', profile) {
   const oldDirectoryRef = oldUsername ? databaseRef(realtimeDb, `mdiUsernameDirectory/${oldUsername}`) : null;
   const newPublicRef = databaseRef(realtimeDb, `mdiFounderDirectory/${username}`);
   const oldPublicRef = oldUsername ? databaseRef(realtimeDb, `mdiFounderDirectory/${oldUsername}`) : null;
+  // A Founder Connect listing is only readable once its username is claimed by this user (or the founder is verified).
+  // For a username nobody has claimed yet the read is refused, but no listing can exist there, so treat it as empty.
+  const emptySnapshot = { exists: () => false, val: () => null };
+  const readListing = ref => get(ref).catch(error => {
+    if (isPermissionDenied(error)) return emptySnapshot;
+    throw error;
+  });
   const [newClaimBefore, oldClaimBefore, newDirectoryBefore, oldDirectoryBefore, newPublicBefore, oldPublicBefore] = await Promise.all([
     get(newClaimRef), oldClaimRef ? get(oldClaimRef) : Promise.resolve(null),
     get(newDirectoryRef), oldDirectoryRef ? get(oldDirectoryRef) : Promise.resolve(null),
-    get(newPublicRef), oldPublicRef && changingUsername ? get(oldPublicRef) : Promise.resolve(null)
+    readListing(newPublicRef), oldPublicRef && changingUsername ? readListing(oldPublicRef) : Promise.resolve(null)
   ]);
   const newClaimValue = newClaimBefore.val();
   if (newClaimValue && newClaimValue !== user.uid) throw workspaceApiError('That username is already taken. Try another one.', 409);
@@ -668,7 +726,7 @@ async function profileRequest(user, method = 'GET', profile) {
     } catch (rollbackError) {
       console.error('Could not restore the previous MDI profile after a failed save.', rollbackError);
     }
-    if (error?.code === 'PERMISSION_DENIED' || /permission_denied/i.test(error?.message || '')) {
+    if (isPermissionDenied(error)) {
       throw workspaceApiError('That username is already taken, or Firebase rejected one of the profile updates. Check your profile permissions and try again.', 409);
     }
     throw error;
@@ -825,7 +883,9 @@ export async function mdiDataRequest(path, method = 'GET', body) {
   }
   if (pathname === '/api/events' && method === 'GET') {
     const snap = await get(query(databaseRef(realtimeDb, 'mdiPublicEvents'), orderByChild('status'), equalTo('published')));
-    const events = await Promise.all(asObjects(snap).map(async event => ({ ...event, registrationCount: eventCountValue((await get(databaseRef(realtimeDb, `mdiEventCounts/${event.id}`))).val()) })));
+    // A counter that can't be read (for example older live rules) must not hide the events themselves.
+    const readCount = async id => { try { return eventCountValue((await get(databaseRef(realtimeDb, `mdiEventCounts/${id}`))).val()); } catch { return 0; } };
+    const events = await Promise.all(asObjects(snap).map(async event => ({ ...event, registrationCount: await readCount(event.id) })));
     if (url.searchParams.get('mine') === '1' && user) {
       const regs = (await get(databaseRef(realtimeDb, `mdiEventRegistrations/${user.uid}`))).val() || {};
       return { events: events.filter(event => regs[event.id]?.status === 'registered').map(event => ({ ...event, registered: true })) };
@@ -838,7 +898,8 @@ export async function mdiDataRequest(path, method = 'GET', body) {
   }
   if (pathname.startsWith('/api/admin/')) {
     requireSignedIn();
-    const eventPath = /^\/api\/admin\/events(?:\/([A-Za-z0-9_-]+)(?:\/(publish|cancel|complete|registrations|broadcast|stats|refund-decision))?)?$/.exec(pathname);
+    if (pathname === '/api/admin/overview' && method === 'GET') return callMdiBackend('adminOverview');
+    const eventPath = /^\/api\/admin\/events(?:\/([A-Za-z0-9_-]+)(?:\/(publish|cancel|complete|registrations|broadcast|stats|refund-decision|checkin))?)?$/.exec(pathname);
     if (eventPath) {
       const [, eventId = '', suffix = ''] = eventPath;
       if (!eventId && method === 'GET') return callMdiBackend('adminListEvents');
@@ -849,6 +910,7 @@ export async function mdiDataRequest(path, method = 'GET', body) {
       if (eventId && suffix === 'broadcast' && method === 'POST') return callMdiBackend('adminEventAction', { ...data, eventId, operation: 'broadcast' });
       if (eventId && suffix === 'stats' && method === 'GET') return callMdiBackend('adminEventAction', { eventId, operation: 'stats' });
       if (eventId && suffix === 'refund-decision' && method === 'POST') return callMdiBackend('adminEventAction', { ...data, eventId, operation: 'refund_decision' });
+      if (eventId && suffix === 'checkin' && method === 'POST') return callMdiBackend('adminEventAction', { ...data, eventId, operation: 'checkin' });
       if (eventId && !suffix && method === 'DELETE') return callMdiBackend('adminEventAction', { eventId, operation: 'delete' });
       throw serviceError('This event action is not available.', 404);
     }
@@ -1023,6 +1085,26 @@ export async function isVerifiedFounder(uid) {
 export async function submitFounderVerification(details) {
   requireSignedIn();
   return callMdiBackend('submitMdiFounderVerification', details);
+}
+
+export async function sendTalentIntro(username, role, message) {
+  requireSignedIn();
+  return callMdiBackend('sendMdiTalentIntro', { username, role, message });
+}
+
+export async function listTalentIntros() {
+  requireSignedIn();
+  return callMdiBackend('listMdiTalentIntros');
+}
+
+export async function respondTalentIntro(introId, accept, reply = '') {
+  requireSignedIn();
+  return callMdiBackend('respondMdiTalentIntro', { introId, accept, reply });
+}
+
+export async function adminTalentAction(operation, data = {}) {
+  requireSignedIn();
+  return callMdiBackend('adminTalentAction', { ...data, operation });
 }
 
 export async function adminListFounderVerifications(status = 'pending') {
@@ -1368,3 +1450,16 @@ export async function saveWorkspace(ref, data) {
   ref.updatedAt = result.updatedAt;
   ref.baseData = result.data;
 }
+
+// ---------- Idea validation (scored server-side by the MDI Worker) ----------
+
+async function ideaAction(action, data = {}) {
+  await authReady;
+  if (!auth?.currentUser) throw new Error('Sign in to validate your idea.');
+  return callMdiBackend(action, data);
+}
+
+export const evaluateMdiIdea = idea => ideaAction('evaluateMdiIdea', idea);
+export const listMdiIdeaValidations = () => ideaAction('listMdiIdeaValidations');
+export const createMdiIdeaCreditOrder = () => ideaAction('createMdiIdeaCreditOrder');
+export const verifyMdiIdeaCreditPayment = proof => ideaAction('verifyMdiIdeaCreditPayment', proof);

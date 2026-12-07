@@ -40,6 +40,9 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
     lazy var orchestrator = Orchestrator(store: store, registry: registry) { [weak self] event in self?.emit(event) }
     lazy var setup = AgentSetup(store: store, registry: registry)
     lazy var uploads = Uploads(root: store.root)
+    @MainActor lazy var voice = VoiceEngine { [weak self] event in self?.emit(event) }
+    /// Self-test: voice mode never opens the real microphone; the test feeds speech events with testVoiceEvent.
+    static let fakeVoice = testMode && ProcessInfo.processInfo.environment["RELAY_TEST_VOICE"] == "fake"
 
     /// First name for greetings, from the Mac account.
     static var firstName: String {
@@ -73,37 +76,74 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
     @MainActor
     func openPreview(threadId: String, path: String?, url: String?) throws {
         let shots = store.root.appendingPathComponent("previews/\(threadId)", isDirectory: true)
-        let onComment: (PreviewComment) -> Void = { [weak self] comment in
-            do { try self?.orchestrator.addComment(threadId, comment) }
-            catch { self?.emit(["type": "saveError", "threadId": threadId, "message": error.localizedDescription]) }
-        }
-        var controller: PreviewController
+        guard let thread = orchestrator.thread(threadId) else { throw BridgeError("That task no longer exists.") }
+        let file: URL?, web: URL?, folder: URL
         if let path, !path.isEmpty {
-            let file = URL(fileURLWithPath: path).resolvingSymlinksInPath()
-            guard ["html", "htm"].contains(file.pathExtension.lowercased()), FileManager.default.fileExists(atPath: file.path) else {
-                throw BridgeError("Relay can preview .html files. That file isn't one, or it's gone.")
-            }
-            guard let folder = orchestrator.workingFolder(of: threadId, containing: file) else {
-                throw BridgeError("Relay only previews files inside this task's working folder.")
-            }
-            controller = PreviewController(threadId: threadId, file: file, readAccess: folder, url: nil, shotsDir: shots, onComment: onComment, onClose: {})
-        } else if let raw = url, let web = URL(string: raw), ["http", "https"].contains(web.scheme ?? ""),
-                  ["localhost", "127.0.0.1", "::1", "[::1]"].contains(web.host ?? "") {
-            controller = PreviewController(threadId: threadId, file: nil, readAccess: nil, url: web, shotsDir: shots, onComment: onComment, onClose: {})
-        } else {
-            throw BridgeError("Give a page from this task, or a local address like http://localhost:3000.")
-        }
+            let chosen = URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL
+            guard ["html", "htm"].contains(chosen.pathExtension.lowercased()), FileManager.default.fileExists(atPath: chosen.path) else { throw BridgeError("Relay can preview .html files. That file isn't one, or it's gone.") }
+            guard let root = orchestrator.workingFolder(of: threadId, containing: chosen) else { throw BridgeError("Relay only previews files inside this task's working folder.") }
+            file = chosen; web = nil; folder = root
+        } else if let raw = url, let chosen = URL(string: raw), ["http", "https"].contains(chosen.scheme ?? ""),
+                  ["localhost", "127.0.0.1", "::1", "[::1]"].contains(chosen.host ?? ""), chosen.user == nil, chosen.password == nil,
+                  let path = thread.runs.last?.workingFolder {
+            file = nil; web = chosen; folder = URL(fileURLWithPath: Orchestrator.canonical(path))
+        } else { throw BridgeError("Give a page from this task, or a local address like http://localhost:3000 with a recorded source folder.") }
+        let target = file?.path ?? web!.absoluteString
+        let originalPermission = thread.runs.last(where: { $0.workingFolder.map(Orchestrator.canonical) == folder.path })?.permission ?? "read"
+        let controller = PreviewController(threadId: threadId, file: file, readAccess: file == nil ? nil : folder, url: web, workingFolder: folder.path, shotsDir: shots,
+            onComment: { [weak self] comment in guard let self else { throw BridgeError("Relay closed.") }; try self.orchestrator.addComment(threadId, comment) },
+            onUpdate: { [weak self] id, note in guard let self else { throw BridgeError("Relay closed.") }; try self.orchestrator.updateComment(threadId, id, note: note) },
+            onDelete: { [weak self] id in guard let self else { throw BridgeError("Relay closed.") }; try self.orchestrator.deleteComment(threadId, id) },
+            onState: { [weak self] in
+                guard let self else { throw BridgeError("Relay closed.") }
+                let agents = await self.registry.freshStatuses().filter { $0.ready && $0.canRun && AgentRegistry.capabilities($0.id).contains("files") }
+                // Read the queue after the async detection, so completion cannot be overwritten by an old Applying snapshot.
+                guard let task = self.orchestrator.thread(threadId) else { throw BridgeError("That task no longer exists.") }
+                return PreviewEditorState(comments: task.comments ?? [], agents: agents.map { PreviewAgentChoice(id: $0.id, name: $0.name) }, permission: originalPermission)
+            },
+            onApply: { [weak self] ids, agent, permission in
+                guard let self else { throw BridgeError("Relay closed.") }
+                return try await self.applyPreviewChanges(threadId: threadId, ids: ids, agent: agent, permission: permission, expectedTarget: target, expectedFolder: folder.path)
+            }, onStop: { [weak self] id in self?.orchestrator.stop(runId: id) }, onClose: {})
         previews[threadId, default: []].append(controller)
         controller.show()
     }
 
-    /// When a run in a task finishes, open previews of that task reload, so the user sees the changes.
+    /// Runs are pinned to the preview's own task and source folder. No composer globals are consulted.
+    @MainActor
+    func applyPreviewChanges(threadId: String, ids: [String], agent: String, permission: String, expectedTarget: String? = nil, expectedFolder: String? = nil) async throws -> String {
+        try PreviewChanges.requireWritable(permission)
+        let context = try orchestrator.previewChangesContext(threadId, ids: ids)
+        if let expectedTarget, context.target != expectedTarget { throw BridgeError("Those requests belong to another preview.") }
+        if let expectedFolder, context.folder != Orchestrator.canonical(expectedFolder) { throw BridgeError("The preview's pinned folder changed. Reopen it before applying.") }
+        guard let recorded = orchestrator.thread(threadId)?.runs.last(where: { $0.workingFolder.map(Orchestrator.canonical) == context.folder }) else { throw BridgeError("The source folder is no longer recorded in this task.") }
+        let statuses = await registry.freshStatuses()
+        guard let choice = statuses.first(where: { $0.id == agent }), choice.ready, choice.canRun, AgentRegistry.capabilities(agent).contains("files") else { throw BridgeError("Choose a connected coding agent that can edit local files.") }
+        // Re-resolve after the async status check, before atomically reserving requests in start().
+        let latest = try orchestrator.previewChangesContext(threadId, ids: ids)
+        guard latest.target == context.target, latest.folder == context.folder else { throw BridgeError("The selected requests changed. Refresh the queue.") }
+        let request = try orchestrator.commentsBrief(threadId, ids)
+        var config = recorded.config ?? .empty
+        config.threadId = threadId; config.mode = "code"; config.brief = request.brief
+        config.projectPath = context.folder; config.permission = permission; config.reviewPlan = false; config.planner = "none"
+        config.readyAgents = [agent]; config.profiles = config.profiles.filter { $0.id == agent }
+        config.workflow = nil; config.fallbackPlan = [PlanStep(agent: agent, role: "Preview editor", instruction: "Apply each numbered preview request to the existing source files. Verify the changed page and report any request you could not complete.", needs: ["files"])]
+        config.allowDelegation = false; config.handoffVia = nil; config.uploads = nil; config.attachments = request.attachments
+        let shotsRoot = Orchestrator.canonical(store.root.appendingPathComponent("previews/\(threadId)").path)
+        guard request.attachments.allSatisfy({ Orchestrator.canonical($0).hasPrefix(shotsRoot + "/") && FileManager.default.fileExists(atPath: $0) }) else { throw BridgeError("A preview screenshot is outside this task's screenshot folder.") }
+        try RunValidation.check(config, statuses: statuses)
+        let result = try orchestrator.start(config, previewCommentIDs: ids)
+        return result["runId"] as! String
+    }
+
     func watchRunsForPreviews() {
         NotificationCenter.default.addObserver(forName: .relayRunFinished, object: nil, queue: .main) { [weak self] note in
             guard let threadId = note.userInfo?["threadId"] as? String else { return }
             MainActor.assumeIsolated {
-                self?.previews[threadId] = self?.previews[threadId]?.filter { $0.window.isVisible }
-                self?.previews[threadId]?.forEach { $0.reload() }
+                guard let self, let runId = note.userInfo?["runId"] as? String,
+                      let run = self.orchestrator.thread(threadId)?.runs.first(where: { $0.id == runId }) else { return }
+                self.previews[threadId] = self.previews[threadId]?.filter { $0.window.isVisible }
+                self.previews[threadId]?.forEach { $0.runFinished(run) }
             }
         }
     }
@@ -161,6 +201,9 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
         guard let data = try? JSONSerialization.data(withJSONObject: event),
               let json = String(data: data, encoding: .utf8) else { return }
         DispatchQueue.main.async { [weak self] in
+            if event["type"] as? String == "thread", let task = event["thread"] as? [String: Any], let id = task["id"] as? String {
+                MainActor.assumeIsolated { self?.previews[id]?.forEach { $0.refresh() } }
+            }
             self?.webView?.evaluateJavaScript("window.relay && window.relay._emit(\(json))", completionHandler: nil)
         }
     }
@@ -343,6 +386,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
         case "deleteAllData":
             setup.cancelTests()
             await orchestrator.deleteAll { self.store.deleteEverything() }
+            Keychain.delete(ManusAPI.keychainAccount)
             CustomAgents.shared.deleteAll()
             ConnectionChecks.shared.clear()
             return true
@@ -398,6 +442,70 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
             try? FileManager.default.removeItem(at: dir)
             try FileManager.default.moveItem(at: bak, to: dir)
             return true
+        case "optimizerChoices":
+            return EncodableBox(await PromptOptimizer.choices(registry: registry))
+        case "optimizePrompt":
+            guard let prompt = p["prompt"] as? String, let optimizer = p["optimizer"] as? String else { throw BridgeError("Missing prompt or optimizer.") }
+            return EncodableBox(try await PromptOptimizer.optimize(prompt: prompt, optimizer: optimizer, model: p["model"] as? String, registry: registry))
+        case "connectManus":
+            // The user pastes their own key. Relay checks it with Manus (no task, no credits), then keeps it in the Keychain.
+            guard let raw = p["apiKey"] as? String else { throw BridgeError("Paste your Manus API key.") }
+            let key = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard key.count >= 16, key.count <= 400, !key.contains(where: { $0.isWhitespace }) else { throw BridgeError("That doesn't look like a Manus API key.") }
+            let me = try await ManusAPI.whoAmI(key: key)
+            try Keychain.set(key, account: ManusAPI.keychainAccount)
+            ConnectionChecks.shared.setMeta("manus", ["name": me.name ?? "", "email": me.email ?? ""])
+            return ["connected": true, "name": me.name ?? "", "email": me.email ?? ""]
+        case "disconnectManus":
+            Keychain.delete(ManusAPI.keychainAccount)
+            ConnectionChecks.shared.setMeta("manus", [:])
+            return true
+        case "voiceStatus":
+            if Bridge.fakeVoice { return ["available": true, "micPermission": "granted", "speechPermission": "granted", "onDevice": true, "listening": false, "speaking": false, "locale": "en_US"] }
+            return voice.status(locale: p["locale"] as? String)
+        case "voiceStart":
+            if Bridge.fakeVoice { emit(["type": "voice", "event": "state", "state": "listening", "onDevice": true]); return true }
+            try await voice.start(locale: p["locale"] as? String)
+            return true
+        case "voiceStop":
+            if Bridge.fakeVoice { emit(["type": "voice", "event": "state", "state": "idle"]); return true }
+            voice.stop()
+            return true
+        case "voiceSpeak":
+            guard let text = p["text"] as? String else { throw BridgeError("Nothing to say.") }
+            if Bridge.fakeVoice {
+                Bridge.testLog("VOICE SPEAK: \(VoiceEngine.speakable(text).prefix(200))")
+                emit(["type": "voice", "event": "state", "state": "speaking"])
+                for (k, hz) in [180.0, 220, 160, 240, 0].enumerated() {   // a short fake reply that rises and falls
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08 * Double(k)) { [weak self] in
+                        self?.emit(VoiceEngine.levelEvent(level: hz > 0 ? 0.7 : 0, pitch: Float(hz), source: "assistant"))
+                    }
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.emit(["type": "voice", "event": "state", "state": "idle", "spoke": true]) }
+                return true
+            }
+            try voice.speak(text, locale: p["locale"] as? String)
+            return true
+        case "voiceStopSpeaking":
+            if Bridge.fakeVoice { emit(["type": "voice", "event": "state", "state": "idle"]); return true }
+            voice.stopSpeaking()
+            return true
+        case "voiceOpenSettings":
+            VoiceEngine.openSettings(p["pane"] as? String ?? "microphone")
+            return true
+        case "testVoiceEvent" where Bridge.testMode:
+            var event: [String: Any] = ["type": "voice"]
+            for key in ["event", "text", "state", "message"] { if let v = p[key] as? String { event[key] = v } }
+            if let level = p["level"] as? Double { event["level"] = level }
+            emit(event)
+            return true
+        case "testPitch" where Bridge.testMode:
+            // A pure tone through the real pitch detector.
+            let hz = p["hz"] as? Double ?? 200, rate = 48_000.0
+            let samples = (0..<2048).map { Float(sin(2 * Double.pi * hz * Double($0) / rate)) * 0.5 }
+            return ["hz": Double(VoiceEngine.pitch(samples: samples, rate: Float(rate)))]
+        case "testSpeakable" where Bridge.testMode:
+            return VoiceEngine.speakable(p["text"] as? String ?? "")
         case "pickFiles":
             // The native file picker: the page never sees file paths it wasn't given.
             let panel = NSOpenPanel()
@@ -437,6 +545,13 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
             guard let threadId = p["threadId"] as? String, orchestrator.thread(threadId) != nil else { throw BridgeError("That task no longer exists.") }
             try openPreview(threadId: threadId, path: p["path"] as? String, url: p["url"] as? String)
             return true
+        case "applyPreviewChanges":
+            guard let threadId = p["threadId"] as? String, let ids = p["ids"] as? [String], let agent = p["agent"] as? String, let permission = p["permission"] as? String else { throw BridgeError("Missing preview change settings.") }
+            return ["runId": try await applyPreviewChanges(threadId: threadId, ids: ids, agent: agent, permission: permission)]
+        case "updateComment":
+            guard let threadId = p["threadId"] as? String, let id = p["id"] as? String, let note = p["note"] as? String else { throw BridgeError("Missing preview request.") }
+            try orchestrator.updateComment(threadId, id, note: note)
+            return true
         case "deleteComment":
             guard let threadId = p["threadId"] as? String, let id = p["id"] as? String else { throw BridgeError("Missing comment.") }
             try orchestrator.deleteComment(threadId, id)
@@ -444,7 +559,8 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
         case "commentsBrief":
             guard let threadId = p["threadId"] as? String, let ids = p["ids"] as? [String] else { throw BridgeError("Missing comments.") }
             let result = try orchestrator.commentsBrief(threadId, ids)
-            return ["brief": result.brief, "attachments": result.attachments]
+            let context = try orchestrator.previewChangesContext(threadId, ids: ids)
+            return ["brief": result.brief, "attachments": result.attachments, "folder": context.folder, "permission": context.permission, "target": context.target]
         case "markCommentsSent":
             guard let threadId = p["threadId"] as? String, let ids = p["ids"] as? [String], let runId = p["runId"] as? String else { throw BridgeError("Missing comments.") }
             try orchestrator.markCommentsSent(threadId, ids, runId: runId)
@@ -473,7 +589,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
         case "testFileInfo" where Bridge.testMode:
             guard let path = p["path"] as? String, path.hasPrefix("/") else { throw BridgeError("Bad test path.") }
             guard let attrs = try? FileManager.default.attributesOfItem(atPath: path) else { return ["exists": false] }
-            let text = (attrs[.size] as? Int ?? 0) < 200_000 ? (try? String(contentsOfFile: path, encoding: .utf8)) : nil
+            let text = (attrs[.size] as? Int ?? 0) < 8_000_000 ? (try? String(contentsOfFile: path, encoding: .utf8)) : nil
             return ["exists": true, "size": attrs[.size] as? Int ?? 0, "mtime": (attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0, "text": text ?? ""]
         case "testPidAlive" where Bridge.testMode:
             guard let pid = p["pid"] as? Int, pid > 1 else { throw BridgeError("Bad pid.") }
@@ -533,7 +649,7 @@ enum AccountWatch {
         Provider(agent: "gemini", provider: "Google", account: "Google account", via: "Gemini CLI · free with a Google account"),
         Provider(agent: "handoff:chatgpt", provider: "OpenAI", account: "ChatGPT app", via: "Desktop app · copy and paste"),
         Provider(agent: "handoff:claude", provider: "Anthropic", account: "Claude app", via: "Desktop app · copy and paste"),
-        Provider(agent: "handoff:manus", provider: "Manus", account: "Manus app", via: "Desktop app · copy and paste"),
+        Provider(agent: "manus", provider: "Manus", account: "Manus account", via: "Manus API key · uses your Manus credits"),
     ]
 }
 
@@ -559,6 +675,17 @@ enum RunValidation {
             // Where Relay can't limit an agent at all, a prompt rule isn't enough: the user has to allow it explicitly.
             if a.kind != "app", a.access?[p.permission]?.enforcement == "none", !(p.unrestrictedGrants ?? []).contains(id) {
                 throw BridgeError("Relay can't limit what \(a.name) does at “\(p.permission == "read" ? "Read only" : p.permission == "edit" ? "Edit files" : "Run commands")”. Allow it on its card in Connected agents, or take it out of the team.")
+            }
+        }
+        // Desktop apps run through a connected agent: that agent must be one Relay allows for the app, and ready.
+        for (app, via) in p.handoffVia ?? [:] where p.readyAgents.contains(app) {
+            guard Orchestrator.viaChoices[app]?.contains(via) == true else { throw BridgeError("\(AgentRegistry.displayName(app)) can't run through \(AgentRegistry.displayName(via)).") }
+            guard let v = statuses.first(where: { $0.id == via }), v.ready else {
+                throw BridgeError("\(AgentRegistry.displayName(app)) is set to run through \(AgentRegistry.displayName(via)), which isn't connected. Connect it, or switch that off on the app's card.")
+            }
+            if app == "handoff:cardboard" {
+                guard Executables.find("cb") ?? Executables.find("cardboard") != nil else { throw BridgeError("Cardboard's agent tools aren't installed. In Cardboard choose File › Install Agent Tools…") }
+                guard p.permission != "read" else { throw BridgeError("Editing a Cardboard project changes it, so it needs Edit files or Run commands access.") }
             }
         }
         for profile in p.profiles where p.readyAgents.contains(profile.id) {

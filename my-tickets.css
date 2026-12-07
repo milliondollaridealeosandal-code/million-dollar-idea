@@ -38,3 +38,7 @@
 .ticket-dialog-actions{display:flex;justify-content:flex-end;gap:8px}
 .ticket-toast{position:fixed;right:20px;bottom:20px;z-index:20;padding:13px 17px;border:1px solid rgba(183,255,63,.3);border-radius:12px;background:#1c2118;color:#eef2e8;font-size:13px;opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none}.ticket-toast.visible{opacity:1;transform:none}
 @media(max-width:760px){.tickets-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.ticket-card{grid-template-columns:1fr}.ticket-actions{align-items:flex-start;flex-direction:row;flex-wrap:wrap}}
+.ticket-code{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin:0 0 12px;padding:12px 14px;border:1px dashed rgba(183,255,63,.45);border-radius:12px;background:rgba(183,255,63,.06)}
+.ticket-code span{flex-basis:100%;color:#a7b0a1;font:10px 'DM Mono',monospace;letter-spacing:.12em}
+.ticket-code strong{color:#d9ff9a;font:700 22px/1 'DM Mono',monospace;letter-spacing:.08em}
+.ticket-code em{color:#b7ff3f;font-style:normal;font-size:13px;font-weight:700}

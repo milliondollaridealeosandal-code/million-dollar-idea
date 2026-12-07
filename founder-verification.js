@@ -8,7 +8,7 @@ const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp
 const day = value => value ? new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(Number(value))) : '';
 
 const STATUS = {
-  none: { label: 'NOT VERIFIED', tone: 'is-muted', title: 'Get verified to go live on Founder Connect', copy: 'Only MDI-verified founders appear on Founder Connect and can add applicants to their team. Share a few details and an MDI admin will review them.' },
+  none: { label: 'NOT VERIFIED', tone: 'is-muted', title: 'Get verified to go live on Founder Connect', copy: 'Only MDI-verified founders appear on Founder Connect and can add applicants to their team. Share your startup’s Instagram and a few details, and an MDI admin will review them.' },
   pending: { label: 'IN REVIEW', tone: 'is-wait', title: 'Your verification is with MDI', copy: 'An MDI admin is reviewing your details. You will get a notification and an email when there is a decision. Your listing stays hidden until then.' },
   approved: { label: 'VERIFIED FOUNDER', tone: 'is-good', title: 'You are a verified founder', copy: 'Your Founder Connect listing is visible (when listing is turned on) and you can add applicants to your team.' },
   rejected: { label: 'NEEDS MORE DETAIL', tone: 'is-bad', title: 'MDI could not verify you yet', copy: 'Update your details using the note below and submit again.' },
@@ -22,7 +22,8 @@ function formHtml(profile, record) {
     <div class="form-grid">
       <label for="verifyStartup">Startup name<input id="verifyStartup" name="startupName" required minlength="2" maxlength="100" value="${startup}" /></label>
       <label for="verifyRole">Your founding role<select id="verifyRole" name="role" required><option value="">Choose one</option>${ROLES.map(role => `<option ${record?.role === role ? 'selected' : ''}>${role}</option>`).join('')}</select></label>
-      <label for="verifyLinkedin">LinkedIn profile<input id="verifyLinkedin" name="linkedinUrl" type="url" inputmode="url" required placeholder="https://www.linkedin.com/in/your-name" value="${value('linkedinUrl')}" /><small>Shows you are a real person connected to the startup.</small></label>
+      <label for="verifyInstagram">Startup's Instagram handle<input id="verifyInstagram" name="instagramHandle" required autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="@yourstartup" value="${record?.instagramHandle ? '@' + esc(record.instagramHandle) : ''}" /><small>Your startup's own Instagram account, so MDI can see it's a real, active startup.</small></label>
+      <label for="verifyLinkedin">Your LinkedIn profile <span class="optional">(optional)</span><input id="verifyLinkedin" name="linkedinUrl" type="url" inputmode="url" placeholder="https://www.linkedin.com/in/your-name" value="${value('linkedinUrl')}" /></label>
       <label for="verifyWebsite">Startup website <span class="optional">(optional)</span><input id="verifyWebsite" name="websiteUrl" type="url" inputmode="url" placeholder="https://yourstartup.com" value="${value('websiteUrl')}" /></label>
       <label for="verifyRegistration">Company registration number <span class="optional">(optional)</span><input id="verifyRegistration" name="registrationId" maxlength="40" autocapitalize="characters" placeholder="CIN, LLPIN, Udyam, or GST number" value="${value('registrationId')}" /><small>Only MDI admins see this. Do not upload ID documents.</small></label>
       <label class="form-wide" for="verifyNote">How did you start this company?<textarea id="verifyNote" name="note" required minlength="40" maxlength="800" rows="4" placeholder="When you started, what you have built so far, and who else is on the founding team.">${value('note')}</textarea><small><span id="verifyNoteCount">0</span> / 800 · at least 40 characters</small></label>
@@ -61,7 +62,9 @@ function render(container, profile, record) {
     const fail = (message, field) => { status.textContent = message; status.classList.add('is-error'); if (field) form.elements[field]?.focus(); };
     if (String(data.startupName || '').trim().length < 2) return fail('Enter your startup name.', 'startupName');
     if (!data.role) return fail('Choose your founding role.', 'role');
-    if (!/^https:\/\/([a-z0-9-]+\.)*linkedin\.com\//i.test(String(data.linkedinUrl || '').trim())) return fail('Add your LinkedIn profile link (https://www.linkedin.com/…).', 'linkedinUrl');
+    const insta = String(data.instagramHandle || '').trim().replace(/^(?:https?:\/\/)?(?:www\.|m\.)?instagram\.com\//i, '').replace(/[/?#].*$/, '').replace(/^@+/, '');
+    if (!/^[A-Za-z0-9._]{1,30}$/.test(insta)) return fail("Add your startup's Instagram handle, like @yourstartup.", 'instagramHandle');
+    if (data.linkedinUrl && !/^https:\/\/([a-z0-9-]+\.)*linkedin\.com\//i.test(String(data.linkedinUrl).trim())) return fail('The LinkedIn link must start with https://www.linkedin.com/ (or leave it empty).', 'linkedinUrl');
     if (data.websiteUrl && !/^https:\/\//i.test(String(data.websiteUrl).trim())) return fail('The website link must start with https://.', 'websiteUrl');
     if (String(data.note || '').trim().length < 40) return fail('Tell MDI how you started the company in at least 40 characters.', 'note');
     if (!form.elements.attested.checked) return fail('Confirm the details are true before submitting.', 'attested');

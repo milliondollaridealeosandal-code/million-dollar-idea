@@ -1,4 +1,4 @@
-// Home page: a 3D preview of the real events page, plus live 20%-off plan prices.
+// Home page: a 3D preview of the real events page.
 // Reads only public data (published events and the plan catalog).
 const stage = document.getElementById('homeEvStage');
 const grid = document.getElementById('homeEvGrid');
@@ -92,24 +92,39 @@ if (stage && grid && cards) {
   render(examples(), false);
 }
 
-// Load live events and plan prices from the public catalog.
-import('./firebase-client.js?v=20261120-3').then(client => {
+function setNextNote(title, detail) {
+  if (nextNode) nextNode.innerHTML = `<span class="home-next-label">NEXT EVENT</span><strong>${esc(title)}</strong><small>${esc(detail)}</small>`;
+}
+
+// Load live events.
+import('./firebase-client.js?v=20261121-1').then(client => {
   if (stage && grid && cards) {
     (client.firebaseDataConfigured ? client.mdiDataRequest('/api/events') : Promise.resolve({ events: [] }))
-      .then(result => { const events = (result.events || []).filter(e => e.status === 'published'); if (events.some(e => Date.parse(e.endDatetime) > Date.now())) render(events, true); })
-      .catch(() => {});
-  }
-  const plansNode = document.getElementById('homeOfferPlans');
-  if (plansNode && client.subscribePlanCatalog) {
-    client.subscribePlanCatalog(catalog => {
-      const order = ['builder', 'builder-pro', 'startup', 'startup-pro'];
-      const rows = order.map(code => ({ code, ...(catalog?.[code] || {}) })).filter(plan => plan.enabled !== false && Number(plan.priceInr) > 0);
-      if (!rows.length) return;
-      plansNode.innerHTML = rows.map(plan => {
-        const price = Number(plan.priceInr);
-        const offer = Math.round(price * 0.8);
-        return `<li${plan.code === 'startup' ? ' class="is-popular"' : ''}><span>${esc(plan.name || plan.code)}${plan.code === 'startup' ? ' <em>Popular</em>' : ''}</span><s>${esc(inr(price))}</s><b>${esc(inr(offer))}</b><small>save ${esc(inr(price - offer))}</small></li>`;
-      }).join('');
-    }, () => {});
+      .then(result => {
+        const events = (result.events || []).filter(e => e.status === 'published');
+        if (events.some(e => Date.parse(e.endDatetime) > Date.now())) render(events, true);
+        else setNextNote('No upcoming events right now', 'New dates will appear here when they are published. The preview shows the kind of events MDI hosts.');
+      })
+      .catch(() => setNextNote('Live events could not be loaded', 'See the Events page for the latest dates. The preview shows example events.'));
   }
 }).catch(() => {});
+
+// Phones: a slim "Create free account" bar after the hero, hidden again near the closing call to action.
+(() => {
+  const bar = document.getElementById('homeStickyCta');
+  const finalCta = document.getElementById('start');
+  if (!bar || !finalCta || !window.matchMedia('(max-width: 760px)').matches) return;
+  let signedIn = false;
+  import('./firebase-client.js?v=20261121-2').then(client => client.subscribeAuth?.(user => { signedIn = Boolean(user); update(); })).catch(() => {});
+  let finalVisible = false;
+  const update = () => {
+    const show = !signedIn && !finalVisible && window.scrollY > window.innerHeight * 0.9;
+    bar.hidden = false;
+    bar.classList.toggle('is-shown', show);
+    bar.setAttribute('aria-hidden', String(!show));
+    bar.querySelectorAll('a').forEach(a => { a.tabIndex = show ? 0 : -1; });
+  };
+  if ('IntersectionObserver' in window) new IntersectionObserver(entries => { finalVisible = entries.some(e => e.isIntersecting); update(); }).observe(finalCta);
+  window.addEventListener('scroll', update, { passive: true });
+  update();
+})();

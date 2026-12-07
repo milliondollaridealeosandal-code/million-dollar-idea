@@ -1,0 +1,60 @@
+/* About page: team cards */
+.about-team .about-people { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.about-team .about-people article {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-height: 190px;
+  padding: 22px;
+  overflow: hidden;
+  border: 1px solid rgba(226, 233, 220, .13);
+  border-radius: 20px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .035), rgba(255, 255, 255, .008));
+  transition: border-color .25s ease, transform .25s ease;
+}
+.about-team .about-people article::before {
+  content: "";
+  position: absolute;
+  top: -70px;
+  right: -60px;
+  width: 190px;
+  height: 190px;
+  border-radius: 50%;
+  background: var(--tone, #c5f277);
+  opacity: .08;
+  filter: blur(40px);
+  pointer-events: none;
+}
+.about-team .about-people article:hover { border-color: color-mix(in srgb, var(--tone, #c5f277) 45%, transparent); transform: translateY(-2px); }
+.about-person-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.about-avatar {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  background: var(--tone, #c5f277);
+  color: #141a10;
+  font: 700 16px 'DM Sans', system-ui, sans-serif;
+  letter-spacing: .02em;
+  box-shadow: 0 10px 26px -10px var(--tone, #c5f277), inset 0 1px rgba(255, 255, 255, .45);
+}
+.about-team .about-people h3 { margin: 0; color: #eef2e8; font-size: 19px; line-height: 1.25; letter-spacing: -.03em; }
+.about-roles { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0 !important; }
+.about-roles i {
+  padding: 5px 10px;
+  border: 1px solid color-mix(in srgb, var(--tone, #c5f277) 35%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tone, #c5f277) 9%, transparent);
+  color: #dfe6d8;
+  font-style: normal;
+  font-size: 12px;
+}
+@media (max-width: 560px) {
+  .about-team .about-people { grid-template-columns: 1fr; gap: 10px; }
+  .about-team .about-people article { min-height: 0; padding: 18px; }
+  .about-person-top { margin-bottom: 10px; }
+  .about-avatar { width: 46px; height: 46px; border-radius: 14px; font-size: 15px; }
+}
+@media (prefers-reduced-motion: reduce) { .about-team .about-people article { transition: none; } }

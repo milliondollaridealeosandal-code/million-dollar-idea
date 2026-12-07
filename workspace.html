@@ -1,84 +1,41 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <script src="canonical-origin.js?v=20261029-1"></script>
-
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="theme-color" content="#11120f" />
-  <title>Founder Workspace | MILLION DOLLAR IDEA</title>
-    <meta name="description" content="Work with your startup team on private tasks, projects, meetings, research, and messages in MILLION DOLLAR IDEA." />
-    <meta name="robots" content="noindex,nofollow" />
-    <link rel="icon" type="image/svg+xml" href="/mdi-logo.svg" />
-  
-  <link rel="stylesheet" href="workspace.css?v=20261119-2" />
-  <link rel="stylesheet" href="messages.css?v=20261024-1" />
-  <link rel="stylesheet" href="site-theme.css?v=20261024-5" />
-  <script type="module" src="mdi-access.js?v=20261119-1"></script>
-  </head>
-<body data-member-gate="required">
-  <main class="workspace-loading" id="workspaceLoading" role="status" aria-live="polite">
-    <div class="loading-card"><span class="loading-mark" aria-hidden="true"><i></i><i></i><i></i></span><p class="mini-label">MILLION DOLLAR IDEA / WORKSPACE</p><h1>Getting your workspace ready<span>.</span></h1><div class="loading-track" aria-hidden="true"><i></i></div><p class="loading-caption">Checking your sign-in and loading your founder space.</p></div>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0b0d0a">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Workspace is coming soon | MILLION DOLLAR IDEA</title>
+  <link rel="icon" href="/favicon.ico" sizes="48x48" /><link rel="icon" type="image/svg+xml" href="/mdi-icon.svg" /><link rel="icon" type="image/png" sizes="96x96" href="/favicon-96.png" /><link rel="apple-touch-icon" href="/apple-touch-icon.png" /><link rel="manifest" href="/site.webmanifest" />
+  <!-- The workspace is switched off for now. The full app is kept in workspace-app/ and its data stays on the Pi. -->
+  <style>
+    :root{color-scheme:dark}
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:radial-gradient(circle at 30% 20%,rgba(185,255,59,.08),transparent 45%),#0b0d0a;color:#dce1d5;font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Arial,sans-serif}
+    main{width:min(560px,100%)}
+    .brand{display:inline-flex;align-items:center;gap:10px;color:#dce1d5;text-decoration:none;font-weight:700;font-size:12px;letter-spacing:.06em;line-height:1.1}
+    .brand b{color:#b9ff3b}
+    .brand img{width:28px;height:28px}
+    .code{margin:48px 0 6px;color:#b9ff3b;font:600 13px/1 ui-monospace,"DM Mono",Menlo,monospace;letter-spacing:.14em}
+    h1{margin:0 0 14px;font-size:clamp(34px,7vw,52px);line-height:1.04;letter-spacing:-.03em;color:#f2f5ee}
+    p{margin:0 0 28px;color:#b8c0b0;max-width:46ch}
+    nav{display:flex;flex-wrap:wrap;gap:10px}
+    nav a{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border:1px solid rgba(255,255,255,.16);border-radius:999px;color:#dce1d5;text-decoration:none;font-weight:600;font-size:14px}
+    nav a.primary{background:#b9ff3b;border-color:#b9ff3b;color:#11120f}
+    nav a:hover{border-color:#b9ff3b}
+    nav a:focus-visible,.brand:focus-visible{outline:2px solid #b9ff3b;outline-offset:3px}
+  </style>
+</head>
+<body>
+  <main>
+    <a class="brand" href="/"><img src="/mdi-logo.svg" alt="" width="28" height="28"><span>MILLION<br><b>DOLLAR IDEA</b></span></a>
+    <p class="code">WORKSPACE</p>
+    <h1>The workspace is coming soon.</h1>
+    <p>We’re getting the MDI workspace ready. In the meantime, find teammates on Founder Connect and meet founders at events.</p>
+    <nav aria-label="Where to go next">
+      <a class="primary" href="workspace-design.html">Preview the workspace ↗</a>
+      <a href="/">Home</a>
+      <a href="/founder-connect.html">Founder Connect</a>
+      <a href="/events.html">Events</a>
+    </nav>
   </main>
-  <header class="workspace-global-nav" aria-label="MDI member navigation">
-    <div class="nav-pill">
-      <a class="wordmark" href="index.html" aria-label="MILLION DOLLAR IDEA home"><span class="wordmark-mark" aria-hidden="true"><span></span><span></span><span></span></span><span>MILLION<br /><em>DOLLAR IDEA</em></span></a>
-      <nav class="workspace-global-links" aria-label="Member navigation" data-mdi-navigation></nav>
-    </div>
-  </header>
-  <div class="app-shell" hidden>
-    <aside class="sidebar" id="sidebar" aria-label="Workspace navigation">
-      <a class="brand" href="index.html" aria-label="Million Dollar Idea home"><span class="brand-mark"><i></i><i></i><i></i></span><span>MILLION<br><b>DOLLAR IDEA</b></span></a>
-      <button class="workspace-switch" type="button"><span class="workspace-logo">S</span><span class="switch-copy"><b>Your startup</b><small>Founder workspace</small></span><span class="chevron">⌄</span></button>
-      <div class="side-label">WORKSPACE</div>
-      <nav class="main-nav" aria-label="Main navigation">
-        <button class="nav-item active" data-view="Home"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-6v-7h-4v7H4a1 1 0 0 1-1-1z"/></svg></span>Home</button>
-        <button class="nav-item" data-view="My work"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></svg></span>My work</button>
-        <button class="nav-item" data-view="Projects"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 7h7l2 2h9v10H3z"/><path d="M3 7V5h7l2 2"/></svg></span>Projects</button>
-        <button class="nav-item" data-view="Research"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></svg></span>Research notes</button>
-        <button class="nav-item" data-view="Network"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20v-1a6 6 0 0 1 12 0v1M16 5.5a3 3 0 0 1 0 5.8M18 14a5 5 0 0 1 3 4.5V20"/></svg></span>Network</button>
-        <button class="nav-item" data-view="Team"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="8" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M2.5 20v-1a5.5 5.5 0 0 1 11 0v1M14 20v-.6a4 4 0 0 1 7.5-1.9"/></svg></span>Team<span class="count" id="teamNavCount" hidden></span></button>
-        <a class="nav-item" href="events.html"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/></svg></span>Events</a>
-        <button class="nav-item" data-view="Meetings"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18M7 14h3m4 0h3m-10 3h3"/></svg></span>Meetings</button>
-        <button class="nav-item" data-view="Launch"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 19c2-5 6-9 14-14 0 8-4 12-9 14z"/><path d="M8 16 5 19m7-7 4 4M6 9l5 1"/></svg></span>Launch</button>
-      </nav>
-      <div class="side-divider"></div>
-      <div class="side-label spaces-label">YOUR SPACES <button aria-label="Add a space" class="small-add">+</button></div>
-      <div class="space-list">
-        <button class="space-item" data-view="Company HQ"><i class="space-dot lime"></i>Company HQ</button>
-        <button class="space-item" data-view="Product"><i class="space-dot blue"></i>Product</button>
-        <button class="space-item" data-view="Research room"><i class="space-dot amber"></i>Research space</button>
-        <button class="space-item" data-view="Meeting room"><i class="space-dot purple"></i>Meeting notes</button>
-        <button class="space-item restricted" data-view="Leadership"><i class="lock">⌑</i>Leadership <span>Private</span></button>
-      </div>
-      <div class="sidebar-bottom"><button class="nav-item" data-view="Settings"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.5 2.6-1.7-.7a8 8 0 0 1-1.7 1l-.3 1.9h-3l-.3-1.9a8 8 0 0 1-1.7-1l-1.7.7-1.5-2.6 1.4-1.1a7 7 0 0 1 0-2l-1.4-1.1 1.5-2.6 1.7.7a8 8 0 0 1 1.7-1l.3-1.9h3l.3 1.9a8 8 0 0 1 1.7 1l1.7-.7 1.5 2.6-1.4 1.1a7 7 0 0 1 0 2z"/></svg></span>Settings</button><div class="profile"><a class="profile-link" href="profile.html" aria-label="Open my founder profile"><div class="avatar avatar-you">MD</div><span><b>Founder</b><small class="founder-handle">MDI founder</small></span></a><button id="signOutButton" type="button" aria-label="Sign out" title="Sign out">↗</button></div></div>
-    </aside>
-
-    <main class="main-area">
-      <header class="topbar"><button class="mobile-menu" id="mobileMenu" aria-label="Open navigation">☰</button><div class="crumb"><span>Your startup</span><b>/</b><strong id="crumbCurrent">Home</strong></div><div class="top-actions"><a class="presence" href="team.html" aria-label="Open MDI team directory"><span class="avatar-stack"><i class="avatar mini a1">AS</i><i class="avatar mini a2">MK</i><i class="avatar mini a3">RP</i></span><span>TEAM</span></a><button class="icon-button search-open" aria-label="Search workspace" title="Search (⌘K)">⌕</button><button class="icon-button" aria-label="Notifications" id="notifyBtn">♧<i class="notify-dot"></i></button><button class="invite-button" id="inviteBtn">Invite <span>+</span></button></div></header>
-      <section class="view-wrap" id="viewHome">
-        <div class="welcome-row"><div><div class="eyebrow"><span class="live-indicator"></span> FOUNDER DASHBOARD <span class="eyebrow-divider">/</span> <span class="dashboard-date">TODAY</span></div><h1>Welcome, Founder<span class="lime-period">.</span></h1><p class="welcome-sub">Your priorities, progress, and next steps in one place.</p><div class="founder-stage-control" id="founderStageControl" hidden></div></div><button class="primary-cta" id="quickCreate">Create new <span>＋</span></button></div>
-        <div class="brief-banner" hidden><div class="brief-icon">✳</div><div class="brief-text"><span class="mini-label">YOUR MONDAY BRIEF <i>·</i> 2 MIN READ</span><p>Three customer interviews confirm the onboarding gap. <b>Pricing is the decision to unblock this week.</b></p></div><button class="text-button" id="briefButton">Read brief <span>↗</span></button><button class="dismiss" aria-label="Dismiss brief">×</button></div>
-        <div class="section-heading"><div><span class="section-index">01</span><h2>My priorities</h2><span class="muted-caption">The next moves that matter</span></div><button class="view-link" data-view="My work">View my work <span>↗</span></button></div>
-        <div class="focus-grid">
-          <article class="card tasks-card"><div class="card-head"><div><span class="mini-label">MY PRIORITIES</span><span class="tiny-count">03</span></div><button class="dots" aria-label="Task options">···</button></div><div class="task-list" id="taskList"><p class="quiet-empty">Loading your priorities…</p></div><button class="add-task" id="addTask"><span>＋</span> Add a task <kbd>⌘ ↵</kbd></button></article>
-          <article class="card momentum-card"><div class="card-head"><div><span class="mini-label">FOUNDER MOMENTUM</span><span class="health-pill"><i></i> LIVE</span></div><button class="dots" aria-label="Momentum details">···</button></div><div class="momentum-number">0<span>%</span></div><div class="momentum-note">Average progress across your projects</div><div class="momentum-chart momentum-projects" id="momentumProjects" aria-label="Progress across your projects"></div><div class="momentum-foot"><span><i class="legend-dot"></i> Tasks completed</span><b id="momentumTasks">0 of 0</b></div></article>
-        </div>
-        <div class="section-heading section-heading-activity"><div><span class="section-index">02</span><h2>Founder activity</h2><span class="muted-caption">Recent changes in your workspace</span></div><button class="view-link" data-view="Inbox">View activity <span>↗</span></button></div>
-        <div class="lower-grid">
-          <article class="card activity-card"><div class="activity-list" id="activityList"><p class="quiet-empty">Loading workspace activity…</p></div><div class="activity-footer"><span class="live-indicator"></span> Your workspace <span class="activity-sync" id="workspaceSaveStatus" role="status" aria-live="polite" data-sync-state="saved">Checking cloud save…</span></div></article>
-          <div class="right-rail"><article class="card project-card"><div class="card-head"><div><span class="mini-label">ACTIVE PROJECT</span></div><button class="dots" aria-label="Project options">···</button></div><div class="project-title"><span class="project-glyph">—</span><div><b>No project yet</b><small>Create a project to track progress</small></div><span class="project-status">READY</span></div><div class="project-progress"><div><span>Progress</span><b>0%</b></div><div class="progress-track"><i style="width:0%"></i></div></div><div class="project-meta"><span>OWNER</span><div class="avatar mini a1">—</div><b>No owner</b><span class="meta-sep">·</span><span>Due date not set</span></div></article>
-            <article class="card meeting-card"><div class="meeting-kicker"><span class="mini-label">UP NEXT</span><span class="meeting-countdown">NO MEETINGS</span></div><h3>No upcoming meetings</h3><div class="meeting-detail">Schedule a meeting and add its call link.</div><div class="meeting-people"><button id="meetingOpen">Schedule meeting +</button></div></article>
-          </div>
-        </div>
-        <footer class="home-footer"><span>MDI WORKSPACE <b>·</b> BUILD WITH INTENT</span><span>All systems operational <i></i></span></footer>
-      </section>
-      <section class="view-wrap secondary-view" id="secondaryView" hidden><div class="eyebrow"><span class="live-indicator"></span> MDI WORKSPACE <span class="eyebrow-divider">/</span> WORKSPACE</div><div class="secondary-head"><div><h1 id="secondaryTitle">My work<span class="lime-period">.</span></h1><p class="welcome-sub" id="secondarySub">Your mentions, updates and approvals in one place.</p></div><button class="primary-cta" id="secondaryAction">Create new <span>＋</span></button></div><div class="secondary-content" id="secondaryContent"></div></section>
-    </main>
-  </div>
-  <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <div class="modal-backdrop" id="modalBackdrop" hidden><section class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><button class="modal-close" id="modalClose" aria-label="Close">×</button><span class="mini-label">MDI WORKSPACE <span class="modal-context">/ WORKSPACE</span></span><h2 id="modalTitle">Create something new</h2><p id="modalDescription">Keep the next move close to the work.</p><div class="create-options"><button data-create="Page"><span>▤</span><b>New page</b><small>Capture an idea or update</small><i>↗</i></button><button data-create="Task"><span>✓</span><b>New task</b><small>Give the next step an owner</small><i>↗</i></button><button data-create="Project"><span>◫</span><b>New project</b><small>Bring a milestone into focus</small><i>↗</i></button><button data-create="Meeting"><span>▦</span><b>New meeting</b><small>Set an agenda and invite the team</small><i>↗</i></button></div><div id="modalForm" hidden></div></section></div>
-  <div class="search-backdrop" id="searchBackdrop" hidden><section class="search-modal" role="dialog" aria-modal="true" aria-label="Search workspace"><div class="search-field"><span>⌕</span><input id="searchInput" placeholder="Search pages, tasks, projects…" aria-label="Search workspace"/><kbd>ESC</kbd></div><div class="search-results" id="searchResults"><small>QUICK LINKS</small><p class="no-results">Your saved workspace items will appear here.</p></div></section></div>
-  <script type="module" src="workspace-bootstrap.js?v=20261119-2"></script>
 </body>
 </html>

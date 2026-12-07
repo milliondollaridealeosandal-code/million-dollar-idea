@@ -1,4 +1,4 @@
-import { firebaseConfigured, subscribeAuth, ensureMdiAdmin, mdiDataRequest, reauthenticateMdiAdmin, adminSignsInWithPassword, startMdiAdminIdleTimeout } from './firebase-client.js?v=20261120-4';
+import { firebaseConfigured, subscribeAuth, ensureMdiAdmin, mdiDataRequest, reauthenticateMdiAdmin, adminSignsInWithPassword, startMdiAdminIdleTimeout } from './firebase-client.js?v=20261122-2';
 
 const $ = selector => document.querySelector(selector);
 const eventId = new URLSearchParams(location.search).get('id') || '';
@@ -26,6 +26,7 @@ function renderHead(event) {
   const start = new Date(event.startDatetime);
   $('#dashMeta').innerHTML = `<span class="status-pill status-${esc(event.status)}">${esc(event.status)}</span> ${esc(new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeStyle: 'short', timeZone: event.timezone || 'Asia/Kolkata' }).format(start))} · ${esc(modes[event.eventType] || event.eventType)}${event.venueName && event.eventType !== 'online' ? ` · ${esc(event.venueName)}` : ''}`;
   $('#dashPublicLink').href = `events.html?event=${encodeURIComponent(event.slug)}`;
+  $('#dashCheckinLink').href = `admin-event-checkin.html?id=${encodeURIComponent(eventId)}`;
 }
 
 function renderKpis(t) {
@@ -37,6 +38,7 @@ function renderKpis(t) {
     ['Paid', num(t.paid), `${inr(t.revenueInr)} collected`],
     ['Refund requests', num(t.refundsRequested), `${num(t.refundsApproved)} refunded (${inr(t.refundedInr)}) · ${num(t.refundsDeclined)} declined`, t.refundsRequested > 0],
     ['Seats taken', seats, t.capacity ? `${num(Math.max(0, t.capacity - t.seatsTaken))} left` : 'No seat limit'],
+    ['Checked in', num(t.checkedIn), `${pct(t.checkedIn, t.registrations)} of registered`],
   ];
   $('#dashKpis').innerHTML = tiles.map(([label, value, sub, alert]) => `<article class="dash-kpi${alert ? ' is-alert' : ''}"><span>${esc(label)}</span><strong>${esc(value)}</strong><small>${esc(sub)}</small></article>`).join('')
     + (t.paidNotSeated ? `<article class="dash-kpi is-alert dash-kpi-wide"><span>Paid but not seated</span><strong>${num(t.paidNotSeated)}</strong><small>The event filled up while they paid. Refund them in Razorpay.</small></article>` : '');
@@ -85,19 +87,19 @@ function renderRefunds(rows) {
 function filteredPeople() {
   const query = $('#peopleSearch').value.trim().toLowerCase();
   const filter = $('#peopleFilter').value;
-  return (data?.registrations || []).filter(row => (filter === 'all' || (filter === 'paid' && row.paymentStatus === 'paid') || (filter === 'free' && row.paymentStatus !== 'paid') || (filter === 'refund' && row.refundStatus === 'requested'))
-    && [row.name, row.email, row.phone].some(value => String(value || '').toLowerCase().includes(query)));
+  return (data?.registrations || []).filter(row => (filter === 'all' || (filter === 'paid' && row.paymentStatus === 'paid') || (filter === 'free' && row.paymentStatus !== 'paid') || (filter === 'refund' && row.refundStatus === 'requested') || (filter === 'present' && row.attendance === 'present') || (filter === 'absent' && row.attendance !== 'present'))
+    && [row.name, row.email, row.phone, row.ticketCode].some(value => String(value || '').toLowerCase().includes(query)));
 }
 
 function renderPeople() {
   const rows = filteredPeople();
   $('#peopleCount').textContent = `${rows.length} of ${data.registrations.length} people`;
-  $('#dashPeople').innerHTML = rows.length ? `<table class="registration-table"><thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Stage</th><th>Plan</th><th>Payment</th><th>Registered</th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(r.name)}</td><td>${esc(r.email)}</td><td>${esc(r.phone || '—')}</td><td>${esc(r.stage || '—')}</td><td>${esc(r.planName)}</td><td><span class="pay-pill pay-${esc(r.paymentStatus)}">${r.paymentStatus === 'paid' ? `Paid · ${esc(inr(r.amountInr))}` : 'Free'}</span>${r.refundStatus === 'requested' ? '<small class="refund-flag">Refund requested</small>' : ''}</td><td>${esc(when(r.registeredAt))}</td></tr>`).join('')}</tbody></table>` : '<p class="admin-muted">No one matches this view.</p>';
+  $('#dashPeople').innerHTML = rows.length ? `<table class="registration-table"><thead><tr><th>Name</th><th>Ticket</th><th>Email</th><th>Phone</th><th>Stage</th><th>Plan</th><th>Payment</th><th>Registered</th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(r.name)}</td><td><code>${esc(r.ticketCode || '—')}</code>${r.attendance === 'present' ? '<small class="checkin-flag">✓ Checked in</small>' : ''}</td><td>${esc(r.email)}</td><td>${esc(r.phone || '—')}</td><td>${esc(r.stage || '—')}</td><td>${esc(r.planName)}</td><td><span class="pay-pill pay-${esc(r.paymentStatus)}">${r.paymentStatus === 'paid' ? `Paid · ${esc(inr(r.amountInr))}` : 'Free'}</span>${r.refundStatus === 'requested' ? '<small class="refund-flag">Refund requested</small>' : ''}</td><td>${esc(when(r.registeredAt))}</td></tr>`).join('')}</tbody></table>` : '<p class="admin-muted">No one matches this view.</p>';
 }
 
 function exportCsv() {
   const rows = filteredPeople();
-  const columns = [['name', 'Name'], ['email', 'Email'], ['phone', 'Phone'], ['stage', 'Startup stage'], ['planName', 'Plan'], ['amountInr', 'Amount (INR)'], ['paymentStatus', 'Payment'], ['paymentId', 'Razorpay payment ID'], ['refundStatus', 'Refund'], ['registeredAt', 'Registered']];
+  const columns = [['name', 'Name'], ['ticketCode', 'Ticket code'], ['attendance', 'Attendance'], ['email', 'Email'], ['phone', 'Phone'], ['stage', 'Startup stage'], ['planName', 'Plan'], ['amountInr', 'Amount (INR)'], ['paymentStatus', 'Payment'], ['paymentId', 'Razorpay payment ID'], ['refundStatus', 'Refund'], ['registeredAt', 'Registered']];
   const quote = value => { let text = String(value ?? ''); if (/^[=+@-]/.test(text)) text = `'${text}`; return `"${text.replaceAll('"', '""')}"`; };
   const csv = [columns.map(([, label]) => label).join(','), ...rows.map(row => columns.map(([key]) => quote(key === 'registeredAt' && row[key] ? new Date(row[key]).toISOString() : row[key])).join(','))].join('\r\n');
   const link = document.createElement('a');
@@ -106,6 +108,88 @@ function exportCsv() {
   link.click();
   URL.revokeObjectURL(link.href);
 }
+
+// ---- Message everyone registered ----
+const messageForm = $('#messageForm');
+function fmtDay(value, zone) { try { return new Intl.DateTimeFormat('en-IN', { dateStyle: 'full', timeZone: zone }).format(new Date(value)); } catch { return ''; } }
+function fmtTime(value, zone) { try { return new Intl.DateTimeFormat('en-IN', { timeStyle: 'short', timeZone: zone }).format(new Date(value)); } catch { return ''; } }
+function messageTemplates(event) {
+  const zone = event.timezone || 'Asia/Kolkata';
+  const when = `${fmtDay(event.startDatetime, zone)}, ${fmtTime(event.startDatetime, zone)} – ${fmtTime(event.endDatetime, zone)}`;
+  const where = event.eventType === 'online' ? 'Online — the meeting link is on the event page.' : `${event.venueName || 'Venue on the event page'}${event.venueAddress ? `, ${event.venueAddress}` : ''}`;
+  return {
+    custom: { subject: `Update: ${event.title}`, message: '' },
+    reminder: { subject: `Reminder: ${event.title} is coming up`, message: `A quick reminder that ${event.title} is coming up.\n\nWhen: ${when}\nWhere: ${where}\n\nSee you there!` },
+    date_change: { subject: `New date: ${event.title}`, message: `${event.title} has moved to a new date.\n\nNew date and time: ${when}\n\nYour registration and ticket stay valid, so you don't need to do anything. If the new date doesn't work for you, reply using the contact details below.` },
+    time_change: { subject: `New time: ${event.title}`, message: `The time for ${event.title} has changed.\n\nNew time: ${when}\n\nYour registration stays valid. See you there!` },
+    cancelled: { subject: `Cancelled: ${event.title}`, message: `We're sorry, but ${event.title} (${when}) has been cancelled.\n\nIf you paid for a ticket, we'll contact you about your refund. Thank you for understanding.` },
+  };
+}
+function applyMessagePreset() {
+  if (!data?.event) return;
+  const preset = messageForm.elements.preset.value;
+  const template = messageTemplates(data.event)[preset];
+  messageForm.elements.subject.value = template.subject;
+  messageForm.elements.message.value = template.message;
+  $('#messageCancelWrap').hidden = !(preset === 'cancelled' && data.event.status !== 'cancelled');
+  $('#messageChars').textContent = String(messageForm.elements.message.value.length);
+  if (!template.message) messageForm.elements.message.focus();
+}
+function renderMessageBox() {
+  const count = (data.registrations || []).length;
+  $('#messageCount').textContent = count
+    ? `Sends one email to all ${count} registered ${count === 1 ? 'person' : 'people'}, members and guests, plus an in-app notice for members.`
+    : 'No one has registered yet, so there is no one to message.';
+  $('#messageSend').textContent = count ? `Send to ${count} ${count === 1 ? 'person' : 'people'}` : 'No one to send to';
+  $('#messageSend').disabled = !count;
+  if (!messageForm.elements.subject.value) applyMessagePreset();
+  const history = data.broadcasts || [];
+  $('#messageHistory').hidden = !history.length;
+  $('#messageHistory summary').textContent = `Messages sent · ${history.length}`;
+  $('#messageHistoryList').innerHTML = history.map(item => `<li><strong>${esc(item.subject)}</strong><small>${esc(when(item.sentAt))} · ${esc(item.sentBy)} · emailed ${esc(item.delivered)} of ${esc(item.recipients)}</small></li>`).join('');
+}
+messageForm.addEventListener('change', event => { if (event.target.name === 'preset') applyMessagePreset(); });
+messageForm.elements.message.addEventListener('input', () => { $('#messageChars').textContent = String(messageForm.elements.message.value.length); });
+messageForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  const statusNode = $('#messageStatus');
+  const els = messageForm.elements;
+  const subject = els.subject.value.trim();
+  const message = els.message.value.trim();
+  if (subject.length < 3) { statusNode.textContent = 'Add a subject.'; els.subject.focus(); return; }
+  if (message.length < 10) { statusNode.textContent = 'Write a message of at least 10 characters.'; els.message.focus(); return; }
+  const count = (data.registrations || []).length;
+  const passwordWrap = $('#messagePasswordWrap');
+  if (passwordWrap.hidden && !passwordWrap.dataset.google && !confirm(`Send “${subject}” to ${count} ${count === 1 ? 'person' : 'people'}? This can't be unsent.`)) return;
+  const button = $('#messageSend');
+  button.disabled = true;
+  try {
+    if (!passwordWrap.hidden) {
+      if (!els.password.value) { statusNode.textContent = 'Enter your admin password to send.'; els.password.focus(); return; }
+      statusNode.textContent = 'Confirming it’s you…';
+      await reauthenticateMdiAdmin(els.password.value);
+    } else if (passwordWrap.dataset.google) {
+      await reauthenticateMdiAdmin('');
+      delete passwordWrap.dataset.google;
+    }
+    statusNode.textContent = 'Sending…';
+    const preset = els.preset.value === 'reminder' ? 'custom' : els.preset.value;
+    const result = await mdiDataRequest(`/api/admin/events/${encodeURIComponent(eventId)}/broadcast`, 'POST', {
+      preset, subject, message, alsoCancel: preset === 'cancelled' && !$('#messageCancelWrap').hidden && els.alsoCancel.checked,
+    });
+    passwordWrap.hidden = true;
+    els.password.value = '';
+    statusNode.textContent = '';
+    toast(!result.recipients ? 'No one is registered yet, so nothing was sent.' : result.emailConfigured ? `Sent to ${result.delivered} of ${result.recipients} people.` : `In-app notice sent to ${result.recipients}. Email isn't set up on the backend.`, !result.emailConfigured && result.recipients > 0);
+    els.subject.value = '';
+    els.preset.value = 'custom';
+    await load();
+  } catch (error) {
+    if (error.status === 401 && !adminSignsInWithPassword()) { passwordWrap.dataset.google = '1'; statusNode.textContent = 'For safety, click Send again and confirm with your Google account.'; }
+    else if (error.status === 401) { passwordWrap.hidden = false; statusNode.textContent = 'For safety, re-enter your admin password to send this.'; els.password.focus(); }
+    else statusNode.textContent = error.message;
+  } finally { button.disabled = !(data.registrations || []).length; }
+});
 
 async function load() {
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(eventId)) { showGate('Choose an event from the events list.', true); return; }
@@ -120,6 +204,7 @@ async function load() {
     renderPlans(data.plans || [], data.totals);
     renderRefunds(data.refunds || []);
     renderPeople();
+    renderMessageBox();
     $('#dashStatus').textContent = `Updated ${new Date().toLocaleTimeString(undefined, { timeStyle: 'short' })}`;
   } catch (error) {
     if (error.status === 401) { location.href = `login.html?next=admin-events.html`; return; }

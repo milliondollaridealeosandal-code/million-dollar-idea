@@ -1,0 +1,69 @@
+#!/usr/bin/python3 -I
+"""Stand-in for the Manus v2 API (self-test only). Same paths, header and response shapes as open.manus.ai/docs/v2."""
+import json, sys, time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from urllib.parse import urlparse, parse_qs
+
+PORT = int(sys.argv[1]); LOG = sys.argv[2]
+GOOD = "test-manus-key-1234567890"
+tasks = {}
+
+def log(line):
+    with open(LOG, "a") as f: f.write(line + "\n")
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def reply(self, code, obj):
+        data = json.dumps(obj).encode()
+        self.send_response(code); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+    def auth(self):
+        if self.headers.get("x-manus-api-key") != GOOD:
+            self.reply(401, {"ok": False, "error": {"code": "unauthenticated", "message": "invalid api key"}}); return False
+        return True
+    def do_GET(self):
+        u = urlparse(self.path); q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        log("GET " + u.path)
+        if not self.auth(): return
+        if u.path == "/v2/user.me":
+            return self.reply(200, {"ok": True, "request_id": "r", "message": "ok", "user_id": "u1", "name": "Test User", "email": "tester@manus.example"})
+        if u.path == "/v2/task.listMessages":
+            t = tasks.get(q.get("task_id"))
+            if not t: return self.reply(404, {"ok": False, "error": {"code": "not_found", "message": "no task"}})
+            msgs = [{"id": "e1", "type": "user_message", "timestamp": 1, "user_message": {"content": "…"}}]
+            elapsed = time.time() - t["at"]
+            if "Do not answer or carry out the prompt" in t["content"] and elapsed > 0.5:
+                # Prompt optimizer request: answer with a canned shorter prompt.
+                msgs.append({"id": "e-msg", "type": "assistant_message", "timestamp": 2, "assistant_message": {"content": "Write addTax() in `tax.js`: add 18% to a price. OPT_MANUS"}})
+                msgs.append({"id": "e-stop", "type": "status_update", "timestamp": 3, "status_update": {"agent_status": "stopped"}})
+            elif "Do not answer or carry out the prompt" in t["content"]:
+                msgs.append({"id": "s-run", "type": "status_update", "timestamp": 2, "status_update": {"agent_status": "running"}})
+            elif "MANUSWAIT" in t["content"]:
+                msgs.append({"id": "e2", "type": "status_update", "timestamp": 2, "status_update": {"agent_status": "waiting", "status_detail": {"waiting_for_event_id": "x", "waiting_for_event_type": "messageAskUser", "waiting_description": "Which country should the research cover?"}}})
+            elif "MANUSSLOW" in t["content"] and not t.get("stopped"):
+                msgs.append({"id": "s-run", "type": "status_update", "timestamp": 2, "status_update": {"agent_status": "running"}})
+            elif elapsed > 0.5 or t.get("stopped"):
+                msgs.append({"id": "s-run", "type": "status_update", "timestamp": 2, "status_update": {"agent_status": "running"}})
+                msgs.append({"id": "e-msg", "type": "assistant_message", "timestamp": 2, "assistant_message": {"content": "Manus result: researched and wrote the brief.", "attachments": [{"type": "file", "filename": "brief.pdf", "url": "https://files.manus.example/brief.pdf"}]}})
+                msgs.append({"id": "e-stop", "type": "status_update", "timestamp": 3, "status_update": {"agent_status": "stopped"}})
+            else:
+                msgs.append({"id": "s-run", "type": "status_update", "timestamp": 2, "status_update": {"agent_status": "running"}})
+            start = q.get("start_event_id")
+            if start:
+                ids = [m["id"] for m in msgs]
+                msgs = msgs[ids.index(start):] if start in ids else msgs
+            return self.reply(200, {"ok": True, "request_id": "r", "messages": msgs, "has_more": False})
+        self.reply(404, {"ok": False, "error": {"code": "not_found", "message": u.path}})
+    def do_POST(self):
+        u = urlparse(self.path); body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        log("POST " + u.path + " " + json.dumps(body)[:300])
+        if not self.auth(): return
+        if u.path == "/v2/task.create":
+            tid = "task_%d" % (len(tasks) + 1)
+            tasks[tid] = {"content": body["message"]["content"], "at": time.time()}
+            return self.reply(200, {"ok": True, "request_id": "r", "task_id": tid, "task_title": "t", "task_url": "https://manus.im/app/" + tid})
+        if u.path == "/v2/task.stop":
+            if body.get("task_id") in tasks: tasks[body["task_id"]]["stopped"] = True
+            return self.reply(200, {"ok": True, "request_id": "r"})
+        self.reply(404, {"ok": False, "error": {"code": "not_found", "message": u.path}})
+
+HTTPServer(("127.0.0.1", PORT), H).serve_forever()

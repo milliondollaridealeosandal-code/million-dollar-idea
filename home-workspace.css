@@ -1,0 +1,51 @@
+/* Homepage workspace section with the workspace film */
+.home-workspace{padding:112px 5vw 106px;border-top:1px solid var(--line);background:#0a0c09}
+.home-workspace>*{position:relative}
+.ws-intro{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,.65fr);align-items:end;gap:48px;padding:48px 0}
+.ws-intro h2{max-width:760px;margin:0;color:var(--paper);font-size:clamp(58px,8vw,104px);font-weight:400;line-height:.9;letter-spacing:-.085em}
+.ws-intro h2 em{color:var(--lime);font-style:normal}
+.ws-intro>div{padding-bottom:5px}
+.ws-intro p{max-width:460px;margin:0;color:#c0c7b9;font-size:15px;line-height:1.65}
+.ws-tags{display:flex;flex-wrap:wrap;gap:7px;margin-top:20px}
+.ws-tags span{padding:8px 10px;border:1px solid rgba(220,225,213,.16);border-radius:999px;color:#d7dfcf;font-size:9px;font-weight:650;letter-spacing:.1em}
+.ws-film{margin:8px 0 46px;perspective:1800px}
+.ws-film-frame{position:relative;overflow:hidden;border:1px solid rgba(220,225,213,.16);border-radius:20px;background:#0a0c09;box-shadow:0 60px 120px -50px rgba(0,0,0,.95),0 0 90px rgba(185,255,59,.07),inset 0 1px rgba(255,255,255,.07);transform:rotateX(4deg);transform-origin:50% 0;transition:transform .8s cubic-bezier(.2,.7,.2,1)}
+.ws-film:hover .ws-film-frame,.ws-film:focus-within .ws-film-frame{transform:rotateX(0)}
+.ws-film video{display:block;width:100%;height:auto;aspect-ratio:16/9;background:#0a0c09;cursor:pointer}
+.ws-film-toggle{position:absolute;right:16px;bottom:16px;width:44px;height:44px;border:1px solid rgba(220,225,213,.25);border-radius:50%;background:rgba(6,7,6,.7);color:#e6ecdf;font-size:12px;cursor:pointer;backdrop-filter:blur(8px)}
+.ws-film-toggle:hover{border-color:var(--lime,#b9ff3b);color:var(--lime,#b9ff3b)}
+.ws-film-toggle:focus-visible{outline:2px solid var(--lime,#b9ff3b);outline-offset:3px}
+.ws-film figcaption{margin-top:14px;color:#8e9885;font:11px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em;text-transform:uppercase}
+.ws-film figcaption span{color:var(--lime,#b9ff3b)}
+.ws-features{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:0;padding:0;list-style:none;border-top:1px solid rgba(220,225,213,.17);border-left:1px solid rgba(220,225,213,.17)}
+.ws-features li{min-height:170px;padding:22px;border-right:1px solid rgba(220,225,213,.17);border-bottom:1px solid rgba(220,225,213,.17);background:rgba(220,225,213,.018)}
+.ws-features li>span{color:var(--lime);font:10px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.1em}
+.ws-features h3{margin:22px 0 8px;color:var(--paper);font-size:19px;font-weight:560;letter-spacing:-.04em}
+.ws-features p{max-width:320px;margin:0;color:#aab3a2;font-size:13.5px;line-height:1.6}
+.ws-cta{display:flex;align-items:center;justify-content:space-between;gap:24px;margin-top:34px;padding:22px 24px;border:1px solid rgba(185,255,59,.22);border-radius:16px;background:linear-gradient(140deg,rgba(185,255,59,.07),rgba(220,225,213,.015))}
+.ws-cta p{margin:0;color:#c0c7b9;font-size:15px;line-height:1.6}
+.ws-cta strong{color:var(--paper)}
+.ws-cta .primary-button{flex:none}
+@media(prefers-reduced-motion:reduce){.ws-film-frame{transform:none;transition:none}}
+@media(max-width:900px){.ws-features{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:650px){
+  .home-workspace{padding:78px 4vw 84px}
+  .ws-intro{grid-template-columns:1fr;gap:26px;padding:38px 0}
+  .ws-intro h2{font-size:clamp(54px,14vw,82px)}
+  .ws-film{margin-bottom:30px}
+  .ws-film-frame{border-radius:14px}
+  .ws-film-toggle{width:40px;height:40px;right:10px;bottom:10px}
+  .ws-features{grid-template-columns:1fr}
+  .ws-features li{min-height:0;padding:20px}
+  .ws-features h3{margin-top:14px}
+  .ws-cta{flex-direction:column;align-items:stretch;padding:20px}
+  .ws-cta .primary-button{justify-content:space-between}
+}
+/* Events section: "how events help" copy */
+.home-events-sub{margin:26px 0 0;color:#b9ff3b;font:600 11px 'DM Mono',ui-monospace,monospace;letter-spacing:.14em}
+.home-events .home-events-help{margin-top:14px}
+.home-events-how{max-width:470px;margin:0 0 22px!important;color:#98a290!important;font-size:13px!important;line-height:1.6}
+/* Plan reminder, at the bottom of the homepage */
+.home-plan-cta{padding:56px 5vw 96px;border-top:1px solid var(--line);background:#0a0c09}
+.home-plan-cta .ws-cta{max-width:1180px;margin:0 auto}
+@media(max-width:650px){.home-plan-cta{padding:40px 4vw 72px}}

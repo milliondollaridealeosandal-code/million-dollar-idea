@@ -1,4 +1,4 @@
-import { firebaseConfigured, subscribeAuth, mdiDataRequest, signOutUser } from './firebase-client.js?v=20261120-3';
+import { firebaseConfigured, subscribeAuth, mdiDataRequest, signOutUser } from './firebase-client.js?v=20261121-1';
 
 const $ = selector => document.querySelector(selector);
 const list = $('#ticketList');
@@ -65,7 +65,7 @@ function render() {
         <span class="ticket-badge is-${tone}">${esc(label)}</span>
         <h2><a href="events.html?event=${encodeURIComponent(t.slug)}">${esc(t.title)}</a></h2>
         <p class="ticket-when">${esc(fmtDate(t.startDatetime, t.timezone))}</p>
-        <dl class="ticket-facts"><div><dt>Plan</dt><dd>${esc(t.planName)}</dd></div><div><dt>Paid</dt><dd>${t.paymentStatus === 'paid' ? esc(inr(t.amountInr)) : 'Free'}</dd></div>${t.paymentId ? `<div><dt>Payment ID</dt><dd><code>${esc(t.paymentId)}</code></dd></div>` : ''}<div><dt>Registered</dt><dd>${esc(shortDate(t.registeredAt))}</dd></div></dl>
+        ${t.ticketCode ? `<div class="ticket-code" aria-label="Ticket code ${esc(t.ticketCode)}"><span>TICKET CODE · SHOW AT CHECK-IN</span><strong>${esc(t.ticketCode)}</strong>${t.attendance === 'present' ? '<em>✓ Checked in</em>' : ''}</div>` : ''}<dl class="ticket-facts"><div><dt>Plan</dt><dd>${esc(t.planName)}</dd></div><div><dt>Paid</dt><dd>${t.paymentStatus === 'paid' ? esc(inr(t.amountInr)) : 'Free'}</dd></div>${t.paymentId ? `<div><dt>Payment ID</dt><dd><code>${esc(t.paymentId)}</code></dd></div>` : ''}<div><dt>Registered</dt><dd>${esc(shortDate(t.registeredAt))}</dd></div></dl>
         ${refundSteps(t)}
       </div>
       <div class="ticket-actions">${action}<a class="ticket-link" href="events.html?event=${encodeURIComponent(t.slug)}">View event ↗</a></div>

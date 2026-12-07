@@ -33,6 +33,8 @@ final class AgentSetup {
             // Gemini CLI has no separate login command: starting it asks to sign in with Google the first time.
             if a.installed { return Action(kind: "signin", label: "Sign in", command: quoted(a.path ?? "gemini"), url: nil) }
             return Action(kind: "install", label: "Install", command: installer("install-gemini", Installers.gemini), url: nil)
+        case "manus":
+            return Action(kind: "connect", label: "Connect Manus", command: nil, url: nil)
         case "ollama":
             if a.installed && a.detail.hasPrefix("Running") {
                 let ollama = Executables.find("ollama") ?? "ollama"
@@ -59,6 +61,8 @@ final class AgentSetup {
             }
             _ = try await NSWorkspace.shared.openApplication(at: app, configuration: NSWorkspace.OpenConfiguration())
             return "Starting Ollama. Press Check again in a few seconds."
+        case "connect":
+            throw BridgeError("Paste your Manus API key into the Connect Manus form.")
         case "download":
             guard let raw = action.url, let url = URL(string: raw), url.scheme == "https" else { throw BridgeError("There's no download page for \(status.name).") }
             NSWorkspace.shared.open(url)
@@ -77,6 +81,16 @@ final class AgentSetup {
     /// Sends a tiny prompt and reports whether a real answer came back.
     func test(_ id: String) async throws -> [String: Any] {
         guard !id.hasPrefix("handoff:") else { throw BridgeError("Desktop apps are used by hand, so there's nothing to test.") }
+        if id == "manus" {
+            // user.me checks the key without starting a task, so testing never spends Manus credits.
+            guard let key = ManusAPI.key else { return ["ok": false, "seconds": 0, "error": "Manus isn't connected."] }
+            let started = Date()
+            do {
+                let me = try await ManusAPI.whoAmI(key: key)
+                ConnectionChecks.shared.setMeta("manus", ["name": me.name ?? "", "email": me.email ?? ""])
+                return ["ok": true, "seconds": Date().timeIntervalSince(started), "reply": "Key accepted\(me.email.map { " for \($0)" } ?? "")", "model": "Manus API", "checkedAt": now()]
+            } catch { return ["ok": false, "seconds": Date().timeIntervalSince(started), "error": error.localizedDescription] }
+        }
         guard tests[id] == nil else { throw BridgeError("A test for this agent is already running.") }
         let adapter = try registry.makeAdapter(id)
         tests[id] = adapter
@@ -187,6 +201,16 @@ final class ConnectionChecks {
         guard let entry = entries[id], let at = entry["at"] as? Double, entry["path"] as? String == path,
               now() - at < ConnectionChecks.validFor else { return nil }
         return at
+    }
+
+    /// Non-secret account details (name, email) to show on a card.
+    func meta(_ id: String) -> [String: String] {
+        (entries["meta:" + id]?["values"] as? [String: String] ?? [:]).filter { !$0.value.isEmpty }
+    }
+    func setMeta(_ id: String, _ values: [String: String]) {
+        entries["meta:" + id] = ["values": values, "at": now()]
+        guard let file, let data = try? JSONSerialization.data(withJSONObject: entries, options: [.prettyPrinted]) else { return }
+        try? data.write(to: file, options: [.atomic])
     }
 
     func clear() {

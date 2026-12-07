@@ -27,6 +27,29 @@ final class Orchestrator {
     var delegationPort: UInt16 = 0
     static let delegatingAgents: Set<String> = ["claude", "codex"]   // agents Relay can give the delegate tool to
 
+    /// Which agent can run each desktop app's steps on the same account, when the user leaves that on.
+    static let viaChoices: [String: Set<String>] = [
+        "handoff:chatgpt": ["codex"],             // ChatGPT account → Codex
+        "handoff:claude": ["claude"],             // Claude account → Claude Code
+        "handoff:manus": ["manus"],               // Manus account → Manus API
+        "handoff:cardboard": ["claude", "codex"], // Cardboard app → its `cb mcp` tools, driven by Claude Code or Codex
+    ]
+
+    static func runAs(_ agent: String, _ p: StartRunParams) -> String {
+        guard let via = p.handoffVia?[agent], viaChoices[agent]?.contains(via) == true else { return agent }
+        return via
+    }
+
+    static func viaNote(_ app: String, _ via: String) -> String {
+        switch app {
+        case "handoff:chatgpt": return "Ran automatically with Codex on your ChatGPT account (the ChatGPT app itself can't be automated)"
+        case "handoff:claude": return "Ran automatically with Claude Code on your Claude account (the Claude app itself can't be automated)"
+        case "handoff:manus": return "Ran in Manus through its API on your Manus account"
+        case "handoff:cardboard": return "Ran with \(AgentRegistry.displayName(via)) using Cardboard's own tools on your Cardboard app"
+        default: return "Ran with \(AgentRegistry.displayName(via))"
+        }
+    }
+
     init(store: Store, registry: AgentRegistry, emit: @escaping ([String: Any]) -> Void) {
         self.store = store
         self.registry = registry
@@ -37,7 +60,7 @@ final class Orchestrator {
 
     // MARK: Public API
 
-    func start(_ p: StartRunParams) throws -> [String: Any] {
+    func start(_ p: StartRunParams, previewCommentIDs: [String] = []) throws -> [String: Any] {
         let brief = p.brief.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !brief.isEmpty else { throw BridgeError("Describe the outcome first.") }
         guard !p.readyAgents.isEmpty else { throw BridgeError("No agents are ready. Open Connections to set one up.") }
@@ -66,6 +89,14 @@ final class Orchestrator {
         }
         guard files.count <= 20 else { throw BridgeError("Attach up to 20 files at a time.") }
         run.uploads = files.isEmpty ? nil : files
+        if !previewCommentIDs.isEmpty {
+            let ids = Set(previewCommentIDs)
+            guard ids.count == previewCommentIDs.count, ids.count <= 50,
+                  (thread.comments ?? []).filter({ ids.contains($0.id) && $0.status == "open" }).count == ids.count else { throw BridgeError("Those preview requests changed. Refresh the queue before applying.") }
+            for i in (thread.comments ?? []).indices where ids.contains(thread.comments![i].id) {
+                thread.comments![i].status = "applying"; thread.comments![i].sentInRun = run.id
+            }
+        }
         thread.runs.append(run)
         thread.updatedAt = now()
         // Nothing starts unless the task is safely on disk first.
@@ -229,6 +260,11 @@ final class Orchestrator {
             }
             changed = true
         }
+        for i in (thread.comments ?? []).indices where thread.comments![i].status == "applying" {
+            if let run = thread.runs.first(where: { $0.id == thread.comments![i].sentInRun }), !Orchestrator.liveStatuses.contains(run.status) {
+                thread.comments![i].status = PreviewChanges.confirmed(run) ? "sent" : "open"; changed = true
+            }
+        }
         if changed { persist(thread) }
         return thread
     }
@@ -264,7 +300,7 @@ final class Orchestrator {
         var moved: [String] = [], unmet: [String] = []
         plan = plan.map { step in
             let needs = Set(step.needs ?? [])
-            guard !needs.isSubset(of: AgentRegistry.capabilities(step.agent)) else { return step }
+            guard !needs.isSubset(of: AgentRegistry.capabilities(Orchestrator.runAs(step.agent, p))) else { return step }
             if let capable = runnable.first(where: { needs.isSubset(of: AgentRegistry.capabilities($0)) }) {
                 moved.append("\(step.role) → \(AgentRegistry.displayName(capable))")
                 return PlanStep(agent: capable, role: step.role, instruction: step.instruction, needs: step.needs)
@@ -328,8 +364,11 @@ final class Orchestrator {
     /// Returns false when the run should stop here. Steps are found by id, because helpers can be inserted while a step runs.
     private func runStep(threadId: String, runId: String, stepId: String) async -> Bool {
         guard let run = currentRun(threadId, runId), let p = run.config, let step = run.steps.first(where: { $0.id == stepId }) else { return false }
-        let isHandoff = step.agent.hasPrefix("handoff:")
+        // A desktop app connected through an account runs automatically via the agent that shares that account.
+        let runAs = Orchestrator.runAs(step.agent, p)
+        let isHandoff = runAs.hasPrefix("handoff:")
         update(threadId, runId, stepId) { step in
+            step.ranAs = runAs == step.agent ? nil : runAs
             step.status = isHandoff ? "waiting" : "running"
             step.startedAt = now()
             step.output = ""
@@ -338,18 +377,21 @@ final class Orchestrator {
         }
 
         let adapter: AgentAdapter
-        do { adapter = try registry.makeAdapter(step.agent) }
+        do { adapter = try registry.makeAdapter(runAs) }
         catch {
             failStep(threadId, runId, stepId, error.localizedDescription)
             return false
         }
         adapters[stepId] = adapter
+        if runAs != step.agent {
+            update(threadId, runId, stepId, save: false) { $0.tools.append(ToolEvent(kind: "note", label: Orchestrator.viaNote(step.agent, runAs), at: now())) }
+        }
 
         // Claude Code and Codex get Relay's delegate tool so they can hand parts of their step to other agents.
         var delegation: DelegationInfo?
         let others = p.readyAgents.filter { $0 != step.agent }
         if step.delegatedBy == nil, p.allowDelegation ?? true, delegationPort != 0, !others.isEmpty,
-           Orchestrator.delegatingAgents.contains(step.agent), let relayPath = Bundle.main.executablePath {
+           Orchestrator.delegatingAgents.contains(runAs), let relayPath = Bundle.main.executablePath {
             let token = UUID().uuidString + UUID().uuidString
             delegateTokens[token] = (threadId, runId, stepId, 0)
             delegation = DelegationInfo(relayPath: relayPath, port: delegationPort, token: token)
@@ -357,6 +399,7 @@ final class Orchestrator {
         defer { if let token = delegation?.token { delegateTokens.removeValue(forKey: token) } }
 
         let profile = p.profiles.first { $0.id == step.agent }
+        let runProfile = runAs == step.agent ? profile : p.profiles.first { $0.id == runAs }   // model/effort of the agent that runs it
         let folder = URL(fileURLWithPath: run.workingFolder ?? NSTemporaryDirectory())
         let fullPrompt = step.delegatedBy == nil ? handoffPrompt(threadId: threadId, run: run, stepId: stepId) : helperPrompt(run: run, step: step)
         var request = AgentRequest(
@@ -364,15 +407,22 @@ final class Orchestrator {
             prompt: fullPrompt,
             cwd: folder,
             permission: p.permission,
-            model: Orchestrator.model(for: step.agent, profile: profile, p),
+            model: Orchestrator.model(for: runAs, profile: runProfile, p),
             timeoutSeconds: p.stepTimeoutSeconds ?? 1800,
             delegation: delegation,
-            effort: profile?.effort?.nilIfEmpty)
+            effort: runProfile?.effort?.nilIfEmpty)
+        if step.agent == "handoff:cardboard", runAs != step.agent, let cb = Executables.find("cb") ?? Executables.find("cardboard") {
+            request.mcpServers = [MCPServer(name: "cardboard", command: cb, args: ["mcp"])]
+            request.systemPrompt += "\n\nThis step edits a Cardboard video project through the `cardboard` MCP tools (the user's Cardboard app and account). Start by listing projects and reading the timeline, follow Cardboard's own docs (`cb docs <topic>`), and verify with its look/verify tools. Don't generate footage, voice, music or effects, and don't export, unless the brief explicitly asks: those use the user's Cardboard credits."
+        }
         request.images = step.delegatedBy == nil ? (p.attachments ?? []) : []
         // Files the user attached anywhere in this task: images and video stills to look at, folders to read.
         let taskFiles = taskUploads(threadId, upTo: runId)
         request.images += taskFiles.flatMap { $0.kind == "image" ? [$0.path] : ($0.frames ?? []) }.prefix(24)
         request.readDirs = Array(Set(taskFiles.map { ($0.path as NSString).deletingLastPathComponent }))
+        let handoffs = store.root.appendingPathComponent("handoffs/\(runId)")
+        if lastDeferredChars > 0, FileManager.default.fileExists(atPath: handoffs.path) { request.readDirs.append(handoffs.path) }
+        let deferred = lastDeferredChars
 
         // Follow-ups continue the agent's own session when nothing that matters changed; otherwise say why not.
         let resume = resumePlan(threadId: threadId, run: run, step: step, request: request)
@@ -381,6 +431,7 @@ final class Orchestrator {
             request.prompt = handoffPrompt(threadId: threadId, run: run, stepId: stepId, includeEarlierThread: false)
         }
         update(threadId, runId, stepId) { s in
+            s.deferredChars = deferred > 0 ? deferred : nil
             s.effort = request.effort
             s.resumedSession = resume.session
             s.contextNote = resume.note
@@ -641,8 +692,12 @@ final class Orchestrator {
             }
             run.finishedAt = now()
         }
+        if let completedRun = currentRun(threadId, runId) {
+            do { try settlePreviewComments(threadId, run: completedRun) }
+            catch { emit(["type": "saveError", "threadId": threadId, "message": error.localizedDescription]) }
+        }
         if let status = currentRun(threadId, runId)?.status {
-            NotificationCenter.default.post(name: .relayRunFinished, object: nil, userInfo: ["status": status, "threadId": threadId])
+            NotificationCenter.default.post(name: .relayRunFinished, object: nil, userInfo: ["status": status, "threadId": threadId, "runId": runId])
         }
         stopping.remove(runId)
         runTasks.removeValue(forKey: runId)
@@ -661,6 +716,7 @@ final class Orchestrator {
         "gemini": "good at research with Google Search and reading long documents",
         "apple": "Apple's small on-device model: fast, private, good for short summaries, rewriting and outlines; weak at long or complex work",
         "ollama": "a local open model: private, fine for drafting and summaries",
+        "manus": "Manus, an autonomous agent in its own cloud computer: deep web research, building and publishing websites, slides and documents; can't see files on this Mac; uses the user's Manus credits",
     ]
 
     /// Claude Code always runs on Opus 5.5 unless the user set another model for it.
@@ -684,12 +740,21 @@ final class Orchestrator {
         guard let planner = plannerId, let adapter = try? registry.makeAdapter(planner) else {
             return (p.fallbackPlan, "Used the default route for this mode.", "default")
         }
+        if p.tokenSaver == true, TokenSaver.isSimple(p.brief, hasUploads: !taskUploads(threadId, upTo: runId).isEmpty) {
+            // One ask for one agent: a planning call would cost a whole agent call (Codex ≈21,000 tokens) to say "one step".
+            let first = p.fallbackPlan.first
+            let agent = first.map { $0.agent }.flatMap { runnable.contains($0) ? $0 : nil } ?? planner
+            mutate(threadId, runId) { $0.plannerSkipped = true }
+            return ([PlanStep(agent: agent, role: first?.agent == agent ? first!.role : "Assistant", instruction: p.brief)],
+                    "Simple task, so Token saver sent it straight to \(AgentRegistry.displayName(agent)) without a planning call.", "default")
+        }
         mutate(threadId, runId) { $0.planNote = "Planning with \(AgentRegistry.displayName(planner))…" }
         adapters["plan-\(runId)"] = adapter
 
         let agents = p.readyAgents.map { id -> String in
-            let strength = registry.about(id)
-            let can = AgentRegistry.capabilities(id)
+            let via = Orchestrator.runAs(id, p)
+            let strength = via == id ? registry.about(id) : "the \(AgentRegistry.displayName(id)) app, run automatically with \(AgentRegistry.displayName(via)) on the same account (not by hand): \(registry.about(via))"
+            let can = AgentRegistry.capabilities(via)
             return "- \(id): \(AgentRegistry.displayName(id)), \(strength). Can use: \(can.isEmpty ? "text only (can't open files, browse or run anything)" : can.sorted().joined(separator: ", "))"
         }.joined(separator: "\n")
         let attached = taskUploads(threadId, upTo: runId)
@@ -756,8 +821,8 @@ final class Orchestrator {
     // MARK: Prompts
 
     private func systemPrompt(_ p: StartRunParams, step: Step, profile: AgentProfile?, canDelegate: Bool = false) -> String {
-        var parts = ["You are working inside Relay, a desktop app that coordinates several AI agents on one task. Your role in this run: \(step.role)."]
-        if let custom = profile?.instructions?.trimmingCharacters(in: .whitespacesAndNewlines), !custom.isEmpty { parts.append(custom) }
+        // Stable text first and per-step text last, so providers' prompt caching can reuse the start across steps and runs.
+        var parts = ["You are working inside Relay, a desktop app that coordinates several AI agents on one task."]
         if step.delegatedBy != nil {
             parts.append("Another AI agent handed you the task below and is waiting for your answer. Do the task completely and reply with the full result in Markdown; your reply goes straight back to that agent. If you create or change files, list them at the end.")
         } else {
@@ -776,8 +841,13 @@ final class Orchestrator {
             parts.append("You can't open files, browse the web or run anything. Work only from the text in this handoff. Never say you checked, opened, tested or changed a file, and don't present facts you can't see here as verified.")
         }
         if !step.agent.hasPrefix("handoff:") { parts.append(Outcome.instruction) }
+        if p.tokenSaver == true {
+            parts.append("Be concise: no preamble, don't restate the brief or the plan, and don't repeat earlier results; give the result itself.")
+        }
         let skills = p.skillsPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         if !skills.isEmpty { parts.append("Follow these skills whenever they apply to your step:\n\(skills)") }
+        parts.append("Your role in this run: \(step.role).")
+        if let custom = profile?.instructions?.trimmingCharacters(in: .whitespacesAndNewlines), !custom.isEmpty { parts.append(custom) }
         return parts.joined(separator: "\n\n")
     }
 
@@ -785,7 +855,7 @@ final class Orchestrator {
         let parent = run.steps.first { $0.id == step.delegatedBy }
         var out = "# Task from \(parent.map { AgentRegistry.displayName($0.agent) } ?? "another agent")\(parent.map { " (\($0.role))" } ?? "")\n\(step.instruction)\n"
         out += "\n# Background: what the user asked for overall\n\(run.brief)\n"
-        if let threadId = runThread[run.id] { out += uploadsSection(threadId: threadId, run: run, textOnly: AgentRegistry.capabilities(step.agent).isEmpty) }
+        if let threadId = runThread[run.id] { out += uploadsSection(threadId: threadId, run: run, textOnly: !AgentRegistry.capabilities(step.agent).contains("files")) }
         if let project = run.projectPath { out += "\nThe user's project folder is the current working directory: \(project)\n" }
         return out
     }
@@ -834,7 +904,11 @@ final class Orchestrator {
         return out
     }
 
+    /// Set by handoffPrompt: characters of earlier results it sent as file paths instead of inline (Token saver).
+    private var lastDeferredChars = 0
+
     private func handoffPrompt(threadId: String, run: Run, stepId: String, includeEarlierThread: Bool = true) -> String {
+        lastDeferredChars = 0
         let index = run.steps.firstIndex { $0.id == stepId } ?? 0
         func trim(_ text: String, _ limit: Int) -> String {
             text.count <= limit ? text : String(text.prefix(limit / 2)) + "\n\n[…shortened by Relay…]\n\n" + String(text.suffix(limit / 2))
@@ -855,11 +929,21 @@ final class Orchestrator {
         if !earlier.isEmpty {
             out += "\n# Results from earlier steps\n"
             let budget = max(4000, 24000 / earlier.count)
+            let canRead = AgentRegistry.capabilities(Orchestrator.runAs(run.steps[index].agent, run.config ?? StartRunParams.empty)).contains("files")
+            let onDemand = run.config?.tokenSaver == true && canRead
             for (i, s) in earlier {
-                out += "\n## \(s.delegatedBy == nil ? "Step" : "Helper step") \(i + 1) · \(s.role) (\(AgentRegistry.displayName(s.agent)))\n\(trim(s.output, budget))\n"
+                out += "\n## \(s.delegatedBy == nil ? "Step" : "Helper step") \(i + 1) · \(s.role) (\(AgentRegistry.displayName(s.agent)))\n"
+                if onDemand, s.output.count > TokenSaver.excerptChars + 500,
+                   let path = TokenSaver.saveResult(root: store.root, runId: run.id, index: i, role: s.role, text: s.output) {
+                    // Read on demand: an excerpt here, the full result in a file the agent opens only if it needs more.
+                    out += "\(String(s.output.prefix(TokenSaver.excerptChars)))\n\n[…the full result (\(s.output.count) characters) is in \(path); read it if you need more.]\n"
+                    lastDeferredChars += min(s.output.count, budget) - TokenSaver.excerptChars
+                } else {
+                    out += "\(trim(s.output, budget))\n"
+                }
             }
         }
-        out += uploadsSection(threadId: threadId, run: run, textOnly: AgentRegistry.capabilities(run.steps[index].agent).isEmpty)
+        out += uploadsSection(threadId: threadId, run: run, textOnly: !AgentRegistry.capabilities(Orchestrator.runAs(run.steps[index].agent, run.config ?? StartRunParams.empty)).contains("files"))
         out += "\n# Your step\n\(run.steps[index].instruction)\n"
         if let project = run.projectPath { out += "\nThe user's project folder is the current working directory: \(project)\n" }
         return out
@@ -971,20 +1055,60 @@ final class Orchestrator {
         guard var thread = threads[threadId] ?? store.loadThread(threadId) else { throw BridgeError("That task no longer exists.") }
         change(&thread)
         thread.updatedAt = now()
+        try store.saveThread(thread)
         if threads[threadId] != nil { threads[threadId] = thread }
-        persist(thread)
         emitThread(thread)
     }
 
     func addComment(_ threadId: String, _ comment: PreviewComment) throws {
+        guard comment.note.count <= 2000, !comment.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              comment.selector.count <= 1500, comment.element.count <= 300, comment.page.count <= 4096,
+              (thread(threadId)?.comments ?? []).count < 500 else { throw BridgeError("The preview request is too large, or the task has 500 saved requests.") }
         try mutateThread(threadId) { $0.comments = ($0.comments ?? []) + [comment] }
     }
 
+    func updateComment(_ threadId: String, _ id: String, note: String) throws {
+        let clean = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, clean.count <= 2000,
+              thread(threadId)?.comments?.contains(where: { $0.id == id && $0.status == "open" }) == true else { throw BridgeError("Only an open preview request can be edited (up to 2,000 characters).") }
+        try mutateThread(threadId) { t in if let i = t.comments?.firstIndex(where: { $0.id == id }) { t.comments![i].note = clean } }
+    }
+
     func deleteComment(_ threadId: String, _ id: String) throws {
-        try mutateThread(threadId) { t in
-            if let shot = t.comments?.first(where: { $0.id == id })?.screenshot { try? FileManager.default.removeItem(atPath: shot) }
-            t.comments?.removeAll { $0.id == id }
+        guard let comment = thread(threadId)?.comments?.first(where: { $0.id == id }), comment.status == "open" else { throw BridgeError("Only an open preview request can be removed.") }
+        try mutateThread(threadId) { $0.comments?.removeAll { $0.id == id } }
+        if let shot = comment.screenshot { try? FileManager.default.removeItem(atPath: shot) }
+    }
+
+    private func settlePreviewComments(_ threadId: String, run: Run) throws {
+        guard thread(threadId)?.comments?.contains(where: { $0.sentInRun == run.id && $0.status == "applying" }) == true else { return }
+        guard var t = thread(threadId) else { return }
+        for i in (t.comments ?? []).indices where t.comments![i].sentInRun == run.id && t.comments![i].status == "applying" {
+            t.comments![i].status = PreviewChanges.confirmed(run) ? "sent" : "open"
         }
+        // Keep recovered requests in memory even if the completion write fails; never strand them as Applying.
+        threads[threadId] = t
+        persist(t); emitThread(t)
+    }
+
+    /// Resolve the selected requests to their original task/folder, never to the main composer's next-run selection.
+    func previewChangesContext(_ threadId: String, ids: [String]) throws -> (target: String, folder: String, permission: String) {
+        guard let t = thread(threadId), !ids.isEmpty, ids.count <= 50, Set(ids).count == ids.count else { throw BridgeError("Pick up to 50 open preview requests.") }
+        let picked = (t.comments ?? []).filter { ids.contains($0.id) && $0.status == "open" }
+        guard picked.count == ids.count, let first = picked.first, picked.allSatisfy({ $0.target == first.target }) else { throw BridgeError("Apply requests for one preview at a time. Some requests may already be applying.") }
+        let folder: String
+        if first.target.hasPrefix("/") {
+            guard let root = workingFolder(of: threadId, containing: URL(fileURLWithPath: first.target)) else { throw BridgeError("The preview's original working folder no longer belongs to this task.") }
+            folder = first.workingFolder.map(Orchestrator.canonical) ?? root.path
+            guard Orchestrator.canonical(first.target).hasPrefix(folder + "/") else { throw BridgeError("The preview target is outside its pinned working folder.") }
+        } else {
+            guard let url = URL(string: first.target), ["http", "https"].contains(url.scheme ?? ""), ["localhost", "127.0.0.1", "::1", "[::1]"].contains(url.host ?? ""),
+                  let pinned = first.workingFolder else { throw BridgeError("Reopen this local preview to pin its source folder before applying.") }
+            folder = Orchestrator.canonical(pinned)
+        }
+        guard let recorded = t.runs.last(where: { $0.workingFolder.map(Orchestrator.canonical) == folder }),
+              picked.allSatisfy({ ($0.workingFolder.map(Orchestrator.canonical) ?? folder) == folder }) else { throw BridgeError("The preview requests refer to different working folders.") }
+        return (first.target, folder, recorded.permission)
     }
 
     func markCommentsSent(_ threadId: String, _ ids: [String], runId: String) throws {
@@ -1041,7 +1165,7 @@ final class Orchestrator {
         guard let thread = thread(threadId) else { return nil }
         let path = Orchestrator.canonical(file.path)
         return thread.runs.compactMap(\.workingFolder).map { URL(fileURLWithPath: Orchestrator.canonical($0)) }
-            .first { path.hasPrefix($0.path + "/") }
+            .sorted { $0.path.count > $1.path.count }.first { path.hasPrefix($0.path + "/") }
     }
 
     /// The user pressed "Save again".

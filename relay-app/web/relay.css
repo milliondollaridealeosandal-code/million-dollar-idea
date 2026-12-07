@@ -243,3 +243,26 @@ select { font: inherit; }
 .attachment-chip.is-uploading { opacity: .7; }
 .message-attachments { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .composer-shell.is-dropping { outline: 2px dashed var(--accent, #b7f36b); outline-offset: 4px; }
+.agent-via { font-size: 12px; margin: 4px 0 0; opacity: .8; }
+.agent-via.ok { color: var(--accent, #b7f36b); opacity: 1; }
+.setup-steps { margin: 0 0 10px 18px; padding: 0; display: grid; gap: 4px; font-size: 13.5px; }
+.link-button { background: none; border: 0; padding: 0; color: var(--accent, #b7f36b); text-decoration: underline; cursor: pointer; font: inherit; }
+/* Preview edit requests are source changes, with access and target selected explicitly. */
+.comment-actions { display: inline-flex; align-items: flex-start; gap: 4px; flex-shrink: 0; }
+.preview-access-note { font-size: 11px; color: var(--muted); margin: 0; line-height: 1.5; }
+.comments-send label { display: flex; align-items: center; gap: 5px; font-size: 12px; }
+.comments-send select { max-width: 190px; min-width: 85px; margin: 0; }
+
+.optimizer-tools { display: flex; align-items: center; margin-left: auto; flex: none; }
+#optimizer-menu { position: relative; }
+#optimizer-menu summary, .optimization-chip summary { cursor: pointer; color: var(--accent); }
+#optimizer-menu summary { list-style: none; padding: 6px; }
+.optimizer-panel { padding: 12px; background: #223328; border: 1px solid var(--line); border-radius: 14px; color: var(--text); font-size: 13px; overflow-wrap: anywhere; }
+#optimizer-card:not([hidden]) { display: grid; gap: 7px; max-height: 42vh; overflow: auto; margin-bottom: 6px; }
+#optimizer-card > button { justify-self: start; }
+#optimizer-edit { width: 100%; resize: vertical; }
+.optimizer-original, .optimization-chip div { white-space: pre-wrap; overflow-wrap: anywhere; }
+.optimizer-warning { color: #eed498; }
+#optimizer-menu .optimizer-options { position: absolute; bottom: 100%; right: 0; width: 225px; z-index: 1; }
+.optimizer-options .check-row { margin: 4px 0; }
+.optimization-chip { margin-top: 6px; font-size: 12px; }

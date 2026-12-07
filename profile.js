@@ -1,4 +1,4 @@
-import { firebaseConfigured, subscribeAuth, getFounderProfile, getMyTeams, getVerifiedPlan, createTeam, getFounderStartupCode, updateTeamFounderStage, updateSoloFounderStage, saveFounderProfile, joinStartupWithCode, signOutUser, getMdiBillingStatus, cancelMdiRazorpaySubscription } from './firebase-client.js?v=20261025-3';
+import { firebaseConfigured, subscribeAuth, getFounderProfile, getMyTeams, getFounderStartupCode, updateTeamFounderStage, updateSoloFounderStage, saveFounderProfile, joinStartupWithCode, signOutUser } from './firebase-client.js?v=20261207-1';
 
 const $ = selector => document.querySelector(selector);
 const app = $('#profileApp');
@@ -9,7 +9,7 @@ const stageOrder = ['idea', 'building', 'validation', 'launch'];
 let signedInUser = null;
 let currentProfile = null;
 let currentTeam = null;
-let currentBilling = null;
+
 
 function initials(name = '') {
   const letters = name.trim().split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]);
@@ -30,54 +30,6 @@ function renderStage(stage) {
   $('#stageName').textContent = stageLabels[stage];
   $('#stageCount').textContent = `STAGE ${stageNumbers[stage]} OF 04`;
   $('#projectStage').textContent = stageLabels[stage];
-}
-const planNames = { starter: 'Starter', builder: 'Builder', 'builder-pro': 'Builder Pro', startup: 'Startup', 'startup-pro': 'Startup Pro' };
-const planOrder = ['starter', 'builder', 'builder-pro', 'startup', 'startup-pro'];
-function renderPlan(plan, team = null, billing = null) {
-  const name = planNames[plan];
-  const teamPlan = !name && team?.status === 'active' && team?.planCode;
-  const shownPlan = name ? plan : teamPlan;
-  const shownName = planNames[shownPlan] || 'No active plan';
-  const isTeamPlan = Boolean(teamPlan);
-  $('#currentPlanName').textContent = isTeamPlan ? `${shownName} · team plan` : shownName;
-  const billingDeadline = billing?.deadlineAt || billing?.currentPeriodEnd;
-  const deadlineLabel = billingDeadline ? new Date(billingDeadline).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : null;
-  $('#currentPlanDetail').textContent = isTeamPlan
-    ? `Included with your membership on ${team.name}. The founder manages this plan.`
-    : billing?.status === 'active' && billing.paymentProvider === 'coupon' ? `Active at no cost${deadlineLabel ? ` through ${deadlineLabel}` : ''} · no automatic renewal.`
-    : billing?.status === 'active' ? `₹${Number(billing.listPriceInr || 0).toLocaleString('en-IN')} per team each month · renews monthly through Razorpay${deadlineLabel ? ` through ${deadlineLabel}` : ''}.`
-    : name ? 'Verified on your MDI account.' : 'Choose a plan to unlock MDI membership features.';
-  const billingControls = $('#billingControls');
-  const canManageBilling = currentProfile?.isFounder === true && billing?.status === 'active';
-  billingControls.hidden = !canManageBilling;
-  if (canManageBilling) {
-    const periodEnd = billing.currentPeriodEnd ? new Date(billing.currentPeriodEnd).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : null;
-    $('#billingStatus').textContent = billing.paymentProvider === 'coupon'
-      ? `Coupon plan active at no cost${periodEnd ? ` through ${periodEnd}` : ''}. No automatic renewal.`
-      : billing.renewalStatus === 'cancel_at_period_end'
-      ? `Renewal is canceled. Your plan stays active${periodEnd ? ` through ${periodEnd}` : ' through the current billing period'}.`
-      : `Monthly renewal is active${periodEnd ? ` · next billing date ${periodEnd}` : ''}.`;
-    $('#cancelSubscriptionButton').hidden = billing.paymentProvider !== 'razorpay' || billing.renewalStatus === 'cancel_at_period_end';
-  }
-  $('#planStatusDot').classList.toggle('is-active', Boolean(name || isTeamPlan));
-  const rank = planOrder.indexOf(shownPlan);
-  const link = $('#upgradePlanLink');
-  if (isTeamPlan && team.role !== 'owner') {
-    link.textContent = 'Managed by founder';
-    link.removeAttribute('href');
-    link.setAttribute('aria-disabled', 'true');
-  } else if (rank < 0) {
-    link.textContent = 'View plans';
-    link.href = 'index.html#pricing';
-  } else if (rank === planOrder.length - 1) {
-    link.textContent = 'Top plan';
-    link.removeAttribute('href');
-    link.setAttribute('aria-disabled', 'true');
-  } else {
-    link.textContent = 'Upgrade plan ↗';
-    link.href = `index.html?upgradeFrom=${encodeURIComponent(shownPlan)}#pricing`;
-    link.removeAttribute('aria-disabled');
-  }
 }
 function renderProfile(profile, user, team = null) {
   currentProfile = { ...profile };
@@ -122,14 +74,14 @@ function renderProfile(profile, user, team = null) {
     avatar.append(photo);
   }
   $('#profileIntro').textContent = isFounder
-    ? (startup === 'Not added yet' ? 'Tell the MDI community what you are building.' : `Building ${startup} with MDI. Keep your profile current so your workspace reflects the work.`)
+    ? (startup === 'Not added yet' ? 'Tell the MDI community what you are building.' : `Building ${startup} with MDI. Keep your profile current so people know what you are building.`)
     : (team ? `You’re part of ${team.name}. Your team role and shared startup progress appear here.` : `You’re here to contribute as ${roles.join(', ') || 'a teammate'}. Keep your profile current so founders can see where you can help.`);
   $('#startupName').textContent = startup;
   $('#directoryVisibility').textContent = profile.listedInFounderConnect ? 'Listed in Founder Connect' : 'Private listing';
   $('#projectTitle').textContent = isFounder ? startup : (roles[0] || 'Your contribution');
   $('#projectCopy').textContent = isFounder
-    ? (startup === 'Not added yet' ? 'Your featured project will appear here once you complete your founder profile.' : `Your current MDI build: ${startup}. Open your workspace to keep the next move visible.`)
-    : (team ? `${roles.join(', ') || 'Team member'} at ${team.name}. Your accepted role is part of your MDI profile, and your team workspace, projects, and stage follow this startup.` : (roles.length ? `Your MDI profile lists these skills and roles: ${roles.join(', ')}.` : 'Add your skills and roles so founders can see how you can contribute.'));
+    ? (startup === 'Not added yet' ? 'Your featured project will appear here once you complete your founder profile.' : `Your current MDI build: ${startup}. Keep your progress and next step up to date.`)
+    : (team ? `${roles.join(', ') || 'Team member'} at ${team.name}. Your accepted role is part of your MDI profile, and your startup stage follows this team.` : (roles.length ? `Your MDI profile lists these skills and roles: ${roles.join(', ')}.` : 'Add your skills and roles so founders can see how you can contribute.'));
   $('#completionPercent').textContent = `${completion}%`;
   $('#completionBar').style.width = `${completion}%`;
   $('#completionTrack').setAttribute('aria-valuenow', String(completion));
@@ -138,7 +90,7 @@ function renderProfile(profile, user, team = null) {
     item.classList.toggle('is-complete', complete);
     item.querySelector('i').textContent = complete ? '✓' : '·';
   });
-  $('#completionNote').textContent = completion === 100 ? 'Your MDI profile has the essentials.' : 'Finish your founder profile to make your workspace yours.';
+  $('#completionNote').textContent = completion === 100 ? 'Your MDI profile has the essentials.' : 'Complete your profile so people can get to know you.';
   $('#completionStartup').lastChild.textContent = isFounder ? ' Startup or idea' : ' Skills and roles';
   $('#completionStage').lastChild.textContent = isFounder ? ' Current stage' : ' Contributor profile';
   if (isFounder) renderStage(stage);
@@ -146,17 +98,15 @@ function renderProfile(profile, user, team = null) {
   if (!isFounder) $('#projectStage').textContent = roles[0] || 'Contributor';
   $('#profileStageSelect').value = stage;
   $('#memberStartupName').textContent = team?.name || '';
-  $('#memberTeamPlan').textContent = team ? `${planNames[team.planCode] || 'MDI'} · shared startup workspace` : '';
+  $('#memberTeamPlan').textContent = team ? 'Your startup team and progress.' : '';
   $('#startupMembershipPanel').hidden = !team;
   $('#teamStartupCodePanel').hidden = team?.role !== 'owner' || !team?.startupCode;
   if (team?.startupCode) $('#teamStartupCode').textContent = team.startupCode;
   $('#joinStartupPanel').hidden = isFounder || Boolean(team);
+  $('#joinStartupCard').hidden = isFounder || Boolean(team);
   if (!isFounder && !team && location.hash === '#joinStartupPanel') {
     requestAnimationFrame(() => $('#joinStartupPanel').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' }));
   }
-  $('#memberWorkspaceLink').textContent = 'Open workspace ↗';
-  $('#memberWorkspaceLink').href = team ? `workspace.html?team=${encodeURIComponent(team.id)}` : 'workspace.html';
-  $('#memberWorkspaceLink').removeAttribute('aria-disabled');
   $('#founderStartupField').hidden = !isFounder;
   $('#founderStageField').hidden = !isFounder;
   $('#founderSectorField').hidden = !isFounder;
@@ -195,8 +145,6 @@ if (window.MDI_LOCAL_DEMO) {
     planCode: plan.code, startupCode: plan.startupCode || 'MDI-DEMO-TEAM', founderStage: profile.founderStage || 'building'
   } : null;
   renderProfile(profile, signedInUser, team);
-  renderPlan(plan?.code || null, team, plan ? { status: 'active', paymentProvider: 'local-demo', listPriceInr: plan.amountInr, currentPeriodEnd: plan.billing === 'monthly' ? new Date(Date.now() + 30 * 86400000).toISOString() : null } : null);
-  if (plan) $('#currentPlanDetail').textContent = `${plan.billing === 'one-time' ? `₹${plan.amountInr} one-time` : `₹${Number(plan.amountInr).toLocaleString('en-IN')} per team / month`} · local demo only; no payment taken.`;
   if (team) $('#teamStartupCode').textContent = team.startupCode;
   loading.hidden = true;
   app.hidden = false;
@@ -208,21 +156,8 @@ if (window.MDI_LOCAL_DEMO) {
     if (!user) { location.replace('login.html?next=profile.html'); return; }
     signedInUser = user;
     try {
-      const [profile, plan, teams, billingResult] = await Promise.all([
-        getFounderProfile(user), getVerifiedPlan(user).catch(() => null), getMyTeams().catch(() => []), getMdiBillingStatus().catch(() => ({ membership: null }))
-      ]);
-      const billing = billingResult?.membership || null;
-      currentBilling = billing;
+      const [profile, teams] = await Promise.all([getFounderProfile(user), getMyTeams().catch(() => [])]);
       let team = teams.find(item => item.status === 'active') || teams[0] || null;
-      const teamPlanCodes = ['builder', 'builder-pro', 'startup', 'startup-pro'];
-      if (!team && profile.isFounder === true && teamPlanCodes.includes(plan)) {
-        try {
-          const created = await createTeam(plan);
-          team = { ...created.team, role: 'owner' };
-        } catch (error) {
-          setActionStatus(error.message || 'Your active team plan could not finish setting up yet. Reload to retry.');
-        }
-      }
       if (team?.role === 'owner' && team.status === 'active') {
         try {
           const codeRecord = await getFounderStartupCode(team.id);
@@ -232,23 +167,28 @@ if (window.MDI_LOCAL_DEMO) {
         }
       }
       renderProfile(profile, user, team);
-      renderPlan(plan, team, billing);
-      if (profile.isFounder === true) {
-        import('./founder-verification.js?v=20261119-1')
+          if (profile.isFounder === true) {
+        import('./founder-verification.js?v=20261122-1')
           .then(({ mountFounderVerification }) => mountFounderVerification($('#founderVerifyPanel'), profile))
           .then(record => {
             if (profile.listedInFounderConnect && record?.status !== 'approved') $('#directoryVisibility').textContent = 'Hidden until you are verified';
           })
           .catch(error => console.warn('Founder verification could not load.', error));
+      } else {
+        import('./talent-listing.js?v=20261122-2')
+          .then(({ mountTalentListing }) => mountTalentListing($('#talentPanel'), profile))
+          .catch(error => console.warn('Talent listing could not load.', error));
       }
+      import('./talent-intros.js?v=20261122-1')
+        .then(({ mountTalentIntros }) => mountTalentIntros($('#intros'), profile))
+        .catch(error => console.warn('Intros could not load.', error));
       loading.hidden = true;
       app.hidden = false;
       window.dispatchEvent(new Event('mdi-profile-finished'));
     } catch (error) {
       if (error.status === 404) location.replace('onboarding.html');
       else {
-        renderPlan(null);
-        renderProfile({ displayName: user.displayName || '', username: '', startupName: '', founderStage: 'building' }, user);
+              renderProfile({ displayName: user.displayName || '', username: '', startupName: '', founderStage: 'building' }, user);
         $('#profileIntro').textContent = 'Your account is signed in. Complete your founder profile to add your startup, username, and current stage.';
         setActionStatus('You’re signed in, but Firebase could not load your saved profile. Check your connection and reload to sync it.');
         loading.hidden = true;
@@ -279,25 +219,6 @@ $('#shareProfileButton').addEventListener('click', async () => {
   }
 });
 $('#signOutButton').addEventListener('click', async () => { await signOutUser(); location.replace('login.html'); });
-$('#cancelSubscriptionButton').addEventListener('click', async () => {
-  const button = $('#cancelSubscriptionButton');
-  if (!currentBilling || currentBilling.renewalStatus === 'cancel_at_period_end') return;
-  if (!window.confirm('Cancel the next renewal? Your plan and team access will stay active through the current paid period.')) return;
-  button.disabled = true;
-  $('#billingStatus').classList.remove('is-error');
-  $('#billingStatus').textContent = 'Requesting cancellation at the end of the current billing period…';
-  try {
-    const result = await cancelMdiRazorpaySubscription();
-    currentBilling.renewalStatus = 'cancel_at_period_end';
-    currentBilling.currentPeriodEnd = result.currentPeriodEnd || currentBilling.currentPeriodEnd;
-    renderPlan(currentBilling.planCode, currentTeam, currentBilling);
-    setActionStatus('Auto-renewal has been canceled. Your team keeps its plan until the current period ends.');
-  } catch (error) {
-    $('#billingStatus').textContent = error.message || 'We could not cancel the renewal. Please retry.';
-    $('#billingStatus').classList.add('is-error');
-    button.disabled = false;
-  }
-});
 $('#copyStartupCodeButton').addEventListener('click', async () => {
   if (!currentTeam?.startupCode) return;
   try {
@@ -319,8 +240,8 @@ $('#joinStartupPanel').addEventListener('submit', async event => {
   status.textContent = 'Checking the code and available team seats…';
   try {
     const result = await joinStartupWithCode(code);
-    status.textContent = `You joined ${result.teamName}. Opening your shared workspace…`;
-    location.replace(`workspace.html?team=${encodeURIComponent(result.teamId)}`);
+    status.textContent = `You joined ${result.teamName}. Updating your profile…`;
+    location.reload();
   } catch (error) {
     status.textContent = error.message || 'We could not join that startup. Check the code and try again.';
     status.classList.add('is-error');
@@ -376,11 +297,11 @@ $('#profileForm').addEventListener('submit', async event => {
     if (window.MDI_LOCAL_DEMO) localStorage.setItem('mdi-local-demo-profile-v1', JSON.stringify(saved));
     renderProfile(saved, signedInUser, currentTeam); showEdit(false); setStatus(''); setActionStatus(listingSavedPrivately ? `Profile saved privately. Add ${listingMissing.join(', ')} before your startup can appear in Founder Connect.` : 'Profile saved.');
   } catch (error) {
-    const permissionDenied = error?.code === 'PERMISSION_DENIED' || /permission_denied/i.test(error?.message || '');
+    const permissionDenied = error?.code === 'PERMISSION_DENIED' || /permission[_ ]denied/i.test(error?.message || '');
     setStatus(error.status === 409
       ? 'That username is already taken.'
       : permissionDenied
-        ? 'Firebase blocked this profile save. Update the Realtime Database rules for project milliondollaridea-96f8c from database.rules.json, then try again.'
+        ? 'We could not save your profile right now. Check that you are still signed in, then try again.'
         : error.message || 'Could not save your profile.', true);
   } finally { button.disabled = false; button.textContent = 'Save changes'; }
 });

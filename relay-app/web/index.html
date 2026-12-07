@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="theme.css" />
   <link rel="stylesheet" href="glass.css" />
   <link rel="stylesheet" href="workspace.css" />
+  <link rel="stylesheet" href="voice.css" />
 </head>
 <body>
   <div class="app-shell">
@@ -21,13 +22,13 @@
         </a>
       </div>
 
-      <button class="new-task-button" data-action="new-task"><span class="plus">+</span> New task <kbd>⌘ N</kbd></button>
+      <button class="new-task-button" data-action="new-task" aria-label="New task" title="New task (⌘N)"><span class="plus">+</span> New task <kbd>⌘ N</kbd></button>
 
       <div class="nav-group-label">WORKSPACE</div>
-      <nav class="primary-nav">
-        <button class="nav-item active" data-page="work"><svg viewBox="0 0 24 24"><path d="M4 5.5h16M4 12h10M4 18.5h16"/><circle cx="18" cy="12" r="2"/></svg><span>Home</span><span class="nav-shortcut">1</span></button>
-        <button class="nav-item" data-page="workflows"><svg viewBox="0 0 24 24"><rect x="3.5" y="4" width="6" height="6" rx="1.5"/><rect x="14.5" y="14" width="6" height="6" rx="1.5"/><path d="M9.5 7h3a2 2 0 0 1 2 2v5"/></svg><span>Workflows</span><span class="nav-count" id="workflow-count">0</span></button>
-        <button class="nav-item" data-page="settings"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/></svg><span>Settings</span></button>
+      <nav class="primary-nav" aria-label="Workspace pages">
+        <button class="nav-item active" data-page="work" aria-label="Home" aria-current="page" title="Home"><svg viewBox="0 0 24 24"><path d="M4 5.5h16M4 12h10M4 18.5h16"/><circle cx="18" cy="12" r="2"/></svg><span>Home</span><span class="nav-shortcut">1</span></button>
+        <button class="nav-item" data-page="workflows" aria-label="Workflows" title="Workflows"><svg viewBox="0 0 24 24"><rect x="3.5" y="4" width="6" height="6" rx="1.5"/><rect x="14.5" y="14" width="6" height="6" rx="1.5"/><path d="M9.5 7h3a2 2 0 0 1 2 2v5"/></svg><span>Workflows</span><span class="nav-count" id="workflow-count">0</span></button>
+        <button class="nav-item" data-page="settings" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/></svg><span>Settings</span></button>
       </nav>
 
       <div class="nav-group-label recent-label">RECENT</div>
@@ -41,7 +42,7 @@
           <div class="micro-track"><span id="ready-track"></span></div>
           <small>No API keys · no usage fees from Relay</small>
         </div>
-        <button class="profile-button" data-action="open-profile">
+        <button class="profile-button" data-action="open-profile" aria-label="Open profile settings">
           <span class="profile-avatar" id="profile-avatar">?</span>
           <span class="profile-text"><strong id="profile-name"></strong><small>Settings</small></span>
           <svg class="more-dots" viewBox="0 0 20 20"><circle cx="4" cy="10" r="1"/><circle cx="10" cy="10" r="1"/><circle cx="16" cy="10" r="1"/></svg>
@@ -55,6 +56,7 @@
           <div class="breadcrumb"><span>Relay</span><svg viewBox="0 0 20 20"><path d="m7 4 6 6-6 6"/></svg><strong id="topbar-page">Home</strong></div>
         </div>
         <div class="topbar-actions">
+          <button class="setup-toggle" id="toggle-task-setup" data-action="toggle-inspector" aria-controls="task-inspector" aria-expanded="false"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/><circle cx="7" cy="5" r="2"/><circle cx="13" cy="10" r="2"/><circle cx="8" cy="15" r="2"/></svg>Task setup</button>
           <span class="preview-pill" id="status-pill"><span></span> Checking agents…</span>
           <button class="icon-button" data-action="help" aria-label="How Relay works"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.1-2.4 3.8M12 17.2v.1"/></svg></button>
           <button class="avatar-button" data-page="settings" id="top-avatar">?</button>
@@ -74,9 +76,10 @@
 
             <div class="conversation-stage" id="conversation-stage">
               <div class="welcome-scene" id="welcome-scene">
-                <div class="welcome-emblem" aria-hidden="true">✳</div>
-                <h2 id="welcome-title">What would you like to build?</h2>
-                <p>A clear brief. The right agents. One place to bring it together.</p>
+                <div class="welcome-emblem" aria-hidden="true"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="11.2"/><ellipse cx="16" cy="16" rx="5.3" ry="11.2" transform="rotate(44 16 16)"/><circle cx="16" cy="16" r="2"/></svg></div>
+                <h1 id="welcome-title">What would you like to make?</h1>
+                <p>A clear brief becomes a sequence of handoffs. Your agents do the work; you stay in control.</p>
+                <div class="home-route" id="home-route" aria-label="Suggested agent handoff"></div>
                 <div class="starter-prompts">
                   <button class="starter-card" data-prompt="Research the market for a simple habit-tracking app for college students in India. Compare 5 competitors and prepare a sourced brief." data-prompt-mode="research"><span class="starter-index">A</span><span><strong>Research a market</strong><small>Sources → findings → brief</small></span><svg viewBox="0 0 20 20"><path d="M4 10h12m-5-5 5 5-5 5"/></svg></button>
                   <button class="starter-card" data-prompt="Turn this idea into an MVP plan: a WhatsApp bot that reminds small shop owners to follow up with customers. Define the scope, the core user flow, and the first build tickets." data-prompt-mode="mvp"><span class="starter-index">B</span><span><strong>Shape an MVP</strong><small>Idea → scope → build plan</small></span><svg viewBox="0 0 20 20"><path d="M4 10h12m-5-5 5 5-5 5"/></svg></button>
@@ -87,15 +90,21 @@
             </div>
 
             <div class="composer-wrap">
+              <section id="optimizer-card" class="optimizer-panel" aria-label="Prompt optimizer" hidden></section>
               <div class="composer-shell">
                 <div class="attachment-chips" id="attachment-chips" hidden></div>
-                <textarea id="task-prompt" rows="2" aria-label="Describe the task" placeholder="Describe the outcome you want…"></textarea>
+                <textarea id="task-prompt" rows="2" aria-label="Describe the task" aria-describedby="composer-footnote" placeholder="Describe the outcome you want…"></textarea>
                 <div class="composer-footer">
                   <div class="composer-tools">
                     <button class="tool-button" data-action="attach-files" id="attach-files" title="Attach images, videos, PDFs, Word documents, text or code" aria-label="Attach files"><svg viewBox="0 0 20 20"><path d="m15.5 9.5-5.8 5.8a3.6 3.6 0 0 1-5.1-5.1l6.2-6.2a2.4 2.4 0 0 1 3.4 3.4l-6.1 6.1a1.2 1.2 0 0 1-1.7-1.7l5.6-5.6"/></svg><span>Attach</span></button>
+                    <button class="tool-button" id="open-voice" title="Voice mode (⌘⇧V)" aria-label="Open voice mode" aria-keyshortcuts="Meta+Shift+V"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7" y="2" width="6" height="10" rx="3"/><path d="M4 9a6 6 0 0 0 12 0M10 15v3m-3 0h6"/></svg></button>
                     <button class="tool-button" data-action="pick-project" title="The folder agents work in"><svg viewBox="0 0 20 20"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H8l1.5 1.5h6A1.5 1.5 0 0 1 17 8v6.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 14.5Z"/></svg><span>Folder <b id="project-label">Relay workspace</b></span></button>
                     <button class="tool-button" data-action="pick-permission" title="What agents may do in that folder"><svg viewBox="0 0 20 20"><path d="M10 2.7 16 5v4.5c0 3.4-2.6 6-6 7.7-3.4-1.7-6-4.3-6-7.7V5l6-2.3Z"/></svg><span>Access <b id="permission-label">Read only</b></span></button>
                     <button class="tool-button" data-action="workflow-picker"><svg viewBox="0 0 20 20"><path d="M4 4h4v4H4zM12 12h4v4h-4zM8 6h3a2 2 0 0 1 2 2v4"/></svg><span>Workflow <b id="active-workflow">None</b></span></button>
+                  </div>
+                  <div class="optimizer-tools">
+                    <button id="optimize" class="tool-button" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m3 16 9-9 2 2-9 9zM5 2v4M3 4h4m8-3v4m-2-2h4"/></svg>Optimize</button>
+                    <details id="optimizer-menu"><summary aria-label="Choose prompt optimizer" title="Choose prompt optimizer">▾</summary><div class="optimizer-panel optimizer-options"></div></details>
                   </div>
                   <button class="run-button" id="run-task"><span id="run-label">Run</span><svg viewBox="0 0 20 20"><path d="M4 10h12m-5-5 5 5-5 5"/></svg><kbd>↵</kbd></button>
                 </div>
@@ -104,7 +113,8 @@
             </div>
           </div>
 
-          <aside class="inspector" aria-label="Task setup">
+          <button class="setup-scrim" data-action="close-inspector" aria-label="Close task setup" tabindex="-1" hidden></button>
+          <aside class="inspector" id="task-inspector" aria-label="Task setup">
             <section class="inspector-section mode-section"><div class="section-label">Mode</div><div class="mode-row" role="tablist" aria-label="Work mode">
 <button class="mode-tab active" data-mode="research" role="tab" aria-selected="true">Research</button><button class="mode-tab" data-mode="code" role="tab" aria-selected="false">Coding</button><button class="mode-tab" data-mode="marketing" role="tab" aria-selected="false">Marketing</button><button class="mode-tab" data-mode="mvp" role="tab" aria-selected="false">MVP</button><button class="mode-tab" data-mode="launch" role="tab" aria-selected="false">Launch</button></div><p class="section-note mode-run-note" id="mode-run-note"></p><div id="route-summary" hidden></div></section>
             <section class="inspector-section"><div class="inspector-section-head"><h2>Working folder</h2><button class="text-link" data-action="pick-project">Change</button></div><div id="working-folder"></div></section>
@@ -117,7 +127,7 @@
 
       <section class="view" id="view-workflows" aria-labelledby="workflows-title">
         <div class="page-container">
-          <div class="page-header"><div><div class="eyebrow">AUTOMATION STUDIO</div><h1 id="workflows-title">Workflows</h1><p>Save a process once: each step is an agent, a role and an instruction.</p></div><button class="primary-action" data-action="new-workflow"><span>+</span> New workflow</button></div>
+          <div class="page-header"><div><div class="eyebrow">Your reusable processes</div><h1 id="workflows-title">Workflows</h1><p>A familiar route for repeat work. Choose one, or build a process of your own.</p></div><button class="primary-action" data-action="new-workflow"><span>+</span> New workflow</button></div>
           <div class="workflow-cards" id="workflow-cards"></div>
         </div>
       </section>
@@ -132,8 +142,9 @@
 
       <section class="view" id="view-connections" aria-labelledby="connections-title">
         <div class="page-container">
-          <div class="page-header"><div><div class="eyebrow">ON THIS MAC</div><h1 id="connections-title">Agents</h1><p>Relay uses the AI tools already installed here, with your own sign-ins.</p></div><button class="primary-action" data-action="refresh-agents"><span>↻</span> Check again</button></div>
-          <div class="connection-callout"><div class="callout-mark"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="10.5"/><ellipse cx="16" cy="16" rx="4.5" ry="10.5" transform="rotate(45 16 16)"/><circle cx="16" cy="16" r="2"/></svg></div><div><strong>No API keys. Nothing to pay Relay.</strong><p>Each agent runs under its own install and login, so usage counts against your own plans. Tools and MCP servers you've set up inside an agent work in Relay too.</p></div></div>
+          <div class="page-header"><div><div class="eyebrow">ON THIS MAC</div><h1 id="connections-title">Your AI team</h1><p>Connect your tools, check their status, and choose who works on your next task.</p></div><button class="primary-action" data-action="refresh-agents"><span>↻</span> Check again</button></div>
+          <div class="connection-callout"><div class="callout-mark"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="10.5"/><ellipse cx="16" cy="16" rx="4.5" ry="10.5" transform="rotate(45 16 16)"/><circle cx="16" cy="16" r="2"/></svg></div><div><strong>Your tools. Your accounts.</strong><p>Each agent uses its own account and access settings. Relay keeps the handoffs together.</p></div></div>
+          <div class="team-summary" id="team-summary" aria-live="polite"></div>
           <div class="connection-section"><div class="section-heading"><div><h2>Agents Relay can run</h2><p>These run directly and stream their work into the thread.</p></div><span class="section-count" id="provider-count"></span></div><div class="provider-grid" id="provider-grid"></div></div>
           <div class="connection-section second"><div class="section-heading"><div><h2>Desktop apps (handoff)</h2><p>These apps have no command line. Relay copies the brief, opens the app, and waits for you to paste the answer back.</p></div></div><div class="provider-grid" id="app-grid"></div></div>
         </div>
@@ -154,5 +165,6 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="markdown.js"></script>
   <script src="app.js"></script>
+  <script src="voice.js"></script>
 </body>
 </html>

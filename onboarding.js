@@ -1,10 +1,16 @@
-import { subscribeAuth, getFounderProfile, saveFounderProfile, joinStartupWithCode, founderReferenceCode } from './firebase-client.js?v=20261114-1';
+import { subscribeAuth, getFounderProfile, saveFounderProfile, joinStartupWithCode, founderReferenceCode } from './firebase-client.js?v=20261207-2';
 
 const form = document.querySelector('#founderProfileForm');
 const status = document.querySelector('#profileStatus');
 const submit = document.querySelector('#saveFounderProfile');
 const founderFields = document.querySelector('#founderFields');
 const contributorFields = document.querySelector('#contributorFields');
+const investorFields = document.querySelector('#investorFields');
+const fundingAskField = document.querySelector('#fundingAskField');
+const fundingAsk = document.querySelector('#fundingAsk');
+const investRange = document.querySelector('#investRange');
+const investSectorsGroup = document.querySelector('#investSectorsGroup');
+const MAX_INVEST_SECTORS = 3;
 const founderRadios = [...form.querySelectorAll('input[name="isFounder"]')];
 const fields = {
   displayName: document.querySelector('#founderName'),
@@ -32,25 +38,50 @@ function message(text, error = false) {
   status.classList.toggle('is-error', error);
 }
 
-function setFounderType(isFounder) {
-  founderFields.hidden = isFounder !== true;
-  contributorFields.hidden = isFounder !== false;
-  fields.startupName.required = isFounder === true;
-  fields.founderStage.required = isFounder === true;
-  fields.sector.required = isFounder === true;
-  founderFields.inert = isFounder !== true;
-  contributorFields.inert = isFounder !== false;
-  form.querySelectorAll('input[name="skills"]').forEach(input => { input.disabled = isFounder !== false; });
-  fields.otherSkill.disabled = isFounder !== false;
+// role: 'founder' | 'contributor' | 'investor' | null
+function setRole(role) {
+  const isFounder = role === 'founder';
+  founderFields.hidden = !isFounder;
+  contributorFields.hidden = role !== 'contributor';
+  investorFields.hidden = role !== 'investor';
+  fields.startupName.required = isFounder;
+  fields.founderStage.required = isFounder;
+  fields.sector.required = isFounder;
+  founderFields.inert = !isFounder;
+  contributorFields.inert = role !== 'contributor';
+  investorFields.inert = role !== 'investor';
+  form.querySelectorAll('input[name="skills"]').forEach(input => { input.disabled = role !== 'contributor'; });
+  fields.otherSkill.disabled = role !== 'contributor';
+  syncFundraising();
   if (status.textContent) message('');
 }
 
-function selectedFounderType() {
-  return form.querySelector('input[name="isFounder"]:checked')?.value === 'yes';
+function selectedRole() {
+  const value = form.querySelector('input[name="isFounder"]:checked')?.value;
+  return value === 'yes' ? 'founder' : value === 'no' ? 'contributor' : value === 'investor' ? 'investor' : null;
 }
 
-founderRadios.forEach(radio => radio.addEventListener('change', () => setFounderType(selectedFounderType())));
-setFounderType(null);
+function selectedFounderType() {
+  return selectedRole() === 'founder';
+}
+
+function syncFundraising() {
+  const raising = selectedRole() === 'founder' && form.querySelector('input[name="seekingInvestment"]:checked')?.value === 'yes';
+  fundingAskField.hidden = !raising;
+  fundingAsk.required = raising;
+}
+
+function syncSectorLimit() {
+  const boxes = [...form.querySelectorAll('input[name="investSectors"]')];
+  const full = boxes.filter(box => box.checked).length >= MAX_INVEST_SECTORS;
+  boxes.forEach(box => { box.disabled = full && !box.checked; });
+  investSectorsGroup.classList.toggle('is-full', full);
+}
+
+form.querySelectorAll('input[name="seekingInvestment"]').forEach(radio => radio.addEventListener('change', syncFundraising));
+form.querySelectorAll('input[name="investSectors"]').forEach(box => box.addEventListener('change', syncSectorLimit));
+founderRadios.forEach(radio => radio.addEventListener('change', () => setRole(selectedRole())));
+setRole(null);
 
 subscribeAuth(async user => {
   if (!user) { location.replace('login.html?next=onboarding.html'); return; }
@@ -61,8 +92,18 @@ subscribeAuth(async user => {
     const profile = await getFounderProfile(user);
     fields.displayName.value = profile.displayName || fields.displayName.value;
     fields.username.value = profile.username || fields.username.value;
-    founderRadios.find(radio => radio.value === (profile.isFounder === false ? 'no' : 'yes')).checked = true;
-    setFounderType(profile.isFounder !== false);
+    const savedRole = profile.isFounder !== false ? 'founder' : profile.accountType === 'investor' ? 'investor' : 'contributor';
+    founderRadios.find(radio => radio.value === ({ founder: 'yes', contributor: 'no', investor: 'investor' })[savedRole]).checked = true;
+    const seeking = form.querySelector(`input[name="seekingInvestment"][value="${profile.seekingInvestment === true ? 'yes' : 'no'}"]`);
+    if (seeking) seeking.checked = true;
+    fundingAsk.value = profile.fundingAsk || '';
+    const investorType = form.querySelector(`input[name="investorType"][value="${profile.investorType === 'vc' ? 'vc' : 'angel'}"]`);
+    if (investorType && profile.investorType) investorType.checked = true;
+    investRange.value = profile.investRange || '';
+    const sectors = new Set(profile.investSectors || []);
+    form.querySelectorAll('input[name="investSectors"]').forEach(input => { input.checked = sectors.has(input.value); });
+    setRole(savedRole);
+    syncSectorLimit();
     fields.startupName.value = profile.startupName || '';
     fields.founderStage.value = profile.founderStage || 'idea';
     fields.sector.value = profile.sector || '';
@@ -84,9 +125,17 @@ form.addEventListener('submit', async event => {
   event.preventDefault();
   if (!signedInUser) { message('Sign in to finish setting up your MDI profile.', true); return; }
   if (!form.reportValidity()) return;
-  const isFounder = selectedFounderType();
-  const skills = [...form.querySelectorAll('input[name="skills"]:checked')].map(input => input.value);
-  if (!isFounder && !skills.length && !fields.otherSkill.value.trim()) {
+  const role = selectedRole();
+  const isFounder = role === 'founder';
+  const isInvestor = role === 'investor';
+  const skills = isInvestor ? [] : [...form.querySelectorAll('input[name="skills"]:checked')].map(input => input.value);
+  const investorType = form.querySelector('input[name="investorType"]:checked')?.value || '';
+  const investSectors = [...form.querySelectorAll('input[name="investSectors"]:checked')].map(input => input.value);
+  const seekingInvestment = isFounder && form.querySelector('input[name="seekingInvestment"]:checked')?.value === 'yes';
+  if (isInvestor && !investorType) { message('Choose angel investor or VC.', true); return; }
+  if (isInvestor && !investRange.value) { message('Choose how much you usually invest in one startup.', true); investRange.focus(); return; }
+  if (isInvestor && !investSectors.length) { message('Pick at least one industry you want to invest in.', true); return; }
+  if (role === 'contributor' && !skills.length && !fields.otherSkill.value.trim()) {
     message('Choose at least one skill or add another role.', true);
     form.querySelector('#contributorFields legend')?.focus?.();
     return;
@@ -100,7 +149,13 @@ form.addEventListener('submit', async event => {
     startupName: isFounder ? fields.startupName.value.trim() : '',
     founderStage: isFounder ? fields.founderStage.value : '',
     sector: isFounder ? fields.sector.value : '',
-    founderCode: isFounder ? founderReferenceCode(signedInUser.uid) : ''
+    founderCode: isFounder ? founderReferenceCode(signedInUser.uid) : '',
+    accountType: role,
+    seekingInvestment,
+    fundingAsk: seekingInvestment ? fundingAsk.value : '',
+    investorType: isInvestor ? investorType : '',
+    investRange: isInvestor ? investRange.value : '',
+    investSectors: isInvestor ? investSectors : []
   };
   submit.disabled = true;
   submit.querySelector('.button-label').textContent = 'Saving…';
@@ -134,13 +189,13 @@ form.addEventListener('submit', async event => {
       location.replace(returnFounder ? `founder-connect.html?founder=${encodeURIComponent(returnFounder)}` : returnEvent ? `events.html?event=${encodeURIComponent(returnEvent)}` : returnPage === 'index.html' ? 'founder-connect.html#startups' : (returnPage || 'founder-connect.html'));
     }
   } catch (error) {
-    const permissionDenied = error?.code === 'PERMISSION_DENIED' || /permission_denied/i.test(error?.message || '');
+    const permissionDenied = error?.code === 'PERMISSION_DENIED' || /permission[_ ]denied/i.test(error?.message || '');
     message(joiningByCode
       ? error.message || 'We could not join that startup. Check the code and try again.'
       : error.status === 409
       ? error.message || 'That username is taken. Try another one.'
       : permissionDenied
-        ? 'Firebase blocked this profile save. Update the Realtime Database rules for project milliondollaridea-96f8c from database.rules.json, then try again.'
+        ? 'We could not save your profile right now. Check that you are still signed in, then try again. If it keeps happening, try another username.'
         : error.message || 'We could not save your profile. Try again.', true);
     submit.disabled = false;
     submit.querySelector('.button-label').textContent = 'Save profile & continue';

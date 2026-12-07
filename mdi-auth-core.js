@@ -64,7 +64,31 @@ export async function sendReset(email) {
   await requireAuth();
   return firebaseAuth.sendPasswordResetEmail(auth, email);
 }
+// Google (and Apple/GitHub through Google-like checks) refuse OAuth inside app web views such as Instagram's,
+// Facebook's or TikTok's browser ("disallowed_useragent"). Detect them and send the user to a real browser instead.
+export function inAppBrowser(ua = navigator.userAgent || '') {
+  if (/Instagram/i.test(ua)) return 'Instagram';
+  if (/FBAN|FBAV|FB_IAB|FBIOS/i.test(ua)) return 'Facebook';
+  if (/musical_ly|BytedanceWebview|TikTok/i.test(ua)) return 'TikTok';
+  if (/\bLine\//i.test(ua)) return 'LINE';
+  if (/Snapchat/i.test(ua)) return 'Snapchat';
+  if (/LinkedInApp/i.test(ua)) return 'LinkedIn';
+  if (/Twitter/i.test(ua)) return 'X';
+  return '';
+}
+
 export async function providerSignIn(providerName) {
+  const app = inAppBrowser();
+  if (app) {
+    // On Android, reopen this page in Chrome, where Google sign-in works. iOS apps don't allow that, so explain.
+    if (/Android/i.test(navigator.userAgent || '')) {
+      location.href = `intent://${location.host}${location.pathname}${location.search}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(location.href)};end`;
+    }
+    const error = new Error(`${app}'s built-in browser doesn't allow ${providerName === 'google' ? 'Google' : 'this'} sign-in.`);
+    error.code = 'mdi/in-app-browser';
+    error.app = app;
+    throw error;
+  }
   await requireAuth();
   let provider;
   if (providerName === 'google') provider = new firebaseAuth.GoogleAuthProvider();

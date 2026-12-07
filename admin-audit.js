@@ -1,4 +1,4 @@
-import { firebaseConfigured, subscribeAuth, ensureMdiAdmin, mdiDataRequest, startMdiAdminIdleTimeout } from './firebase-client.js?v=20261120-4';
+import { firebaseConfigured, subscribeAuth, ensureMdiAdmin, mdiDataRequest, startMdiAdminIdleTimeout } from './firebase-client.js?v=20261121-1';
 const $ = selector => document.querySelector(selector);
 const gate = $('#adminGate');
 const content = $('#adminContent');

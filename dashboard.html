@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <script src="canonical-origin.js?v=20261029-1"></script>
+
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#0b0d0a" />
+  <title>Founder Dashboard | MILLION DOLLAR IDEA</title>
+    <meta name="description" content="Open your private founder dashboard to review startup progress, tasks, team activity, and next steps." />
+    <meta name="robots" content="noindex,nofollow" />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" /><link rel="icon" type="image/svg+xml" href="/mdi-icon.svg" /><link rel="icon" type="image/png" sizes="96x96" href="/favicon-96.png" /><link rel="apple-touch-icon" href="/apple-touch-icon.png" /><link rel="manifest" href="/site.webmanifest" />
+  
+  <link rel="stylesheet" href="site-theme.css?v=20261024-5" />
+  <link rel="stylesheet" href="dashboard.css" />
+  <script type="module" src="mdi-access.js?v=20261123-3"></script>
+  <script type="module" src="dashboard.js?v=20261114-1"></script>
+  </head>
+<body class="mdi-dashboard-page" data-member-gate="required">
+  <header class="workspace-global-nav dashboard-nav" aria-label="MDI member navigation">
+    <div class="nav-pill">
+      <a class="wordmark" href="index.html" aria-label="MILLION DOLLAR IDEA home"><span class="wordmark-mark" aria-hidden="true"><span></span><span></span><span></span></span><span>MILLION<br /><em>DOLLAR IDEA</em></span></a>
+      <nav class="workspace-global-links" aria-label="Member navigation" data-mdi-navigation></nav>
+      <button class="menu-button dashboard-menu-button" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="dashboardMenu"><span></span><span></span></button>
+    </div>
+    <nav class="site-menu dashboard-mobile-menu" id="dashboardMenu" aria-label="Mobile member navigation" data-mdi-navigation hidden></nav>
+  </header>
+
+  <main class="dashboard-main">
+    <div class="dashboard-topline"><div class="dashboard-kicker"><i></i> MDI TEAM DASHBOARD <span>/</span> <span id="localDateLabel">TODAY</span></div>
+      <label class="team-switcher" id="teamSwitcher" hidden><span>TEAM SPACE</span><select id="teamSelect" aria-label="Switch startup team"></select></label>
+    </div>
+
+    <section class="dashboard-heading" aria-labelledby="teamName">
+      <div><p class="dashboard-overline" id="dashboardOverline">YOUR STARTUP, IN ONE VIEW</p><h1 id="teamName">Loading your dashboard<span>.</span></h1><p id="teamDescription">Your team, progress, and next move in one place.</p></div>
+      <div class="dashboard-heading-actions"><span class="plan-status" id="planStatus"><i></i><span>Checking access</span></span><a class="dashboard-profile-link" href="profile.html">My profile <span aria-hidden="true">↗</span></a></div>
+    </section>
+
+    <aside class="dashboard-notice" id="dashboardNotice" role="status" hidden><span class="notice-icon" aria-hidden="true">i</span><p id="dashboardNoticeText"></p></aside>
+
+    <section class="dashboard-loading" id="dashboardLoading" aria-label="Loading dashboard" aria-live="polite">
+      <div class="loading-card loading-journey"><i></i><i></i><i></i><i></i></div>
+      <div class="loading-card loading-today"><i></i><i></i><i></i></div>
+      <div class="loading-card loading-roster"><i></i><i></i><i></i></div>
+    </section>
+
+    <section class="dashboard-error" id="dashboardError" hidden role="alert"><span class="error-mark" aria-hidden="true">!</span><div><p class="dashboard-overline">DASHBOARD NOT AVAILABLE</p><h2 id="dashboardErrorTitle">We couldn’t load this startup.</h2><p id="dashboardErrorText">Your other teams and workspaces have not been loaded.</p><button class="dashboard-button" id="retryDashboard" type="button">Try again <span aria-hidden="true">↻</span></button></div></section>
+
+    <div class="dashboard-content" id="dashboardContent" hidden>
+      <section class="dashboard-grid dashboard-primary-grid" aria-label="Startup progress and work today">
+        <article class="dashboard-card journey-card" aria-labelledby="journeyTitle">
+          <div class="card-topline"><div><span class="card-kicker">THE STARTUP JOURNEY</span><h2 id="journeyTitle">Four stages. One clear next move.</h2></div><span class="stage-counter" id="stageCounter">STAGE — OF 04</span></div>
+          <div class="journey-path" id="journeyPath" role="group" aria-label="Startup stages"></div>
+          <div class="stage-detail-row"><div class="stage-detail"><span class="detail-dot"></span><div><strong id="currentStageName">Stage not set</strong><p id="stageDescription">The founder can set the startup’s current stage.</p></div></div>
+            <form class="stage-editor" id="stageEditor" hidden><label for="stageSelect">Update stage</label><select id="stageSelect" name="stage"><option value="idea">Idea</option><option value="building">Build</option><option value="validation">Pilot test</option><option value="launch">Launch</option></select><button type="submit" class="dashboard-button dashboard-button-small">Save stage</button></form>
+          </div>
+          <p class="inline-status" id="stageStatus" role="status" aria-live="polite"></p>
+        </article>
+
+        <article class="dashboard-card today-card" aria-labelledby="todayTitle">
+          <div class="card-topline"><div><span class="card-kicker">WORKSPACE TODAY</span><h2 id="todayTitle">Today’s team focus</h2></div><span class="timezone-label" id="timezoneLabel"></span></div>
+          <div class="today-metric"><strong id="todayPercent">—</strong><span>complete</span><div class="today-track" id="todayProgress" role="progressbar" aria-label="Today’s task completion" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div></div>
+          <div class="today-counts"><div><strong id="completedTaskCount">—</strong><span>completed</span></div><span class="count-divider">/</span><div><strong id="totalTaskCount">—</strong><span>due today</span></div></div>
+          <div class="today-task-list" id="todayTaskList"></div>
+          <a class="today-link" id="todayWorkspaceLink" href="workspace.html?view=My%20work&amp;due=today">Open today’s tasks <span aria-hidden="true">↗</span></a>
+        </article>
+      </section>
+
+      <section class="dashboard-card roster-card" id="teamRoster" aria-labelledby="rosterTitle">
+        <div class="card-topline roster-topline"><div><span class="card-kicker">YOUR PEOPLE</span><h2 id="rosterTitle">The team behind this startup</h2></div><button class="member-count" id="memberCountButton" type="button" aria-label="Team member count"><strong id="memberCount">—</strong><span>TEAM MEMBERS</span><b aria-hidden="true">↓</b></button></div>
+        <div class="roster-list" id="rosterList"></div>
+        <p class="roster-footnote" id="rosterFootnote">Names and roles are shown for verified members of this startup.</p>
+      </section>
+
+      <section class="dashboard-card application-card" id="applicationPanel" aria-labelledby="applicationTitle" hidden>
+        <div class="card-topline application-topline"><div><span class="card-kicker">TEAM HIRING</span><h2 id="applicationTitle">Join applications</h2><p>Review skills, experience, and work samples from people applying to this startup.</p></div><button class="dashboard-button dashboard-button-small" id="refreshApplications" type="button">Refresh</button></div>
+        <div class="application-list" id="applicationList" aria-live="polite"><p class="today-empty">Loading applications…</p></div>
+      </section>
+
+      <section class="solo-card" id="soloWorkspaceCard" hidden aria-labelledby="soloTitle"><span class="solo-icon" aria-hidden="true">↗</span><div><span class="card-kicker">YOUR PRIVATE SPACE</span><h2 id="soloTitle">Your personal workspace</h2><p>You’re working solo right now. Your private workspace stays yours; your team roster will appear here after you join or create a startup team.</p></div><a href="workspace.html">Open my workspace <span aria-hidden="true">↗</span></a></section>
+      <footer class="dashboard-footer"><span>MDI <b>·</b> BUILD WITH INTENT</span><span id="dashboardUpdated">PRIVATE TO YOUR VERIFIED TEAM</span></footer>
+    </div>
+  </main>
+
+  <dialog class="stage-info-dialog" id="stageInfoDialog" aria-labelledby="stageInfoTitle"><button type="button" class="dialog-close" id="closeStageInfo" aria-label="Close stage details">×</button><span class="card-kicker">STARTUP JOURNEY</span><h2 id="stageInfoTitle">Stage details</h2><p id="stageInfoText"></p><a href="founder-connect.html#startups">View Founder Connect <span aria-hidden="true">↗</span></a></dialog>
+</body>
+</html>

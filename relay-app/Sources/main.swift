@@ -75,7 +75,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     func applicationWillTerminate(_ notification: Notification) {
         bridge?.orchestrator.stopAll()
-        MainActor.assumeIsolated { bridge?.setup.cancelTests() }
+        MainActor.assumeIsolated { bridge?.setup.cancelTests(); bridge?.voice.shutdown() }
     }
 
     // Open web links in the user's browser instead of inside Relay.
@@ -156,6 +156,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
 // `Relay --mcp` is the MCP server agents start to reach Relay's delegate tool; it never opens a window.
 if CommandLine.arguments.contains("--mcp") { MCPHelper.run() }
+
+// `Relay --optimize-prompt codex|manus [model] < prompt.txt` prints the optimizer's result as JSON; it never opens a window.
+// Used to measure the optimizer from Terminal. It runs on the user's own Codex or Manus account.
+if let i = CommandLine.arguments.firstIndex(of: "--optimize-prompt"), CommandLine.arguments.count > i + 1 {
+    let optimizer = CommandLine.arguments[i + 1]
+    let model = CommandLine.arguments.count > i + 2 ? CommandLine.arguments[i + 2] : nil
+    let prompt = String(data: FileHandle.standardInput.readDataToEndOfFile(), encoding: .utf8) ?? ""
+    Task { @MainActor in
+        do {
+            let result = try await PromptOptimizer.optimize(prompt: prompt, optimizer: optimizer, model: model, registry: AgentRegistry())
+            let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+            print(String(data: try encoder.encode(result), encoding: .utf8)!)
+            exit(0)
+        } catch {
+            FileHandle.standardError.write(Data("Relay: \(error.localizedDescription)\n".utf8))
+            exit(1)
+        }
+    }
+    dispatchMain()
+}
 
 let app = NSApplication.shared
 let delegate = AppDelegate()

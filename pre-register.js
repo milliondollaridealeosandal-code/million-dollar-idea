@@ -1,4 +1,4 @@
-import { firebaseConfigured, subscribeAuth, loadRazorpayCheckout, getMdiEarlyAccessStatus, createMdiEarlyAccessOrder, verifyMdiEarlyAccessPayment } from './firebase-client.js?v=20261120-1';
+import { firebaseConfigured, subscribeAuth, loadRazorpayCheckout, getMdiEarlyAccessStatus, createMdiEarlyAccessOrder, verifyMdiEarlyAccessPayment } from './firebase-client.js?v=20261121-1';
 
 const card = document.getElementById('preCard');
 const esc = (value = '') => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -16,7 +16,7 @@ const OPTIONAL = [['notion-workspace', 'Notion workspace templates'], ['coworkin
 const STAGES = [['idea', 'I have an idea'], ['building', 'Building the product'], ['launched', 'Launched with users']];
 
 function signedOut() {
-  card.innerHTML = `<div class="pre-signin"><h2>Sign in to pre-register</h2><p>Your 20% discount is saved to your MDI account, so sign in or create a free account first.</p><a class="pre-primary" href="login.html?next=${encodeURIComponent('pre-register.html')}">Sign in or create account ↗</a></div>`;
+  card.innerHTML = `<div class="pre-signin"><div class="pre-signin-copy"><span class="pre-signin-kicker"><i></i> STEP 1 OF 3</span><h2>Sign in to pre-register</h2><p>Your 20% discount is saved to your MDI account, so sign in or create a free account first.</p><div class="pre-signin-actions"><a class="pre-primary" href="login.html?next=${encodeURIComponent('pre-register.html')}">Sign in ↗</a><a class="pre-secondary" href="signup.html?next=${encodeURIComponent('pre-register.html')}">Create free account</a></div></div><ol class="pre-steps"><li class="is-now"><b>1</b><span><strong>Sign in</strong>Or create a free account</span></li><li><b>2</b><span><strong>Tell us about your startup</strong>A short form, about a minute</span></li><li><b>3</b><span><strong>Pay ₹2</strong>Your 20% off is locked in</span></li></ol></div>`;
 }
 
 function done(status) {

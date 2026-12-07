@@ -69,6 +69,7 @@ extension AgentRegistry {
         switch id {
         case "claude", "codex", "gemini": return ["files", "web", "commands"]
         case "apple", "ollama": return []
+        case "manus": return ["web"]   // works in its own cloud computer: browses and builds there, can't open files on this Mac
         default:
             if id.hasPrefix("handoff:") { return ["files", "web", "commands"] }   // a person does it by hand
             if let custom = CustomAgents.shared.find(id) { return custom.kind == "server" ? [] : ["files", "commands"] }

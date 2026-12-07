@@ -26,6 +26,8 @@
     log("agents: " + agents.map(a => `${a.id}=${a.ready ? "ready" : a.installed ? "installed" : "missing"}`).join(", "));
     check(agents.find(a => a.id === "claude")?.ready, "Claude Code detected (stand-in)");
 
+    check(state.settings.tokenSaver !== false, "Token saver is on by default");
+    state.settings.tokenSaver = false;   // the planning tests below need the planner; Token saver is tested on its own in section 17
     document.getElementById("onboarding-name").value = "Leo";
     click('[data-action="save-onboarding"]');
     await until(() => document.getElementById("modal-title")?.textContent === "Connect your accounts" && accounts.length > 0, 15000);
@@ -33,7 +35,7 @@
     const claudeAccount = accounts.find(a => a.id === "claude");
     log("accounts: " + accounts.map(a => `${a.id}=${a.connected ? "connected" : a.action || "none"}${a.signedInAs ? "(" + a.signedInAs + ")" : ""}`).join(", "));
     check(!!claudeAccount && claudeAccount.connected && claudeAccount.signedInAs.includes("tester@example.com"), "accounts prompt shows Claude connected with the signed-in account");
-    check(accounts.some(a => a.id === "codex") && accounts.some(a => a.id === "gemini") && accounts.some(a => a.id === "handoff:manus"), "accounts prompt lists ChatGPT, Google and Manus");
+    check(accounts.some(a => a.id === "codex") && accounts.some(a => a.id === "gemini") && accounts.some(a => a.id === "manus"), "accounts prompt lists ChatGPT, Google and Manus");
     check(!!document.querySelector(".account-row.is-connected"), "connected account rendered");
     click('.modal-actions [data-action="close-modal"]');
     await wait(300);
@@ -455,17 +457,141 @@
     check(/only attaches its own preview screenshots/.test(badAttach || ""), "runs can only attach Relay's own screenshots");
     document.getElementById("change-agent").value = "claude";
     const reloadsBefore = pst.reloads;
+    const beforeReadOnly = currentThread.runs.length;
+    click('[data-action="send-comments"]'); await wait(250);
+    check(currentThread.runs.length === beforeReadOnly && currentThread.comments[0].status === "open", "preview changes never silently escalate read-only access");
+    document.getElementById("change-permission").value = "edit";
     click('[data-action="send-comments"]');
     check(await until(() => currentThread.runs.length === 2 && finished(), 30000), "the change run finishes");
     const changeRun = lastRun();
     check(/Make the heading say Welcome/.test(changeRun.brief) && /#title/.test(changeRun.brief) && changeRun.permission === "edit" && changeRun.steps[0].agent === "claude", "the change request carries the comment, its selector, and edit access");
     const lastArgs = (await relay.call("testFileInfo", { path: "/tmp/relay-test/claude-args.log" })).text.trim().split("\n").pop();
     check(lastArgs.includes('"--add-dir"') && lastArgs.includes("/previews/"), "Claude Code can open the screenshot (--add-dir)");
-    check(await until(() => currentThread.comments?.[0]?.status === "sent", 5000) && currentThread.comments[0].sentInRun === changeRun.id, "comment marked sent with its run");
+    const pageNow = (await relay.call("testFileInfo", { path: siteFolder + "/index.html" })).text;
+    check(/>Welcome</.test(pageNow) && changeRun.status === "done" && changeRun.steps[0].outcome === "completed", "the agent really changed the page, and the change is confirmed");
+    check(await until(() => currentThread.comments?.[0]?.status === "sent", 5000) && currentThread.comments[0].sentInRun === changeRun.id, "comment marked sent with its run (only after a confirmed change)");
     check(await (async () => { for (let k = 0; k < 20; k++) { if ((await relay.call("testPreviewState", { threadId: siteThread })).reloads > reloadsBefore) return true; await wait(250); } return false; })(), "the preview reloads when the change run finishes");
     await snap("14-preview-comments");
     await relay.call("testClosePreviews");
     state.settings.planner = "auto";
+
+    // 14. Desktop apps connected through accounts
+    await refreshAgents();
+    let manus = agents.find(a => a.id === "manus");
+    check(manus && !manus.ready && manus.authState === "signed_out" && manus.setupAction === "connect", "Manus starts disconnected, with a Connect action");
+    let badKey; try { await relay.call("connectManus", { apiKey: "wrong-key-000000000000" }); } catch (e) { badKey = e.message; }
+    check(/didn't accept the API key/.test(badKey || ""), "a wrong Manus key is refused by Manus");
+    setPage("connections"); await wait(200);
+    click('[data-action="setup-agent"][data-id="manus"]'); await wait(200);
+    check(document.getElementById("modal-title")?.textContent === "Connect Manus" && document.getElementById("manus-key").type === "password", "Connect Manus form opens with a hidden key field");
+    document.getElementById("manus-key").value = "test-manus-key-1234567890";
+    click('[data-action="connect-manus"]');
+    check(await until(() => agents.find(a => a.id === "manus")?.ready, 10000), "Manus connects with a valid key");
+    manus = agents.find(a => a.id === "manus");
+    check(manus.account === "tester@manus.example" && /Keychain/.test(manus.authMethod) && /credits/.test(manus.authMethod), "Manus card shows the account and that it uses Manus credits");
+    const kc = (await relay.call("testFileInfo", { path: "/tmp/relay-test/keychain.json" })).text;
+    const stateFile = (await relay.call("testFileInfo", { path: "/tmp/relay-test/data/state.json" })).text;
+    const connFile = (await relay.call("testFileInfo", { path: "/tmp/relay-test/data/connections.json" })).text;
+    check(kc.includes("test-manus-key-1234567890") && !stateFile.includes("test-manus-key") && !connFile.includes("test-manus-key"), "the key is only in the (test) Keychain, never in Relay's files");
+    const testedManus = await relay.call("testAgent", { id: "manus" });
+    const manusLog1 = (await relay.call("testFileInfo", { path: "/tmp/relay-test/manus.log" })).text;
+    check(testedManus.ok && !/task\.create/.test(manusLog1), "Manus Test connection checks the key without starting a task");
+    r = await startRaw({ brief: "Research coffee shops", readyAgents: ["manus"], fallbackPlan: [{ agent: "manus", role: "Researcher", instruction: "Research coffee shops" }] });
+    currentThread = await relay.call("getThread", { id: r.threadId }); renderThread();
+    check(await until(finished, 30000) && lastRun().status === "done" && /Manus result/.test(lastRun().steps[0].output) && /brief\.pdf/.test(lastRun().steps[0].output), "a Manus step runs through the API and brings back its answer and files");
+    r = await startRaw({ brief: "MANUSWAIT research", readyAgents: ["manus"], fallbackPlan: [{ agent: "manus", role: "x", instruction: "MANUSWAIT" }] });
+    currentThread = await relay.call("getThread", { id: r.threadId }); renderThread();
+    check(await until(finished, 30000) && lastRun().status === "failed" && /waiting for you: Which country/.test(lastRun().steps[0].error || ""), "when Manus asks a question, Relay shows it instead of answering for you");
+    r = await startRaw({ brief: "MANUSSLOW long", readyAgents: ["manus"], fallbackPlan: [{ agent: "manus", role: "x", instruction: "MANUSSLOW" }] });
+    currentThread = await relay.call("getThread", { id: r.threadId }); renderThread();
+    await until(() => lastRun()?.steps[0]?.status === "running", 10000); await wait(800);
+    await relay.call("stopRun", { runId: r.runId });
+    await until(finished, 15000); await wait(800);
+    check(/POST \/v2\/task\.stop/.test((await relay.call("testFileInfo", { path: "/tmp/relay-test/manus.log" })).text), "Stop also stops the task in Manus");
+    // ChatGPT app → Codex on the same account
+    await refreshAgents();
+    const chatgpt = agents.find(a => a.id === "handoff:chatgpt");
+    check(chatgpt?.runsVia === "codex" && chatgpt.runsViaReady && /ChatGPT account/.test(chatgpt.runsViaNote), "ChatGPT app card offers to run through Codex on the ChatGPT account");
+    r = await startRaw({ brief: "app via codex", readyAgents: ["handoff:chatgpt"], handoffVia: { "handoff:chatgpt": "codex" }, fallbackPlan: [{ agent: "handoff:chatgpt", role: "Writer", instruction: "write" }] });
+    currentThread = await relay.call("getThread", { id: r.threadId }); renderThread();
+    check(await until(finished, 30000) && lastRun().steps[0].ranAs === "codex" && lastRun().steps[0].status === "done" && /Codex result/.test(lastRun().steps[0].output), "a ChatGPT-app step ran automatically with Codex");
+    check(lastRun().steps[0].tools.some(t => /ChatGPT account/.test(t.label)), "the step says it ran on the ChatGPT account through Codex");
+    let wrongVia; try { await startRaw({ brief: "x", readyAgents: ["handoff:chatgpt"], handoffVia: { "handoff:chatgpt": "claude" }, fallbackPlan: [{ agent: "handoff:chatgpt", role: "x", instruction: "y" }] }); } catch (e) { wrongVia = e.message; }
+    check(/can't run through/.test(wrongVia || ""), "an app can only run through the agent that shares its account");
+    // Cardboard → its own agent tools (cb mcp), driven by Claude Code
+    const cardboard = agents.find(a => a.id === "handoff:cardboard");
+    check(cardboard?.runsViaReady && /Cardboard's own tools/.test(cardboard.runsViaNote), "Cardboard card offers to run through its own agent tools");
+    let readCb; try { await startRaw({ brief: "x", readyAgents: ["handoff:cardboard"], handoffVia: { "handoff:cardboard": "claude" }, fallbackPlan: [{ agent: "handoff:cardboard", role: "x", instruction: "y" }] }); } catch (e) { readCb = e.message; }
+    check(/needs Edit files/.test(readCb || ""), "Cardboard edits need edit access");
+    r = await startRaw({ brief: "cut the intro", permission: "edit", readyAgents: ["handoff:cardboard"], handoffVia: { "handoff:cardboard": "claude" }, fallbackPlan: [{ agent: "handoff:cardboard", role: "Editor", instruction: "cut the intro" }] });
+    currentThread = await relay.call("getThread", { id: r.threadId }); renderThread();
+    await until(finished, 30000);
+    const cbArgs = (await relay.call("testFileInfo", { path: "/tmp/relay-test/claude-args.log" })).text.trim().split("\n").pop();
+    check(lastRun().steps[0].ranAs === "claude" && cbArgs.includes("fake-cb") && cbArgs.includes("mcp__cardboard") && /credits/.test(cbArgs), "Cardboard step runs Claude Code with Cardboard's MCP tools and the no-credits rule");
+    // Card switch: automatic can be turned off
+    setPage("connections"); await wait(200);
+    check(!!document.querySelector('[data-action="toggle-handoff-auto"][data-id="handoff:chatgpt"]') && handoffVia(["handoff:chatgpt"])["handoff:chatgpt"] === "codex", "ChatGPT card shows Automatic, on by default");
+    click('[data-action="toggle-handoff-auto"][data-id="handoff:chatgpt"]');
+    check(!handoffVia(["handoff:chatgpt"])["handoff:chatgpt"], "switching it off goes back to copy and paste");
+    state.handoffAuto = {};
+    await snap("16-connected-apps");
+    await relay.call("disconnectManus"); await refreshAgents();
+    check(!agents.find(a => a.id === "manus").ready && !(await relay.call("testFileInfo", { path: "/tmp/relay-test/keychain.json" })).text.includes("test-manus-key"), "Disconnect removes the key from the Keychain");
+
+    // 15. Voice mode (fake microphone: speech arrives through testVoiceEvent)
+    newTask(); setPage("work"); await wait(200);
+    const vSpeakable = await relay.call("testSpeakable", { text: "## Done\n\nI **updated** [the page](https://x.com/a). ```code```" });
+    check(!/[#*`\[]/.test(vSpeakable) && /updated the page/.test(vSpeakable) && !/https/.test(vSpeakable), `spoken replies drop Markdown and links (${vSpeakable})`);
+    click("#open-voice"); await wait(400);
+    const vDialog = document.getElementById("voice-mode");
+    check(!!vDialog?.open && !!vDialog.querySelector(".voice-orb"), "the mic button opens voice mode with the orb");
+    const vBox = vDialog.getBoundingClientRect();
+    log(`voice box: ${Math.round(vBox.left)},${Math.round(vBox.top)} ${Math.round(vBox.width)}×${Math.round(vBox.height)} of ${innerWidth}×${innerHeight}`);
+    check(vBox.width * vBox.height < innerWidth * innerHeight * 0.25 && vBox.left < innerWidth * 0.3 && vBox.bottom > innerHeight * 0.6, "voice sits small in the bottom-left; Relay stays visible");
+    const pitches = (await Promise.all([110, 200, 330].map(hz => relay.call("testPitch", { hz })))).map(r => r.hz);
+    log("pitch detector: " + pitches.map(x => x.toFixed(1)).join(", "));
+    check(pitches.every((x, k) => Math.abs(x - [110, 200, 330][k]) < [110, 200, 330][k] * 0.05), "the pitch detector hears 110, 200 and 330 Hz tones correctly");
+    const vOptions = [...vDialog.querySelectorAll("select option")].map(o => o.value);
+    log("voice agents: " + vOptions.join(","));
+    check(vOptions.includes("auto") && vOptions.includes("claude") && vOptions.includes("codex"), "the agent option lists Auto and the ready agents");
+    const vSelect = vDialog.querySelector("select"); vSelect.value = "claude"; vSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    check(await until(() => vDialog.dataset.phase === "listening", 5000), "voice mode starts listening as soon as it opens");
+    vDialog.querySelector(".voice-orb").click();
+    check(await until(() => vDialog.dataset.phase === "idle", 5000), "tapping the orb stops listening");
+    vDialog.querySelector(".voice-orb").click();
+    check(await until(() => vDialog.dataset.phase === "listening", 5000), "tapping it again listens again");
+    await wait(300);
+    const vStyle = () => getComputedStyle(vDialog);
+    for (const [lvl, hz] of [[0.3, 0], [0.8, 0], [0.8, 0]]) await relay.call("testVoiceEvent", { event: "level", level: lvl });
+    await wait(300);
+    const lowPitch = parseFloat(vDialog.style.getPropertyValue("--voice-pitch") || vStyle().getPropertyValue("--voice-pitch")) || 0;
+    window.relay._emit({ type: "voice", event: "level", level: 0.8, pitch: 330, pitchLevel: 0.88, source: "user" });
+    for (let k = 0; k < 6; k++) { await wait(60); window.relay._emit({ type: "voice", event: "level", level: 0.8, pitch: 330, pitchLevel: 0.88, source: "user" }); }
+    await wait(300);
+    const highPitch = parseFloat(vDialog.style.getPropertyValue("--voice-pitch") || vStyle().getPropertyValue("--voice-pitch")) || 0;
+    const loud = parseFloat(vDialog.style.getPropertyValue("--voice-level") || vStyle().getPropertyValue("--voice-level")) || 0;
+    log(`orb follows voice: pitch ${lowPitch.toFixed(2)} → ${highPitch.toFixed(2)}, level ${loud.toFixed(2)}`);
+    check(highPitch > lowPitch + 0.3 && loud > 0.4, "the orb follows the voice's pitch and loudness");
+    await relay.call("testVoiceEvent", { event: "partial", text: "Summarize the launch" });
+    await wait(150);
+    check(/Summarize the launch/.test(vDialog.querySelector(".voice-user").textContent), "partial speech shows as it's spoken");
+    await snap("17-voice-listening");
+    const vThreadsBefore = (await relay.call("listThreads")).length;
+    await relay.call("testVoiceEvent", { event: "final", text: "Summarize the launch plan" });
+    check(await until(() => currentThread && lastRun()?.brief === "Summarize the launch plan", 8000), "the final transcript becomes a task");
+    check(lastRun().config.readyAgents.length === 1 && lastRun().config.readyAgents[0] === "claude", "it goes to the chosen agent (Claude Code)");
+    check(await until(finished, 30000), "the voice task finishes");
+    const vLog = await (async () => { for (let k = 0; k < 30; k++) { const t = (await relay.call("testFileInfo", { path: "/tmp/relay-test/log.txt" })).text; if (/VOICE SPEAK:/.test(t)) return t; await wait(200); } return ""; })();
+    check(/VOICE SPEAK: .*result/.test(vLog), "the answer is read aloud");
+    check(state.voiceAgent === "claude", "the agent choice is remembered");
+    await snap("18b-voice-speaking");
+    await wait(600); await snap("18-voice-answer");
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    vDialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await wait(300);
+    if (vDialog.open) vDialog.querySelector(".voice-end").click();
+    await wait(200);
+    check(!vDialog.open && (await relay.call("listThreads")).length === vThreadsBefore + 1, "End closes voice mode; the conversation is a normal task");
 
     // 13. Attach files: PDF, Word, text, CSV, image, video, and a dropped file sent in chunks
     const samples = await relay.call("testMakeSamples");
@@ -507,6 +633,76 @@
     check(/missing/.test(fake || ""), "unknown upload ids are refused");
     await snap("15-attachments");
     state.settings.planner = "auto";
+
+    // 16. Prompt optimizer: a connected agent (Codex or Manus) shortens the prompt; its own usage is reported
+    await refreshAgents();
+    let choices = await relay.call("optimizerChoices");
+    check(choices.map(c => c.id).join() === "relay,codex,manus" && choices[0].ready && choices[1].ready && !choices[2].ready && /Not connected|disconnected|Connect/i.test(choices[2].detail), `the optimizer offers free Relay rules, Codex and Manus; only connected ones are ready (${choices.map(c => c.id + ":" + c.ready).join(" ")})`);
+    const wordy = "Hi there! I hope you are doing really well today. I was wondering if you could please help me with something small. Could you please write a function called addTax() in `tax.js` that adds 18% to a price? Thank you so much, I really appreciate it! OPT_GOOD";
+    const opt = await relay.call("optimizePrompt", { prompt: wordy, optimizer: "codex" });
+    check(opt.optimized === "Write addTax() in `tax.js`: add 18% to a price. OPT_GOOD", `the optimizer strips the agent's wrapper (${JSON.stringify(opt.optimized)})`);
+    check(opt.optimizedTokens < opt.originalTokens && opt.savedPercent > 50 && opt.recommended && opt.missing.length === 0, `the shorter prompt is measured and recommended (${opt.originalTokens} → ${opt.optimizedTokens}, ${opt.savedPercent}%)`);
+    check(opt.optimizerTokens === 21060 && opt.tokenSource === "estimate" && /21060 tokens on Codex/.test(opt.note || ""), "it reports what the optimizing call itself cost, and that it can cost more than it saves");
+    const codexOptArgs = (await relay.call("testFileInfo", { path: "/tmp/relay-test/codex-args.log" })).text.trim().split("\n").pop();
+    check(codexOptArgs.includes('"read-only"') && codexOptArgs.includes("relay-optimize-") && codexOptArgs.includes('model_reasoning_effort=\\"low\\"'), "Codex optimizes read-only, in an empty folder, at low effort");
+    const droppedOpt = await relay.call("optimizePrompt", { prompt: wordy.replace("OPT_GOOD", "OPT_DROP"), optimizer: "codex" });
+    check(!droppedOpt.recommended && droppedOpt.missing.some(m => m.includes("tax.js")) && droppedOpt.missing.includes("18%"), `a rewrite that drops details isn't recommended (${droppedOpt.missing.join(", ")})`);
+    const longer = await relay.call("optimizePrompt", { prompt: "Fix the bug in `app.js`.", optimizer: "codex" });
+    check(!longer.recommended && longer.optimized === "Fix the bug in `app.js`." && longer.savedTokens === 0, "a rewrite that isn't shorter keeps the original");
+    let optErr; try { await relay.call("optimizePrompt", { prompt: "x y z", optimizer: "manus" }); } catch (e) { optErr = e.message; }
+    check(/Manus isn't connected/.test(optErr || ""), "a disconnected optimizer is refused");
+    optErr = null; try { await relay.call("optimizePrompt", { prompt: "x y z", optimizer: "apple" }); } catch (e) { optErr = e.message; }
+    check(/Pick Relay rules, Codex or Manus/.test(optErr || ""), "only Relay rules, Codex and Manus can optimize");
+    await relay.call("connectManus", { apiKey: "test-manus-key-1234567890" }); await refreshAgents();
+    choices = await relay.call("optimizerChoices");
+    check(choices[2].ready && /Manus credits/.test(choices[2].detail), "Manus becomes an optimizer once connected");
+    const viaManus = await relay.call("optimizePrompt", { prompt: wordy.replace("OPT_GOOD", "OPT_MANUS"), optimizer: "manus" });
+    check(viaManus.optimized === "Write addTax() in `tax.js`: add 18% to a price. OPT_MANUS" && viaManus.recommended && viaManus.optimizerTokens == null, `Manus optimizes through its API, without its task link in the prompt (${JSON.stringify(viaManus.optimized)})`);
+    await relay.call("disconnectManus"); await refreshAgents();
+    r = await startRaw({ brief: opt.optimized, optimization: { original: wordy, optimizer: opt.optimizer, originalTokens: opt.originalTokens, optimizedTokens: opt.optimizedTokens }, fallbackPlan: [{ agent: "claude", role: "x", instruction: "y" }] });
+    let optRun;
+    for (let i = 0; i < 200; i++) { optRun = (await relay.call("getThread", { id: r.threadId })).runs[0]; if (!["planning", "running"].includes(optRun.status)) break; await wait(150); }
+    check(optRun.brief === opt.optimized && optRun.config.optimization.original === wordy, "a run started with an optimized prompt keeps the original beside it");
+    // 17. Token saver: free rules, no planning call for simple tasks, long earlier results read on demand, concise output
+    const free = await relay.call("optimizePrompt", { prompt: "Hello! Could you please fix the bug in `src/app.js` where `total` is 0? See https://example.com/issue/12. Thank you so much in advance!\n```js\nconst x = 1; // please keep\n```", optimizer: "relay" });
+    check(free.optimized === "Fix the bug in `src/app.js` where `total` is 0? See https://example.com/issue/12.\n```js\nconst x = 1; // please keep\n```" && free.optimizerTokens === 0 && free.recommended, `Relay rules remove filler for free and never touch code or links (${JSON.stringify(free.optimized)})`);
+    const plainFree = await relay.call("optimizePrompt", { prompt: "Fix the login bug.", optimizer: "relay" });
+    check(plainFree.optimized === "Fix the login bug." && !plainFree.recommended, "a prompt with no filler is left alone");
+    const promptsBefore = (await relay.call("testFileInfo", { path: "/tmp/relay-test/claude-prompts.log" })).text.trim().split("\n").length;
+    r = await startRaw({ brief: "Write a haiku about rain", planner: "auto", tokenSaver: true, fallbackPlan: [{ agent: "claude", role: "Writer", instruction: "x" }] });
+    let saverRun;
+    for (let i = 0; i < 200; i++) { saverRun = (await relay.call("getThread", { id: r.threadId })).runs[0]; if (!["planning", "running"].includes(saverRun.status)) break; await wait(150); }
+    const promptsAfter = (await relay.call("testFileInfo", { path: "/tmp/relay-test/claude-prompts.log" })).text.trim().split("\n");
+    check(saverRun.plannerSkipped === true && saverRun.steps.length === 1 && !(saverRun.extraUsage || []).some(u => u.kind === "planner") && promptsAfter.length === promptsBefore + 1, `a simple task skips the planning call (${promptsAfter.length - promptsBefore} agent call)`);
+    const claudeArgsLast = (await relay.call("testFileInfo", { path: "/tmp/relay-test/claude-args.log" })).text.trim().split("\n").pop();
+    check(/Be concise/.test(claudeArgsLast) && claudeArgsLast.indexOf("Your role in this run") > claudeArgsLast.indexOf("You may read files"), "Token saver asks for concise output, and per-step text comes after the stable instructions");
+    r = await startRaw({ brief: "Research tools, then write a summary", planner: "auto", tokenSaver: true });
+    for (let i = 0; i < 200; i++) { saverRun = (await relay.call("getThread", { id: r.threadId })).runs[0]; if (!["planning", "running"].includes(saverRun.status)) break; await wait(150); }
+    check(!saverRun.plannerSkipped && saverRun.planSource === "planner", "a task with several parts is still planned");
+    r = await startRaw({ brief: "two step research", tokenSaver: true, fallbackPlan: [{ agent: "claude", role: "Researcher", instruction: "LONGRESULT research" }, { agent: "claude", role: "Writer", instruction: "write it up" }] });
+    for (let i = 0; i < 300; i++) { saverRun = (await relay.call("getThread", { id: r.threadId })).runs[0]; if (!["planning", "running"].includes(saverRun.status)) break; await wait(150); }
+    const writerPrompt = (await relay.call("testFileInfo", { path: "/tmp/relay-test/claude-prompts.log" })).text.trim().split("\n").pop();
+    const writerArgs = (await relay.call("testFileInfo", { path: "/tmp/relay-test/claude-args.log" })).text.trim().split("\n").pop();
+    check(saverRun.status === "done" && /read it if you need more/.test(writerPrompt) && !/END_OF_LONG_RESULT/.test(writerPrompt) && saverRun.steps[1].deferredChars > 3000, `a long earlier result is sent as an excerpt plus a file (${saverRun.steps[1].deferredChars} characters not sent)`);
+    check(writerArgs.includes("/handoffs/" + saverRun.id), "the next agent may read that file");
+    const handoffFile = (writerPrompt.match(/is in ([^;]+\.md);/) || [])[1];
+    check(handoffFile && /END_OF_LONG_RESULT/.test((await relay.call("testFileInfo", { path: handoffFile })).text), "the file holds the full result");
+
+    // The composer: Optimize → review card → Use optimized puts the shorter prompt in the box, ready to send with its record.
+    state.settings.optimizer = { id: "codex" };
+    const box = document.getElementById("task-prompt");
+    box.value = wordy; box.dispatchEvent(new Event("input", { bubbles: true }));
+    await wait(100);
+    document.getElementById("optimize").click();
+    check(await until(() => document.getElementById("optimizer-use"), 15000), "Optimize opens the review card");
+    check(/≈/.test(document.getElementById("optimizer-card").textContent) && /21[,.]?060/.test(document.getElementById("optimizer-card").textContent), "the card shows estimated savings and what optimizing cost");
+    await snap("16-optimizer");
+    document.getElementById("optimizer-use").click(); await wait(100);
+    check(box.value === opt.optimized && acceptedOptimization?.metadata?.original === wordy, "Use optimized puts the shorter prompt in the composer");
+    box.value = box.value + " extra"; box.dispatchEvent(new Event("input", { bubbles: true })); await wait(50);
+    check(!acceptedOptimization, "editing the prompt afterwards drops the optimization record");
+    box.value = ""; box.dispatchEvent(new Event("input", { bubbles: true }));
+    delete state.settings.optimizer;
 
     // 9. Pages
     setPage("workflows"); await wait(200); await snap("08-workflows");

@@ -13,15 +13,19 @@ rm -rf "$T"; mkdir -p "$T/shots" "$T/data/threads" "$T/My Project ü" "$T/Projec
 cat > "$T/data/threads/thr_seeded.json" <<'JSON'
 {"id":"thr_seeded","title":"Seeded","mode":"research","createdAt":1,"updatedAt":1,"runs":[{"id":"run_seeded","brief":"SEEDEDBRIEF do not rerun","mode":"research","status":"running","permission":"read","planSource":"planner","steps":[{"id":"step_seeded","agent":"claude","role":"Researcher","instruction":"x","status":"running","output":"partial","tools":[]}],"startedAt":1,"workingFolder":"/tmp/relay-test/data/workspace/thr_seeded","config":{"mode":"research","brief":"SEEDEDBRIEF do not rerun","permission":"read","reviewPlan":false,"planner":"none","readyAgents":["claude"],"profiles":[],"skillsPrompt":"","fallbackPlan":[]}}]}
 JSON
-for f in fake-claude fake-agent fake-codex fake-gemini; do cp "tests/$f" "$T/$f"; chmod +x "$T/$f"; done
+for f in fake-claude fake-agent fake-codex fake-gemini fake-manus fake-cb; do cp "tests/$f" "$T/$f"; chmod +x "$T/$f"; done
 : > "$T/claude-prompts.log"; : > "$T/claude-args.log"
 
+# A stand-in Manus API on a local port: no real Manus account or credits are touched.
+"$T/fake-manus" 18766 "$T/manus.log" & MANUS_PID=$!
+trap 'kill $MANUS_PID 2>/dev/null' EXIT
 # RELAY_TEST_AGENTS limits Relay to the stand-in Claude Code, Codex and Gemini CLI, and agents the test adds itself: no real CLI,
 # local model, model server or desktop app on this Mac can be discovered or run.
 RELAY_AUTOTEST="$PWD/tests/autotest.js" RELAY_AUTOTEST_LOG="$T/log.txt" RELAY_AUTOTEST_OUT="$T/shots" \
 RELAY_DATA_DIR="$T/data" RELAY_CLAUDE_PATH="$T/fake-claude" RELAY_CLAUDE_SETTINGS="$T/claude-settings.json" \
-RELAY_CODEX_PATH="$T/fake-codex" RELAY_GEMINI_PATH="$T/fake-gemini" \
-RELAY_STALL_SECONDS=8 RELAY_TEST_AGENTS="claude,codex,gemini" \
+RELAY_CODEX_PATH="$T/fake-codex" RELAY_GEMINI_PATH="$T/fake-gemini" RELAY_CB_PATH="$T/fake-cb" RELAY_CARDBOARD_PATH=/nonexistent \
+RELAY_MANUS_BASE="http://127.0.0.1:18766" RELAY_TEST_KEYCHAIN="$T/keychain.json" \
+RELAY_TEST_VOICE=fake RELAY_STALL_SECONDS=8 RELAY_TEST_AGENTS="claude,codex,gemini,manus,handoff:chatgpt,handoff:cardboard" \
   dist/Relay.app/Contents/MacOS/Relay &
 PID=$!
 TIMED_OUT=0

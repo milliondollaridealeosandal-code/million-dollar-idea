@@ -1,21 +1,8 @@
 // MDI shared motion layer. Purely decorative: no data access, no auth, no network.
-// Loaded with `defer` on public pages; does nothing beyond the ticker pause button
-// when the visitor prefers reduced motion.
+// Loaded with `defer` on public pages; respects reduced motion.
 (() => {
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const finePointer = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
-
-  // "Sound familiar?" ticker pause control (WCAG 2.2.2) — works in every motion mode.
-  document.querySelectorAll('[data-mdi-familiar]').forEach((ticker) => {
-    const button = ticker.querySelector('.mdi-familiar-pause');
-    if (!button) return;
-    button.addEventListener('click', () => {
-      const paused = ticker.classList.toggle('is-paused');
-      button.setAttribute('aria-pressed', String(paused));
-      button.setAttribute('aria-label', paused ? 'Play the founder ticker' : 'Pause the founder ticker');
-      button.textContent = paused ? '▶' : '❚❚';
-    });
-  });
 
   if (reduceMotion) return;
 

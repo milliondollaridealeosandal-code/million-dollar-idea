@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <script src="canonical-origin.js?v=20261029-1"></script>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><meta name="theme-color" content="#0b0c0a" />
+  <title>Idea validation | MILLION DOLLAR IDEA</title>
+  <meta name="robots" content="noindex,nofollow" />
+  <link rel="icon" href="/favicon.ico" sizes="48x48" /><link rel="icon" type="image/svg+xml" href="/mdi-icon.svg" /><link rel="icon" type="image/png" sizes="96x96" href="/favicon-96.png" /><link rel="apple-touch-icon" href="/apple-touch-icon.png" /><link rel="manifest" href="/site.webmanifest" />
+  <link rel="stylesheet" href="profile.css" />
+  <link rel="stylesheet" href="site-theme.css?v=20261122-2" />
+  <link rel="stylesheet" href="idea-validation.css?v=20261126-3" />
+  <script type="module" src="mdi-access.js?v=20261123-3"></script>
+  <script type="module" src="idea-validation.js?v=20261126-3"></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar" aria-label="Your space"><a class="brand" href="index.html" aria-label="MILLION DOLLAR IDEA home"><span class="brand-mark"><i></i><i></i><i></i></span><span>MILLION<br><b>DOLLAR IDEA</b></span></a><div class="sidebar-label">YOUR SPACE</div><a class="side-link active" href="idea-validation.html" aria-current="page"><span class="side-icon">◇</span>Idea validation</a><a class="side-link" href="profile.html"><span class="side-icon">◎</span>My profile</a><a class="side-link" href="my-tickets.html"><span class="side-icon">▤</span>My tickets &amp; refunds</a><a class="side-link" href="events.html"><span class="side-icon">◷</span>Events</a><div class="sidebar-foot"><b id="sideName">Signed in</b><span id="sideEmail">MDI account</span></div></aside>
+    <div class="main">
+      <header class="topbar"><div class="crumb"><span>MDI</span><b>/</b><strong>Idea validation</strong></div><div class="top-actions"><button class="signout" id="signOutButton" type="button">Sign out ↗</button></div></header>
+      <main class="content iv-content">
+        <section class="iv-hero">
+          <div class="eyebrow"><i></i> STEP 02 · IDEA VALIDATION</div>
+          <h1>Validate your idea<span class="name-period">.</span></h1>
+          <p>Answer a few questions about your idea and what you’ve learned so far. MDI researches your market on Google, scores the idea on eight things that matter early, shows the reasons and sources, and gives you three tests to run next.</p>
+        </section>
+
+        <section class="iv-allowance" id="allowance" aria-live="polite">
+          <div><span class="label">AVAILABLE</span><strong id="allowanceText">Checking your reviews…</strong></div>
+          <button class="button" id="buyButton" type="button" hidden>Buy 5 reviews · ₹100</button>
+        </section>
+        <p class="iv-status" id="buyStatus" role="status" aria-live="polite" hidden></p>
+
+        <nav class="iv-tabs" aria-label="Idea validation views">
+          <button type="button" class="iv-tab is-active" data-view="form" aria-current="page">New review</button>
+          <button type="button" class="iv-tab" data-view="saved">Saved reviews <span id="savedCount"></span></button>
+        </nav>
+
+        <section class="iv-view" id="formView" aria-labelledby="formTitle">
+          <h2 class="visually-hidden" id="formTitle">Describe your idea</h2>
+          <form id="ideaForm" novalidate>
+            <fieldset class="iv-section-form"><legend><span>·</span>The basics<small></small></legend>
+              <div class="iv-field"><label for="f-title">Idea name <em>required</em></label><input id="f-title" name="title" maxlength="120" required autocomplete="off" placeholder="e.g. GST filing helper for kirana shops" /></div>
+              <div class="iv-field"><label for="f-oneLiner">One-line pitch <em>optional</em></label><p class="iv-hint" id="h-oneLiner">Who it helps, what it does, and the result.</p><input id="f-oneLiner" name="oneLiner" maxlength="300" aria-describedby="h-oneLiner" autocomplete="off" /></div>
+              <div class="iv-field"><label for="f-stage">Where are you now? <em>optional</em></label><select id="f-stage" name="stage"><option value="">Choose a stage</option><option>Idea</option><option>Talking to customers</option><option>Prototype</option><option>Pilot</option><option>Launched</option></select></div>
+            </fieldset>
+            <fieldset class="iv-section-form"><legend><span>01</span>The problem<small>20% of the score</small></legend>
+              <div class="iv-field"><label for="f-problem">What problem are you solving, and for whom? <em>required</em></label><textarea id="f-problem" name="problem" rows="4" maxlength="1500" required></textarea><small class="iv-count" data-for="f-problem"></small></div>
+              <div class="iv-field"><label for="f-problemExample">Tell us about the last time this happened to a real person. <em>optional</em></label><p class="iv-hint" id="h-problemExample">What did it cost them in money or time?</p><textarea id="f-problemExample" name="problemExample" rows="3" maxlength="800" aria-describedby="h-problemExample"></textarea><small class="iv-count" data-for="f-problemExample"></small></div>
+              <div class="iv-field"><label for="f-problemFrequency">How often does it happen? <em>optional</em></label><p class="iv-hint" id="h-problemFrequency">Daily, weekly, every quarter…</p><input id="f-problemFrequency" name="problemFrequency" maxlength="200" aria-describedby="h-problemFrequency" autocomplete="off" /></div>
+              <div class="iv-field"><label for="f-currentWorkaround">What do they do about it today, and why isn’t that good enough? <em>optional</em></label><textarea id="f-currentWorkaround" name="currentWorkaround" rows="3" maxlength="800"></textarea><small class="iv-count" data-for="f-currentWorkaround"></small></div>
+            </fieldset>
+            <fieldset class="iv-section-form"><legend><span>02</span>Proof people want it<small>20% of the score</small></legend>
+              <fieldset class="iv-field iv-choice" id="talkedGroup" aria-describedby="h-talked"><legend>Have you talked to potential customers about this problem? <em>required</em></legend><p class="iv-hint" id="h-talked">Be honest. If you haven’t yet, your Evidence of demand score is capped at 2/10, and the review shows how much talking to people would add.</p><div class="iv-choice-row"><label><input type="radio" name="talkedToCustomers" value="yes" required /> Yes</label><label><input type="radio" name="talkedToCustomers" value="no" /> Not yet</label></div></fieldset>
+              <div id="talkedDetail" hidden>
+              <div class="iv-field"><label for="f-interviewCount">How many potential customers have you spoken to? <em>optional</em></label><input id="f-interviewCount" name="interviewCount" type="number" inputmode="numeric" min="1" max="100000" step="1" /></div>
+              <div class="iv-field"><label for="f-interviewFindings">What did most of them say? <em>optional</em></label><textarea id="f-interviewFindings" name="interviewFindings" rows="3" maxlength="1000"></textarea><small class="iv-count" data-for="f-interviewFindings"></small></div>
+              </div>
+              <div class="iv-field"><label for="f-commitments">Has anyone signed up, joined a waitlist, tried it, paid a deposit or paid in full? <em>optional</em></label><p class="iv-hint" id="h-commitments">How many, out of how many you asked? Write “none yet” if nobody has.</p><textarea id="f-commitments" name="commitments" rows="3" maxlength="1000" aria-describedby="h-commitments"></textarea><small class="iv-count" data-for="f-commitments"></small></div>
+              <div class="iv-field"><label for="f-negativeSignals">Has anyone said no or lost interest? Why? <em>optional</em></label><textarea id="f-negativeSignals" name="negativeSignals" rows="3" maxlength="800"></textarea><small class="iv-count" data-for="f-negativeSignals"></small></div>
+            </fieldset>
+            <fieldset class="iv-section-form"><legend><span>03</span>Why you<small>15% of the score</small></legend>
+              <div class="iv-field"><label for="f-founderBackground">Why are you the right person to build this? <em>optional</em></label><p class="iv-hint" id="h-founderBackground">Work experience, or your personal link to the problem.</p><textarea id="f-founderBackground" name="founderBackground" rows="3" maxlength="1000" aria-describedby="h-founderBackground"></textarea><small class="iv-count" data-for="f-founderBackground"></small></div>
+              <div class="iv-field"><label for="f-customerAccess">Can you personally reach the first customers? How? <em>optional</em></label><textarea id="f-customerAccess" name="customerAccess" rows="3" maxlength="600"></textarea><small class="iv-count" data-for="f-customerAccess"></small></div>
+              <div class="iv-field"><label for="f-teamGaps">What skills is your team missing? <em>optional</em></label><input id="f-teamGaps" name="teamGaps" maxlength="500" autocomplete="off" /></div>
+            </fieldset>
+            <fieldset class="iv-section-form"><legend><span>04</span>Market and timing<small>15% of the score</small></legend>
+              <div class="iv-field"><label for="f-reachableCustomers">How many customers like your first one can you realistically reach? How do you know? <em>optional</em></label><textarea id="f-reachableCustomers" name="reachableCustomers" rows="3" maxlength="800"></textarea><small class="iv-count" data-for="f-reachableCustomers"></small></div>
+              <div class="iv-field"><label for="f-whyNow">Why is now the right time? <em>optional</em></label><p class="iv-hint" id="h-whyNow">Has something changed recently: a new rule, new technology or a new habit?</p><textarea id="f-whyNow" name="whyNow" rows="3" maxlength="600" aria-describedby="h-whyNow"></textarea><small class="iv-count" data-for="f-whyNow"></small></div>
+            </fieldset>
+            <fieldset class="iv-section-form"><legend><span>05</span>Money<small>10% of the score</small></legend>
+              <div class="iv-field"><label for="f-payer">Who pays: the user, their boss, or someone else? <em>optional</em></label><input id="f-payer" name="payer" maxlength="300" autocomplete="off" /></div>
+              <div class="iv-field"><label for="f-price">What price will you charge, and has anyone paid it yet? <em>optional</em></label><textarea id="f-price" name="price" rows="2" maxlength="500"></textarea><small class="iv-count" data-for="f-price"></small></div>
+              <div class="iv-field"><label for="f-unitCosts">Roughly what does it cost to get one customer and to serve them? <em>optional</em></label><textarea id="f-unitCosts" name="unitCosts" rows="2" maxlength="500"></textarea><small class="iv-count" data-for="f-unitCosts"></small></div>
+            </fieldset>
+            <fieldset class="iv-section-form"><legend><span>06</span>Competition<small>10% of the score</small></legend>
+              <div class="iv-field"><label for="f-competition">Who else solves this, including doing it by hand or doing nothing? <em>optional</em></label><textarea id="f-competition" name="competition" rows="3" maxlength="1000"></textarea><small class="iv-count" data-for="f-competition"></small></div>
+              <div class="iv-field"><label for="f-switchReason">Why would someone switch to you? <em>optional</em></label><textarea id="f-switchReason" name="switchReason" rows="2" maxlength="600"></textarea><small class="iv-count" data-for="f-switchReason"></small></div>
+              <div class="iv-field"><label for="f-unfairAdvantage">What do you have that others can’t easily copy? <em>optional</em></label><p class="iv-hint" id="h-unfairAdvantage">Access, data, partnerships.</p><textarea id="f-unfairAdvantage" name="unfairAdvantage" rows="2" maxlength="600" aria-describedby="h-unfairAdvantage"></textarea><small class="iv-count" data-for="f-unfairAdvantage"></small></div>
+            </fieldset>
+            <fieldset class="iv-section-form"><legend><span>07</span>Your first customer<small>5% of the score</small></legend>
+              <div class="iv-field"><label for="f-customer">Describe your very first customer. <em>required</em></label><p class="iv-hint" id="h-customer">Who they are, where they are, and what makes them need this.</p><textarea id="f-customer" name="customer" rows="3" maxlength="800" required aria-describedby="h-customer"></textarea><small class="iv-count" data-for="f-customer"></small></div>
+            </fieldset>
+            <fieldset class="iv-section-form"><legend><span>08</span>Building it<small>5% of the score</small></legend>
+              <div class="iv-field"><label for="f-solution">What’s the smallest version you can launch? <em>optional</em></label><textarea id="f-solution" name="solution" rows="3" maxlength="1500"></textarea><small class="iv-count" data-for="f-solution"></small></div>
+              <div class="iv-field"><label for="f-builtSoFar">What’s already built? <em>optional</em></label><textarea id="f-builtSoFar" name="builtSoFar" rows="2" maxlength="600"></textarea><small class="iv-count" data-for="f-builtSoFar"></small></div>
+              <div class="iv-field"><label for="f-resources">How much time and money do you have, and what do you depend on? <em>optional</em></label><p class="iv-hint" id="h-resources">Licences, partners, technology.</p><textarea id="f-resources" name="resources" rows="3" maxlength="800" aria-describedby="h-resources"></textarea><small class="iv-count" data-for="f-resources"></small></div>
+              <div class="iv-field"><label for="f-notes">Anything else we should know? <em>optional</em></label><textarea id="f-notes" name="notes" rows="3" maxlength="1500"></textarea><small class="iv-count" data-for="f-notes"></small></div>
+            </fieldset>
+            <p class="iv-status" id="formStatus" role="status" aria-live="polite" hidden></p>
+            <div class="iv-actions">
+              <button class="button primary" id="submitButton" type="submit">Review my idea</button>
+              <span class="iv-draft" id="draftNote">Your draft is saved in this browser.</span>
+            </div>
+          </form>
+        </section>
+
+        <section class="iv-view" id="loadingView" hidden aria-live="polite">
+          <div class="iv-loading"><span class="iv-spinner" aria-hidden="true"></span><div><strong>Researching your market and reviewing your idea…</strong><p>Searching Google for market facts, then scoring eight metrics against MDI’s rubric. This usually takes 40–90 seconds. Keep this page open.</p></div></div>
+        </section>
+
+        <section class="iv-view" id="resultView" hidden aria-labelledby="resultTitle"></section>
+
+        <section class="iv-view" id="savedView" hidden aria-labelledby="savedTitle">
+          <h2 class="visually-hidden" id="savedTitle">Saved reviews</h2>
+          <div id="savedList" class="iv-saved"></div>
+        </section>
+
+        <p class="iv-foot">Reviews are a structured second opinion to help you decide what to test next. They don’t predict success. Your ideas stay private to your account; market searches use general topic words, not your idea’s name or details.</p>
+      </main>
+    </div>
+  </div>
+</body>
+</html>

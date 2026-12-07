@@ -1,15 +1,22 @@
+# Million Dollar Idea (MDI) - https://milliondollaridea.online
 User-agent: *
 Allow: /
-
-Sitemap: https://milliondollaridea.online/sitemap.xml
+Disallow: /api/
 Disallow: /admin
 Disallow: /admin.html
+Disallow: /admin-audit.html
+Disallow: /admin-event-checkin.html
+Disallow: /admin-event-dashboard.html
 Disallow: /admin-events.html
+Disallow: /admin-founders.html
 Disallow: /admin-funding.html
 Disallow: /admin-startups.html
-Disallow: /admin-audit.html
-Disallow: /admin-founders.html
-Disallow: /admin-event-dashboard.html
-Disallow: /admin/events
-Disallow: /admin/startups
-Disallow: /admin/audit
+Disallow: /admin-talent.html
+Disallow: /admin/
+Disallow: /my-tickets.html
+Disallow: /profile.html
+Disallow: /dashboard.html
+Disallow: /workspace.html
+Disallow: /cdn-cgi/
+
+Sitemap: https://milliondollaridea.online/sitemap.xml

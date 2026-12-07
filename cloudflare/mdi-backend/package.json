@@ -2,7 +2,19 @@
   "name": "mdi-cloudflare-backend",
   "private": true,
   "type": "module",
-  "scripts": { "deploy": "wrangler deploy", "dev": "wrangler dev" },
-  "devDependencies": { "wrangler": "^4.0.0" },
-  "dependencies": { "jose": "5.9.6" }
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev",
+    "test:ideas": "node --test scripts/idea-validation.test.ts scripts/idea-backtest.test.ts",
+    "backtest:ideas": "node scripts/idea-backtest.ts",
+    "eval:ideas": "node scripts/idea-eval.ts"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  },
+  "dependencies": {
+    "@google/genai": "3.6.1",
+    "jose": "5.9.6",
+    "zod": "4.6.7"
+  }
 }

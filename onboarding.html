@@ -9,11 +9,11 @@
   <title>Set Up Your MDI Profile | MILLION DOLLAR IDEA</title>
     <meta name="description" content="Set up your private MILLION DOLLAR IDEA profile and choose how you want to take part in a startup team." />
     <meta name="robots" content="noindex,nofollow" />
-    <link rel="icon" type="image/svg+xml" href="/mdi-logo.svg" />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" /><link rel="icon" type="image/svg+xml" href="/mdi-icon.svg" /><link rel="icon" type="image/png" sizes="96x96" href="/favicon-96.png" /><link rel="apple-touch-icon" href="/apple-touch-icon.png" /><link rel="manifest" href="/site.webmanifest" />
   
   <link rel="stylesheet" href="workspace.css" />
-  <link rel="stylesheet" href="onboarding.css" />
-  <link rel="stylesheet" href="site-theme.css?v=20261024-5" />
+  <link rel="stylesheet" href="onboarding.css?v=20261207-2" />
+  <link rel="stylesheet" href="site-theme.css?v=20261122-2" />
 </head>
 <body class="onboarding-page">
   <main class="onboarding-wrap">
@@ -25,15 +25,32 @@
       <form id="founderProfileForm" class="workspace-form onboarding-form" novalidate>
         <label for="founderName">First and last name<input id="founderName" name="displayName" autocomplete="name" minlength="2" maxlength="80" required placeholder="e.g. Aarav Shah" /></label>
         <fieldset class="role-choice">
-          <legend>Are you a founder?</legend>
-          <label class="choice-option"><input type="radio" name="isFounder" value="yes" required /><span><strong>Yes, I’m a founder</strong><small>I’m building or preparing to launch a startup.</small></span></label>
-          <label class="choice-option"><input type="radio" name="isFounder" value="no" required /><span><strong>No, I’m here to contribute</strong><small>I want to bring my skills to a startup team.</small></span></label>
+          <legend>How do you want to take part?</legend>
+          <label class="choice-option"><input type="radio" name="isFounder" value="yes" required /><span><strong>I’m a founder</strong><small>I’m building or preparing to launch a startup.</small></span></label>
+          <label class="choice-option"><input type="radio" name="isFounder" value="no" required /><span><strong>I’m here to contribute</strong><small>I want to bring my skills to a startup team.</small></span></label>
+          <label class="choice-option"><input type="radio" name="isFounder" value="investor" required /><span><strong>I’m an investor</strong><small>I invest in startups as an angel investor or a VC.</small></span></label>
         </fieldset>
         <section class="conditional-fields" id="founderFields" aria-labelledby="founderFieldsTitle">
           <h2 id="founderFieldsTitle">Your startup</h2>
           <label for="startupName">Startup or idea name<input id="startupName" name="startupName" autocomplete="organization" minlength="2" maxlength="100" required placeholder="What are you building?" /></label>
           <label for="founderStage">Where are you now?<select id="founderStage" name="founderStage" required><option value="idea">Idea</option><option value="building">Building</option><option value="validation">MVP</option><option value="launch">Launch</option></select></label>
           <label for="founderSector">Startup industry<select id="founderSector" name="sector" required><option value="" selected disabled>Choose an industry</option><option value="AI &amp; data">AI &amp; data</option><option value="Software &amp; SaaS">Software &amp; SaaS</option><option value="Finance &amp; fintech">Finance &amp; fintech</option><option value="Healthcare &amp; biotech">Healthcare &amp; biotech</option><option value="Education &amp; learning">Education &amp; learning</option><option value="Consumer &amp; retail">Consumer &amp; retail</option><option value="Climate &amp; energy">Climate &amp; energy</option><option value="Food &amp; agriculture">Food &amp; agriculture</option><option value="Media &amp; entertainment">Media &amp; entertainment</option><option value="Mobility &amp; logistics">Mobility &amp; logistics</option><option value="Manufacturing &amp; hardware">Manufacturing &amp; hardware</option><option value="Real estate &amp; construction">Real estate &amp; construction</option><option value="Professional services">Professional services</option><option value="Other">Other</option></select></label>
+          <fieldset class="role-choice compact-choice" id="fundraisingChoice"><legend>Are you raising money?</legend>
+            <label class="choice-option"><input type="radio" name="seekingInvestment" value="yes" /><span><strong>Yes, I’m looking for investment</strong></span></label>
+            <label class="choice-option"><input type="radio" name="seekingInvestment" value="no" checked /><span><strong>Not right now</strong></span></label>
+          </fieldset>
+          <label for="fundingAsk" id="fundingAskField" hidden>How much are you raising?<select id="fundingAsk" name="fundingAsk"><option value="" selected disabled>Choose an amount</option><option value="under-5l">Under ₹5 lakh</option><option value="5-10l">₹5–10 lakh</option><option value="10-25l">₹10–25 lakh</option><option value="25-50l">₹25–50 lakh</option><option value="50l-1cr">₹50 lakh – ₹1 crore</option><option value="1cr-plus">Over ₹1 crore</option></select><small>Investors see startups in their range first.</small></label>
+        </section>
+        <section class="conditional-fields" id="investorFields" aria-labelledby="investorFieldsTitle" hidden>
+          <h2 id="investorFieldsTitle">How you invest</h2>
+          <fieldset class="role-choice compact-choice"><legend>Which describes you?</legend>
+            <label class="choice-option"><input type="radio" name="investorType" value="angel" /><span><strong>Angel investor</strong><small>I invest my own money.</small></span></label>
+            <label class="choice-option"><input type="radio" name="investorType" value="vc" /><span><strong>Venture capital (VC)</strong><small>I invest through a fund.</small></span></label>
+          </fieldset>
+          <label for="investRange">How much do you usually invest in one startup?<select id="investRange" name="investRange"><option value="" selected disabled>Choose an amount</option><option value="under-5l">Under ₹5 lakh</option><option value="5-10l">₹5–10 lakh</option><option value="10-25l">₹10–25 lakh</option><option value="25-50l">₹25–50 lakh</option><option value="50l-1cr">₹50 lakh – ₹1 crore</option><option value="1cr-plus">Over ₹1 crore</option></select></label>
+          <fieldset class="skills-group" id="investSectorsGroup"><legend>Industries you want to invest in <span class="optional-label">Pick up to 3</span></legend><div class="skills-grid">
+            <label><input type="checkbox" name="investSectors" value="AI &amp; data" /> AI &amp; data</label><label><input type="checkbox" name="investSectors" value="Software &amp; SaaS" /> Software &amp; SaaS</label><label><input type="checkbox" name="investSectors" value="Finance &amp; fintech" /> Finance &amp; fintech</label><label><input type="checkbox" name="investSectors" value="Healthcare &amp; biotech" /> Healthcare &amp; biotech</label><label><input type="checkbox" name="investSectors" value="Education &amp; learning" /> Education &amp; learning</label><label><input type="checkbox" name="investSectors" value="Consumer &amp; retail" /> Consumer &amp; retail</label><label><input type="checkbox" name="investSectors" value="Climate &amp; energy" /> Climate &amp; energy</label><label><input type="checkbox" name="investSectors" value="Food &amp; agriculture" /> Food &amp; agriculture</label><label><input type="checkbox" name="investSectors" value="Media &amp; entertainment" /> Media &amp; entertainment</label><label><input type="checkbox" name="investSectors" value="Mobility &amp; logistics" /> Mobility &amp; logistics</label><label><input type="checkbox" name="investSectors" value="Manufacturing &amp; hardware" /> Manufacturing &amp; hardware</label><label><input type="checkbox" name="investSectors" value="Real estate &amp; construction" /> Real estate &amp; construction</label><label><input type="checkbox" name="investSectors" value="Professional services" /> Professional services</label><label><input type="checkbox" name="investSectors" value="Other" /> Other</label>
+          </div></fieldset>
         </section>
         <section class="conditional-fields" id="contributorFields" aria-labelledby="contributorFieldsTitle" hidden>
           <h2 id="contributorFieldsTitle">How would you like to contribute?</h2>
@@ -57,7 +74,7 @@
         <p class="onboarding-feedback" id="profileStatus" role="status" aria-live="polite"></p>
         <div class="onboarding-actions"><button class="primary-cta" type="submit" id="saveFounderProfile"><span class="button-label">Save profile &amp; continue</span><span aria-hidden="true">↗</span></button><small>Your handle is reserved across MDI. Your email stays private.</small></div>
       </form>
-      <div class="onboarding-next"><span>YOUR NEXT STEP</span><p>Founders receive a unique startup code to share their idea. Contributors can browse Founder Connect or apply to a startup.</p></div>
+      <div class="onboarding-next"><span>YOUR NEXT STEP</span><p>Founders receive a unique startup code to share their idea. Contributors can browse Founder Connect or apply to a startup. Investors are matched with startups raising in their range.</p></div>
       <section class="founder-code-result" id="founderCodeResult" hidden aria-live="polite">
         <span class="eyebrow"><span class="live-indicator"></span> YOUR UNIQUE STARTUP CODE</span>
         <p>This code uniquely identifies your startup. People can find it in Founder Connect after you publish your listing.</p>
@@ -66,6 +83,6 @@
       </section>
     </section>
   </main>
-  <script type="module" src="onboarding.js?v=20261120-1"></script>
+  <script type="module" src="onboarding.js?v=20261207-2"></script>
 </body>
 </html>

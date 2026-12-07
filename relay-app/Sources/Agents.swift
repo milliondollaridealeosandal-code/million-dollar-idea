@@ -7,7 +7,7 @@ import FoundationModels
 // MARK: - Adapter interface
 
 struct AgentRequest {
-    let systemPrompt: String
+    var systemPrompt: String
     var prompt: String
     let cwd: URL
     let permission: String      // read · edit · full
@@ -18,8 +18,12 @@ struct AgentRequest {
     var resumeSession: String? = nil        // continue this provider session instead of starting a new one
     var images: [String] = []               // screenshots and uploaded images the agent should look at
     var readDirs: [String] = []             // extra folders the agent may read (uploads), never write
+    var mcpServers: [MCPServer] = []        // app tools to attach (e.g. Cardboard's `cb mcp`)
     var stallSeconds: Double = Double(ProcessInfo.processInfo.environment["RELAY_STALL_SECONDS"] ?? "") ?? 90   // give up if the agent's API sends nothing back for this long (env: self-test only)
 }
+
+/// An app's own MCP server, started by the agent (stdio).
+struct MCPServer { let name: String; let command: String; let args: [String] }
 
 /// Whether an agent has heard anything back from its model API yet.
 final class StallWatch { var heard = false; var stalled = false; var done = false }
@@ -394,6 +398,14 @@ final class ClaudeCodeAdapter: AgentAdapter {
             args += ["--mcp-config", delegation.claudeConfigJSON]
             env["MCP_TOOL_TIMEOUT"] = "3600000"
         }
+        // App tools (Cardboard): their own MCP server, and permission to use its tools.
+        for server in request.mcpServers {
+            let config: [String: Any] = ["mcpServers": [server.name: ["type": "stdio", "command": server.command, "args": server.args]]]
+            if let data = try? JSONSerialization.data(withJSONObject: config), let json = String(data: data, encoding: .utf8) {
+                args += ["--mcp-config", json]
+                if let i = args.firstIndex(of: "--allowedTools") { args[i + 1] += ",mcp__\(server.name)" }
+            }
+        }
 
         // Claude Code retries a dead API connection for a long time without saying so. If nothing comes back from the
         // API within 90 seconds, stop and explain instead of leaving the step "working" forever.
@@ -506,6 +518,11 @@ final class CodexAdapter: AgentAdapter {
         var args = ["exec", "--json", "--skip-git-repo-check", "--sandbox", sandbox, "-C", request.cwd.path, "--output-last-message", lastMessage.path]
         if request.permission == "full" { args += ["-c", "sandbox_workspace_write.network_access=true"] }
         if let delegation = request.delegation { args += delegation.codexOverrides }
+        for server in request.mcpServers {
+            func q(_ s: String) -> String { String(data: try! JSONSerialization.data(withJSONObject: [s]), encoding: .utf8)!.dropFirst().dropLast().description }
+            args += ["-c", "mcp_servers.\(server.name).command=\(q(server.command))",
+                     "-c", "mcp_servers.\(server.name).args=[\(server.args.map(q).joined(separator: ","))]"]
+        }
         if let model = request.model, !model.isEmpty { args += ["-m", model] }
         if let effort = request.effort, CodexAdapter.efforts.contains(effort) { args += ["-c", "model_reasoning_effort=\"\(effort)\""] }
         for image in request.images { args.append("--image=\(image)") }   // `=` form so the list can't swallow the trailing "-"
@@ -917,6 +934,21 @@ final class AgentRegistry {
             list.append(AgentStatus(id: "ollama", name: "Ollama", maker: "Local models", kind: "local-server", installed: installed, ready: false, canRun: true, path: nil, version: nil, detail: installed ? "Installed · open Ollama to start it" : "Not installed", installHint: nil, installURL: "https://ollama.com/download"))
         }
 
+        // Manus through its API, with the user's own key (in the Keychain). Checked against Manus when connected or tested.
+        var manus = AgentStatus(id: "manus", name: "Manus", maker: "Manus", kind: "api", installed: true, ready: false, canRun: true, path: nil, version: nil, detail: "", installHint: nil, installURL: "https://manus.im/app#settings/developers")
+        manus.provider = "Manus"
+        if ManusAPI.key != nil {
+            let meta = ConnectionChecks.shared.meta("manus")
+            manus.ready = true; manus.authState = "connected"
+            manus.authMethod = "Manus API key (in your Keychain) · uses your Manus credits"
+            manus.account = meta["email"] ?? meta["name"]
+            manus.detail = "Connected · tasks run in Manus's cloud and use your Manus credits"
+        } else {
+            manus.authState = "signed_out"
+            manus.detail = "Connect with an API key from Manus → Settings → Developers"
+        }
+        list.append(manus)
+
         // Desktop apps (handoff)
         for app in AgentRegistry.apps {
             let url = appURL(app)
@@ -938,14 +970,43 @@ final class AgentRegistry {
             s.efforts = s.id == "claude" ? ClaudeCodeAdapter.efforts : s.id == "codex" ? CodexAdapter.efforts : nil
             return s
         }
-        await MainActor.run { self.lastStatuses = result; self.lastCheckedAt = checked }
-        return result
+        let annotated = AgentRegistry.annotateVia(result)
+        await MainActor.run { self.lastStatuses = annotated; self.lastCheckedAt = checked }
+        return annotated
     }
 
     /// The latest detection, re-checked if it's older than a minute. Used to refuse runs with agents that aren't connected.
     func freshStatuses() async -> [AgentStatus] {
         if !lastStatuses.isEmpty, now() - lastCheckedAt < 60_000 { return lastStatuses }
         return await detectAll()
+    }
+
+    /// For each desktop app: which connected agent can run its steps on the same account, and whether it can right now.
+    static func annotateVia(_ list: [AgentStatus]) -> [AgentStatus] {
+        func ready(_ id: String) -> Bool { list.first { $0.id == id }?.ready == true }
+        return list.map { status in
+            var s = status
+            switch s.id {
+            case "handoff:chatgpt":
+                s.runsVia = "codex"; s.runsViaReady = ready("codex")
+                s.runsViaNote = ready("codex") ? "Runs automatically with Codex on your ChatGPT account" : "Connect Codex (it uses your ChatGPT account) to run this automatically"
+            case "handoff:claude":
+                s.runsVia = "claude"; s.runsViaReady = ready("claude")
+                s.runsViaNote = ready("claude") ? "Runs automatically with Claude Code on your Claude account" : "Connect Claude Code (it uses your Claude account) to run this automatically"
+            case "handoff:manus":
+                s.runsVia = "manus"; s.runsViaReady = ready("manus")
+                s.runsViaNote = ready("manus") ? "Runs automatically through the Manus API on your Manus account" : "Connect Manus with an API key to run this automatically"
+            case "handoff:cardboard":
+                let cb = Executables.find("cb") ?? Executables.find("cardboard")
+                let driver = ready("claude") ? "claude" : ready("codex") ? "codex" : nil
+                s.runsVia = driver ?? "claude"; s.runsViaReady = cb != nil && driver != nil
+                s.runsViaNote = cb == nil ? "Install Cardboard's agent tools (in Cardboard: File › Install Agent Tools…) to run this automatically"
+                    : driver == nil ? "Connect Claude Code or Codex to drive Cardboard's tools"
+                    : "Runs automatically: \(displayName(driver!)) edits your project with Cardboard's own tools"
+            default: break
+            }
+            return s
+        }
     }
 
     /// What each access level really allows for an agent. "enforced" means the agent's own permission system or sandbox stops
@@ -970,6 +1031,9 @@ final class AgentRegistry {
         case "ollama", "apple":
             let text = info(true, "Text only: can't read or change files", "enforced", "This model has no tools.")
             return ["read": text, "edit": text, "full": text]
+        case "manus":
+            let cloud = info(true, "Works in Manus's own cloud computer: can't read or change files on this Mac", "enforced", "Manus has no access to this Mac; results come back as text and download links.")
+            return ["read": cloud, "edit": cloud, "full": cloud]
         default:
             if a.kind == "app" {
                 let manual = info(true, "You do this step by hand in the app", "none", "Relay copies the task and waits for you to paste the result.")
@@ -1017,6 +1081,7 @@ final class AgentRegistry {
             guard let path = Executables.find("gemini") else { throw AgentFailure("Gemini CLI isn't installed.") }
             return GeminiAdapter(path: path)
         case "ollama": return OllamaAdapter()
+        case "manus": return ManusAdapter()
         case "apple": return AppleOnDeviceAdapter()
         default:
             if id.hasPrefix("handoff:") { return HandoffAdapter(appId: id) }
@@ -1039,6 +1104,7 @@ final class AgentRegistry {
         case "gemini": return "Gemini CLI"
         case "ollama": return "Ollama"
         case "apple": return "Apple on-device"
+        case "manus": return "Manus"
         default: return apps.first { $0.id == id }?.name ?? extraName(id) ?? id
         }
     }

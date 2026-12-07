@@ -1,0 +1,4 @@
+#!/bin/sh
+# Stand-in for Cardboard's `cb` agent CLI (self-test only). Relay only passes its path to agents as an MCP server.
+[ "$1" = "--version" ] && echo "cb 0.0.0-fake" && exit 0
+exit 0

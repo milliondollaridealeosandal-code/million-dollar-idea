@@ -1,0 +1,14 @@
+.env
+.env.*
+!.env.example
+.firebase/
+functions/node_modules/
+supabase/functions/.env
+cloudflare/mdi-backend/.dev.vars
+cloudflare/mdi-backend/node_modules/
+.wrangler/
+firebase-adminsdk-*.json
+service-account*.json
+.DS_Store
+__pycache__/
+*.py[cod]

@@ -1,0 +1,26 @@
+.ws-intro.funding-intro{grid-template-columns:minmax(0,1fr) minmax(220px,340px);align-items:center}
+.funding-copy h2{font-size:clamp(52px,6vw,90px);text-wrap:balance}
+.funding-copy p{margin-top:24px}
+.funding-status{display:inline-block;margin-top:16px;color:var(--lime);font:11px/1.5 ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase}
+@media(min-width:901px){.funding-steps{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.funding-film{width:100%;max-width:320px;margin:0;justify-self:center}
+.funding-phone{position:relative;overflow:hidden;border:3px solid #343a30;border-radius:26px;background:#0a0c09;box-shadow:0 26px 60px -30px #000}
+.funding-phone video{display:block;width:100%;height:auto;aspect-ratio:9/16}
+.funding-controls{position:absolute;inset:auto 10px 10px;display:flex;justify-content:space-between;gap:8px}
+.funding-controls button{min-width:44px;min-height:44px;padding:0 12px;border:1px solid #70786a;border-radius:999px;background:#10130fee;color:#e6ecdf;font:600 12px system-ui;white-space:nowrap;cursor:pointer}
+.funding-band .funding-controls button{padding-inline:6px}
+.funding-controls button:hover,.funding-controls button:focus-visible{color:#b9ff3b;border-color:currentColor}
+.funding-controls button:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.funding-film figcaption{margin-top:14px;color:#aab3a2;font:11px/1.5 ui-monospace,monospace;letter-spacing:.12em;text-transform:uppercase}
+.funding-film figcaption span,.funding-band em{color:#b9ff3b;font-style:normal}
+.funding-shell .funding-hero{display:block;min-height:0;padding-bottom:32px}
+.funding-band,.funding-shell main>.funding-choice-card{margin:0 4.4% 32px}
+.funding-band{display:grid;grid-template-columns:155px minmax(0,620px);align-items:center;gap:clamp(24px,5vw,72px);padding:22px;border:1px solid var(--funding-line);border-radius:20px;background:#0a0c09}
+.funding-band h2{margin:0;font-size:clamp(29px,4vw,48px);line-height:1.05;letter-spacing:-.05em}
+.funding-band p{color:#bdc7b9;font-size:15px;line-height:1.6;margin:12px 0}
+@media(max-width:650px){
+  .ws-intro.funding-intro,.funding-band{grid-template-columns:1fr}
+  .funding-film{max-width:270px}
+  .funding-band .funding-film{max-width:170px;grid-row:2}
+  .funding-band,.funding-shell main>.funding-choice-card{margin-inline:2%}
+}

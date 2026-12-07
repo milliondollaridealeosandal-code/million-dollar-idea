@@ -207,3 +207,77 @@
 @media(max-width:560px){.registration-grid{grid-template-columns:1fr}.registration-grid .wide{grid-column:auto}}
 @media(prefers-reduced-motion:reduce){.next-label::before{animation:none}.next-date{transform:none}}
 .refund-request{margin-top:16px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:#10130f;font-size:13px}.refund-request summary{cursor:pointer;color:#cfd7c8}.refund-request form{display:grid;gap:10px;margin-top:12px}.refund-request label{display:grid;gap:6px;color:#cbd1c5;font-size:12px}.refund-request textarea{padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:#0b0d0a;color:var(--text);font:13px 'DM Sans',sans-serif;resize:vertical}.refund-request button{justify-self:start;min-height:42px;padding:0 16px;border:1px solid var(--line);border-radius:9px;background:transparent;color:var(--text);cursor:pointer}.refund-policy-note{margin:0;color:var(--muted);font-size:12px}.refund-policy-note a{color:#dfffaa}
+
+.event-detail-description p{margin:0 0 10px}.event-detail-description ul,.agenda-box ul{margin:0 0 10px;padding-left:20px}.event-detail-description li,.agenda-box li{margin:3px 0}.event-detail-description strong,.agenda-box strong{color:var(--text)}.agenda-box p{margin:0 0 8px}.agenda-box{white-space:normal}
+
+/* ---- Phone pass: bottom-sheet pop-up, pinned actions, form that fits ---- */
+.detail-sticky-cta{display:none}
+@media(max-width:760px){
+  .event-dialog{width:100%;max-width:100%;max-height:92dvh;margin:auto 0 0;padding:20px 18px calc(18px + env(safe-area-inset-bottom));border-radius:22px 22px 0 0;border-bottom:0}
+  .event-dialog::before{content:"";display:block;width:44px;height:5px;margin:-8px auto 10px;border-radius:999px;background:rgba(226,233,220,.25)}
+  .event-dialog h2{font-size:28px;margin-right:48px}
+  .dialog-close{position:sticky;top:0;z-index:3;width:44px;height:44px}
+  .detail-facts{grid-template-columns:1fr 1fr;gap:8px}
+  .detail-actions{flex-direction:column}
+  .detail-actions a,.detail-actions button{width:100%;min-height:48px}
+  .detail-sticky-cta{position:sticky;bottom:calc(-18px - env(safe-area-inset-bottom));z-index:4;display:flex;align-items:center;justify-content:space-between;gap:12px;margin:18px -18px calc(-18px - env(safe-area-inset-bottom));padding:12px 18px calc(12px + env(safe-area-inset-bottom));border-top:1px solid rgba(185,255,59,.25);background:rgba(16,19,14,.97);backdrop-filter:blur(10px)}
+  .detail-sticky-cta span{display:grid;gap:2px;min-width:0}.detail-sticky-cta b{color:var(--lime);font-size:15px}.detail-sticky-cta small{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .detail-sticky-cta button{flex:none;min-height:48px;padding:0 22px;border:1px solid var(--lime);border-radius:12px;background:var(--lime);color:#11140d;font-size:15px;font-weight:700}
+  .registration-form{padding:14px;margin-top:14px}
+  .registration-form *{min-width:0}
+  .registration-form input:not([type=radio]):not([type=checkbox]),.registration-form select,.registration-form textarea{width:100%;box-sizing:border-box;min-height:48px}
+  .registration-grid{grid-template-columns:1fr}
+  .registration-grid .wide{grid-column:auto}
+  .plan-option{padding:12px}
+  .registration-actions{position:sticky;bottom:calc(-18px - env(safe-area-inset-bottom));z-index:4;margin:4px -14px -14px;padding:12px 14px calc(12px + env(safe-area-inset-bottom));border-top:1px solid rgba(185,255,59,.2);background:rgba(16,19,14,.97);backdrop-filter:blur(10px)}
+  .registration-actions .primary{flex:1;min-height:50px;font-size:15px}
+  .registration-actions button[data-back]{min-height:50px}
+  .consent-line{min-height:44px;align-items:center}
+  .consent-line input{width:22px;height:22px}
+}
+.events-empty p a{color:#d9ff9a;text-decoration:underline;text-underline-offset:3px}
+.registration-trust{margin:2px 0 0;color:#a3ac9c;font-size:12px;line-height:1.5}.registration-trust a{color:#d9ff9a;text-decoration:underline;text-underline-offset:3px}
+
+/* More events across India (outside organisers) */
+.india-events{margin:56px 0 8px;padding-top:40px;border-top:1px solid var(--line)}.india-events[hidden]{display:none}
+.india-head{display:flex;justify-content:space-between;align-items:flex-end;gap:24px;flex-wrap:wrap;margin-bottom:20px}
+.india-head h2{margin:14px 0 8px;font:700 clamp(28px,4vw,40px)/1.05 Manrope,sans-serif;letter-spacing:-.05em}
+.india-head p:not(.kicker){max-width:560px;margin:0;color:#b5bdb0;font-size:14px;line-height:1.6}
+.india-chips{display:flex;flex-wrap:wrap;gap:6px}
+.india-chips button{min-height:40px;padding:0 14px;border:1px solid var(--line);border-radius:999px;background:#10130f;color:#dbe0d6;font-size:12px;cursor:pointer}
+.india-chips button[aria-pressed="true"]{border-color:var(--lime);background:var(--lime);color:#11140d;font-weight:700}
+.india-chips button:focus-visible,.india-register:focus-visible{outline:2px solid var(--lime);outline-offset:2px}
+.india-event .india-host{margin:0 0 8px;color:#d3d9ce;font-size:12px}
+.india-event .india-note{margin:-6px 0 16px;color:#a8b09f;font-size:12px;line-height:1.5}
+.india-note b{color:#d9dfd2;font-weight:600}.india-note b.is-urgent{color:var(--lime)}
+.event-card-actions a.india-register{display:inline-flex;align-items:center;border-color:var(--lime);background:var(--lime);color:#11140d;font-weight:700}
+@media(max-width:760px){.india-events{margin-top:40px;padding-top:28px}.india-chips{width:100%}}
+
+.day-event-count.external i{background:#f0b45a}
+.india-date-note{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0 0 16px;color:#d3d9ce;font-size:13px}.india-date-note[hidden]{display:none}
+.india-date-note button{min-height:36px;padding:0 12px;border:1px solid var(--line);border-radius:999px;background:transparent;color:var(--lime);font-size:12px;cursor:pointer}
+.india-event .event-type.offline i{background:#f0b45a}
+
+/* Discover layout (2026-11-28): category tiles and city tiles */
+.events-hero h1 em{color:var(--lime)}
+.ev-browse{margin:0 0 34px}
+.ev-browse h2,.india-head h2{margin:0 0 16px;font:700 22px Manrope,sans-serif;letter-spacing:-.03em}
+.ev-cat-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+@media(max-width:1000px){.ev-cat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.ev-cat{display:flex;align-items:center;gap:14px;min-height:64px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--text);text-align:left;cursor:pointer;transition:border-color .15s,background .15s,transform .15s}
+.ev-cat svg{flex:0 0 auto;width:30px;height:30px;fill:none;stroke:var(--cat);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.ev-cat strong{display:block;font-size:15px;font-weight:600}
+.ev-cat small{display:block;margin-top:2px;color:var(--muted);font-size:12.5px}
+.ev-cat:hover{background:var(--panel2);border-color:rgba(226,233,220,.26);transform:translateY(-1px)}
+.ev-cat[aria-pressed="true"]{border-color:var(--cat);background:color-mix(in srgb,var(--cat) 9%,var(--panel))}
+.ev-cat:focus-visible,.city-tile:focus-visible{outline:2px solid var(--lime);outline-offset:2px}
+.india-head{display:block}
+.india-head>div{margin-bottom:16px}
+.india-chips{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px;width:100%}
+.india-chips .city-tile{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;min-height:60px;padding:10px 14px;border-radius:12px;background:var(--panel);text-align:left}
+.india-chips .city-tile strong{color:var(--text);font-size:15px;font-weight:600}
+.india-chips .city-tile small{color:var(--muted);font-size:12.5px}
+.india-chips .city-tile[aria-pressed="true"]{border-color:var(--lime);background:rgba(185,255,59,.08);color:var(--text)}
+.india-chips .city-tile[aria-pressed="true"] strong{color:var(--lime)}
+@media(max-width:760px){.ev-cat-grid{grid-template-columns:1fr 1fr;gap:8px}.ev-cat{gap:10px;padding:10px}.ev-cat svg{width:24px;height:24px}.ev-cat strong{font-size:13.5px}.india-chips{grid-template-columns:1fr 1fr}}
+@media(prefers-reduced-motion:reduce){.ev-cat{transition:none}.ev-cat:hover{transform:none}}

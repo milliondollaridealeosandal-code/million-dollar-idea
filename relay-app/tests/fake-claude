@@ -87,9 +87,11 @@ if "WRITEFILE" in prompt and "Write" in allowed:
     open(path, "w").write("# Notes\n\nWritten by the stand-in agent.\n")
     out({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Write", "input": {"file_path": path}}]}})
 role = "agent"
+long_result = False
 for line in prompt.splitlines():
     if "← this is you" in line:
         role = line.split("(")[0].split(".", 1)[-1].strip()
+        long_result = "LONGRESULT" in line
 out({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "WebSearch", "input": {"query": "habit tracker apps students 2026"}}]}})
 out({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Read", "input": {"file_path": os.getcwd() + "/notes.md"}}]}})
 helper_note = ""
@@ -98,8 +100,15 @@ if "DELEGATEME" in prompt and "--mcp-config" in args:
     helper_note = "\n\nThe helper answered%s: %s" % (" with an error" if is_error else "", text.replace("\n", " "))
 body = ("## %s result\n\nHere is what I found:\n\n| App | Price |\n|---|---|\n| Habitica | Free |\n| Streaks | ₹399 |\n| Loop | Free |\n\n"
         "- **Habitica** turns habits into a game.\n- Sources: https://habitica.com\n\nThe brief arrived with %d characters of handoff context." % (role, len(prompt))) + helper_note + ("\n\nContinued session %s." % resumed if resumed else "")
+if long_result: body += "\n\n" + "Detail line about the research, kept for the next step. " * 120 + "END_OF_LONG_RESULT"
 # The structured outcome line Relay asks for (stripped from the shown reply).
 written = ["résumé notes.md"] if ("WRITEFILE" in prompt and "Write" in allowed) else []
+# A preview change request: really edit the page, like Claude Code would.
+if "Make the heading say Welcome" in prompt and "Edit" in allowed and os.path.exists("index.html"):
+    page = open("index.html").read().replace(">Hello<", ">Welcome<")
+    open("index.html", "w").write(page)
+    out({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Edit", "input": {"file_path": os.path.join(os.getcwd(), "index.html")}}]}})
+    written = ["index.html"]
 if "CLAIMFILE" in prompt:
     outcome = {"status": "completed", "files": ["ghost-report.md"]}
 elif "BLOCKME" in prompt:
@@ -107,7 +116,7 @@ elif "BLOCKME" in prompt:
 else:
     outcome = {"status": "completed", "files": written}
 body += "\n\nRELAY_OUTCOME " + json.dumps(outcome, ensure_ascii=False)
-for word in body.split(" "):
+for word in (body.split(" ") if not long_result else [body]):
     out({"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": word + " "}}})
     time.sleep(1.0 if slow else 0.03)
 out({"type": "assistant", "message": {"content": [{"type": "text", "text": body}]}})

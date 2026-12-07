@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <script src="canonical-origin.js?v=20261029-1"></script>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#11120f">
+  <meta name="robots" content="noindex,nofollow"><title>Event check-in | MILLION DOLLAR IDEA</title>
+  <link rel="icon" href="/favicon.ico" sizes="48x48" /><link rel="icon" type="image/svg+xml" href="/mdi-icon.svg" /><link rel="icon" type="image/png" sizes="96x96" href="/favicon-96.png" /><link rel="apple-touch-icon" href="/apple-touch-icon.png" /><link rel="manifest" href="/site.webmanifest" />
+  <link rel="stylesheet" href="events.css?v=20261122-1"><link rel="stylesheet" href="admin-events.css?v=20261120-1"><link rel="stylesheet" href="site-theme.css?v=20261024-5"><link rel="stylesheet" href="admin-event-checkin.css?v=20261122-1">
+  <script type="module" src="admin-event-checkin.js?v=20261122-1"></script>
+</head>
+<body><div class="events-shell">
+  <header class="events-nav"><a class="events-brand" href="index.html" aria-label="MDI home"><span class="brand-mark"><i></i><i></i><i></i></span><span>MILLION<br><b>DOLLAR IDEA</b></span></a><nav aria-label="Admin navigation"><a href="admin.html">Overview</a><a aria-current="page" href="admin-events.html">Events</a><a href="admin-startups.html">Startups</a><a href="admin-founders.html">Founders</a><a href="admin-talent.html">Talent</a><a href="admin-audit.html">Audit log</a></nav><a id="adminAccount" class="events-account" href="login.html?next=admin-events.html">Sign in ↗</a></header>
+  <section class="admin-gate" id="adminGate" role="status" aria-live="polite">Checking MDI admin access…</section>
+  <main id="adminContent" class="ci-main" hidden>
+    <a class="ci-back" id="ciBack" href="admin-events.html">← Event dashboard</a>
+    <section class="ci-head">
+      <p class="kicker"><i></i> CHECK-IN</p>
+      <h1 id="ciTitle">Event</h1>
+      <p id="ciMeta" class="ci-meta"></p>
+    </section>
+    <section class="ci-counter" aria-live="polite">
+      <div><strong id="ciCount">0</strong><span>of <b id="ciTotal">0</b> checked in</span></div>
+      <div class="ci-bar" aria-hidden="true"><span id="ciBar"></span></div>
+    </section>
+    <form id="ciForm" class="ci-search" role="search" autocomplete="off">
+      <label for="ciQuery">Ticket code, name, email or phone</label>
+      <div class="ci-search-row">
+        <input id="ciQuery" name="q" type="search" inputmode="search" autocapitalize="characters" spellcheck="false" placeholder="MDI-7KQ2XA or a name" enterkeyhint="go">
+        <button class="primary-admin" type="submit">Check in</button>
+      </div>
+      <p class="ci-hint">Type the code from their email and press <b>Check in</b>, or search and tap a name.</p>
+    </form>
+    <p id="ciStatus" class="ci-status" role="status" aria-live="assertive"></p>
+    <div class="ci-tabs" role="group" aria-label="Show">
+      <button type="button" data-show="waiting" aria-pressed="true">Not here yet</button>
+      <button type="button" data-show="present" aria-pressed="false">Checked in</button>
+      <button type="button" data-show="all" aria-pressed="false">Everyone</button>
+    </div>
+    <ul id="ciList" class="ci-list" aria-label="Registered people"></ul>
+  </main>
+</div>
+<div id="adminToast" class="event-toast" role="status" aria-live="polite"></div>
+</body></html>

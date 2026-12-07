@@ -1,0 +1,74 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedInAs(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    function hasPaidMdiMembership() {
+      return request.auth != null && request.auth.token.mdiPaidMember == true;
+    }
+
+    function signedInEmail() {
+      return request.auth.token.get('email', '') == null ? '' : request.auth.token.get('email', '');
+    }
+
+    function validProfile(userId) {
+      return isSignedInAs(userId)
+        && request.resource.data.keys().hasOnly(['email', 'fullName', 'avatarUrl', 'createdAt', 'updatedAt'])
+        && request.resource.data.email is string
+        && request.resource.data.email == signedInEmail()
+        && request.resource.data.fullName is string
+        && request.resource.data.fullName.size() <= 120
+        && request.resource.data.avatarUrl is string
+        && request.resource.data.avatarUrl.size() <= 2048;
+    }
+
+    match /users/{userId} {
+      allow read: if isSignedInAs(userId);
+      allow create, update: if validProfile(userId);
+      allow delete: if false;
+
+      // Phase 1 keeps the existing per-founder state document. Its owner UID
+      // is immutable; all other Firestore paths remain private by default.
+      match /workspace/{documentId} {
+        allow read: if isSignedInAs(userId)
+          && hasPaidMdiMembership()
+          && documentId == 'state'
+          && resource.data.ownerUid == userId;
+        allow create: if isSignedInAs(userId)
+          && hasPaidMdiMembership()
+          && documentId == 'state'
+          && request.resource.data.ownerUid == userId
+          && request.resource.data.name is string
+          && request.resource.data.user is string
+          && request.resource.data.tasks is list
+          && request.resource.data.meetings is list
+          && request.resource.data.pages is list
+          && request.resource.data.projects is list
+          && request.resource.data.spaces is list
+          && request.resource.data.activity is list;
+        allow update: if isSignedInAs(userId)
+          && hasPaidMdiMembership()
+          && documentId == 'state'
+          && resource.data.ownerUid == userId
+          && request.resource.data.ownerUid == resource.data.ownerUid
+          && request.resource.data.name is string
+          && request.resource.data.user is string
+          && request.resource.data.tasks is list
+          && request.resource.data.meetings is list
+          && request.resource.data.pages is list
+          && request.resource.data.projects is list
+          && request.resource.data.spaces is list
+          && request.resource.data.activity is list;
+        allow delete: if false;
+      }
+    }
+
+    // New shared workspace collections stay closed until their membership
+    // and role checks are implemented in Phase 2.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

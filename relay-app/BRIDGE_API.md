@@ -439,12 +439,14 @@ Websites a task built open in their own native preview window — never in Relay
 
 - `previewTargets({ threadId })` → `[{ path, name, folder }]`: `.html` pages in the task's working folders (≤ 4 levels, build/dependency folders skipped), `index.html` first. Reload after a run finishes.
 - `openPreview({ threadId, path })` opens one of those pages; `openPreview({ threadId, url })` opens a local dev server (`http(s)://localhost|127.0.0.1|[::1]` only). Errors for anything else.
-- In the preview: **Comment** toggles comment mode — hover highlights, click opens a note box, ⌘↩ adds. Desktop / Tablet (820) / Mobile (390) widths, Reload, Open in browser. The overlay runs in WebKit's isolated `.defaultClient` world, so the page's own scripts can't read it or post comments.
-- Each comment becomes `RelayThread.comments[]`: `{ id, target, page, selector, element, note, screenshot?, viewport, status: "open"|"sent", sentInRun?, createdAt }`, delivered by the normal `thread` event. `screenshot` is a PNG of the area in Relay's `previews/<threadId>/` folder.
-- `deleteComment({ threadId, id })`.
-- `commentsBrief({ threadId, ids })` → `{ brief, attachments }`: a numbered change request (note, element, selector, page relative to the task folder, view, screenshot path) and the screenshots. Start it as a follow-up with `startRun({ …, brief, attachments, readyAgents: [agent], permission ≥ "edit", planner: "none", fallbackPlan: [{ agent, role, instruction, needs: ["files"] }] })`, then `markCommentsSent({ threadId, ids, runId })`.
-- `StartRunParams.attachments`: only files in Relay's `previews/` folder are accepted. Claude Code gets `--add-dir` for them so its Read tool can open them; Codex gets `--image=<file>`.
-- Open previews of a task reload by themselves when one of its runs finishes.
+- In the preview: **Browse / Edit** switches normal page interaction and persistent element selection. Native controls own the instruction field, editable queue, coding-agent/access selectors, Apply and Stop. Selection tracks scroll/resize and Escape clears it without deleting a draft. Desktop / Tablet / Mobile, Reload and Open in browser remain available. The overlay runs only in `.defaultClient` and the main frame; it never gets the main Relay bridge.
+- `RelayThread.comments[]`: `{ id, target, workingFolder?, page, selector, element, note, screenshot?, viewport, status: "open"|"applying"|"sent", sentInRun?, createdAt }`. `workingFolder` pins new requests; older file comments resolve through the task's recorded folders. Form values are omitted; form areas are not captured. Screenshots are cropped PNGs under `previews/<threadId>/`.
+- `updateComment({ threadId, id, note })` and `deleteComment({ threadId, id })` operate only on open requests. Notes are bounded to 2,000 characters.
+- `commentsBrief({ threadId, ids })` → `{ brief, attachments, target, folder, permission }`. All IDs must be open and belong to one preview and source folder.
+- `applyPreviewChanges({ threadId, ids, agent, permission })` → `{ runId }`: validates a connected local file-capable agent and explicit `edit`/`full` access; reuses the preview's original task and folder, with code mode and file-change requirements. Main composer selections are not consulted. Atomically saves the run plus `applying` reservations; duplicate requests cannot start another run. The native preview also checks its captured target/folder binding.
+- Completion settles requests to `sent` only for confirmed source changes; failed/stopped/unverified outcomes return them to `open`. The exact finished run ID is used. Successful actual changes reload previews of that folder; other completions do not. Reopening recovers interrupted requests.
+- `markCommentsSent` remains for legacy clients; new clients should use the atomic apply method instead of splitting Start and marking.
+- `StartRunParams.attachments`: only Relay preview screenshots are accepted; atomic preview apply additionally restricts screenshots to the current task's screenshot folder.
 - Test-only: `testPreviewComment`, `testPreviewState`, `testClosePreviews`.
 
 ## Attaching files
@@ -465,3 +467,89 @@ Images, videos, audio, PDFs, Word/RTF/ODT/HTML documents, text, CSV, JSON and co
   - **The planner:** the list of files, so steps that must look at images or videos go to agents that can.
 - `openPath`/`revealPath` work on uploaded files.
 - Test-only: `testIngest({ path })`, `testMakeSamples()`.
+
+## Desktop apps through accounts
+
+Each desktop app can run its steps automatically through the agent that shares its account. The user can switch this off per app; it's on by default wherever it works.
+
+| App | Runs through | Needs |
+|---|---|---|
+| `handoff:chatgpt` | `codex` (same ChatGPT account) | Codex connected |
+| `handoff:claude` | `claude` (same Claude account) | Claude Code connected |
+| `handoff:manus` | `manus` (Manus API) | Manus connected |
+| `handoff:cardboard` | `claude` or `codex` plus Cardboard's own `cb mcp` tools | `cb` installed (Cardboard → File › Install Agent Tools…), edit access |
+| `handoff:freebuff` | — (no documented non-interactive mode) | stays copy and paste |
+
+- `AgentStatus.runsVia`, `runsViaReady`, `runsViaNote` on app cards tell the UI what's possible and what's missing.
+- `StartRunParams.handoffVia: { appId: agentId }` turns it on for a run. Validation refuses a pairing not in the table, an agent that isn't connected, Cardboard without `cb`, and Cardboard at Read only.
+- `Step.ranAs` is the agent that actually ran an app step; the step's activity says so ("Ran automatically with Codex on your ChatGPT account").
+- Cardboard steps: Claude Code gets Cardboard's MCP server (`--mcp-config`, `mcp__cardboard` allowed); Codex gets `-c mcp_servers.cardboard.*`. Agents are told not to generate media or export unless the brief asks, because that uses Cardboard credits.
+
+### Manus
+- New agent id `manus`, `kind: "api"`. Capabilities: web only — it works in Manus's cloud and can't touch files on this Mac (access matrix says so, enforced).
+- `connectManus({ apiKey })` checks the key with `GET /v2/user.me` (no task, no credits), stores it in the macOS Keychain (service `online.milliondollaridea.relay`, account `manus-api-key`), and keeps only name/email in `connections.json`. → `{ connected, name, email }`. `disconnectManus()` deletes the Keychain item. `deleteAllData` deletes it too.
+- Runs use `POST /v2/task.create`, poll `GET /v2/task.listMessages` (`start_event_id`, every 4 s), and stop with `POST /v2/task.stop` on Stop or timeout. `assistant_message` text streams in; attachment links are listed. `waiting` (a question or confirmation) fails the step with Manus's question and the task link — Relay never answers for the user. `error` fails it.
+- `testAgent({ id: "manus" })` only calls `user.me`.
+- Self-test: `RELAY_MANUS_BASE` (a local fake server) and `RELAY_TEST_KEYCHAIN` (a file instead of the Keychain) work only in test mode.
+
+## Voice
+
+Native speech in `Sources/Voice.swift` (Speech + AVFoundation). Relay listens only between `voiceStart` and the end of what the user says. Recognition stays on the Mac whenever the language supports on-device recognition (`onDevice`); otherwise Apple's speech service is used, as macOS does for dictation. Replies are read by the system voice. `Info.plist` declares the microphone and speech-recognition purposes, so macOS asks the first time.
+
+- `voiceStatus({ locale? })` → `{ available, micPermission, speechPermission (granted|denied|notDetermined), onDevice, listening, speaking, locale, reason? }`
+- `voiceStart({ locale? })` asks for permission the first time, then starts listening. Throws a readable message if the mic or speech recognition is off. Starting to talk stops any reply being spoken.
+- `voiceStop()` stops listening; whatever was heard arrives as `final`.
+- `voiceSpeak({ text, locale? })` speaks the text after stripping Markdown and links (about 600 characters at most). It stops listening first, so Relay never transcribes its own voice. `voiceStopSpeaking()`.
+- `voiceOpenSettings({ pane: "microphone"|"speech" })` opens that Privacy & Security pane.
+- Events (`type: "voice"`):
+  - `level` (0–1, about 20 a second while listening);
+  - `partial { text }`;
+  - `final { text }`, after 1.2 s of silence or on stop;
+  - `state { state: listening|idle|speaking, onDevice?, spoke? }`;
+  - `error { message }`. "No speech detected" ends quietly instead of raising an error.
+- Test-only: `RELAY_TEST_VOICE=fake` never touches the mic (events come from `testVoiceEvent`, and `voiceSpeak` logs `VOICE SPEAK:`). `testSpeakable({ text })` returns the spoken form of a text.
+
+## Prompt optimizer
+
+An agent the user has connected rewrites their prompt to say the same thing in fewer tokens before the run starts. The choices are Codex (ChatGPT plan) and Manus (Manus credits). Optimizing is itself a paid call, so Relay reports its usage. Codex runs read-only, in an empty temporary folder, at low effort.
+
+- `optimizerChoices()` → `[{id: "relay"|"codex"|"manus", model?, name, ready, detail}]`. `relay` is Relay's own rules: no AI call, 0 tokens, always ready. Make it the default. Not-ready choices show `detail` (for example "Not connected"). Remember the user's pick in `state.settings.optimizer = {id}`.
+- `optimizePrompt({prompt, optimizer, model?})` → `{original, optimized, optimizer, model, originalTokens, optimizedTokens, savedTokens, savedPercent, tokenSource: "estimate", optimizerTokens?, optimizerUsage?, ms, recommended, note?, missing: [string]}`.
+  - `originalTokens` and `optimizedTokens` are estimates; label them "≈". `optimizerTokens` is what the optimizing call really used, as the provider reported it. Manus doesn't report tokens, so it is null there.
+  - `recommended: false` → suggest keeping the original. `missing` lists names, numbers, paths, links or code the rewrite dropped.
+  - When the rewrite isn't shorter, `optimized === original` and `savedTokens === 0`.
+  - `note` explains anything to weigh, such as an optimization that cost more tokens than it saves.
+  - Errors are user-facing strings, for example not connected or not Codex/Manus.
+- `startRun` takes `optimization: {original, optimizer, originalTokens, optimizedTokens}` when `brief` is the optimized text. It is stored in `run.config.optimization`.
+- From Terminal: `Relay.app/Contents/MacOS/Relay --optimize-prompt codex|manus < prompt.txt` prints the result as JSON.
+
+Measured 6 Dec 2026 on a simple 130-word coding request, answered by Codex on ChatGPT:
+
+| | Original | Optimized |
+|---|---|---|
+| Prompt (estimate) | ≈166 tokens | ≈77–80 tokens (52–54% shorter) |
+| Real input tokens per Codex call | 21,269 | 21,194 (−75) |
+| Output tokens | 65–66 | 66–67 (same answer) |
+| Optimizing with Codex | — | 21,614–21,619 tokens, 6.5 s |
+
+Codex sends about 21,100 tokens of its own instructions with every call. Optimizing a short prompt with Codex therefore costs about 290 times what it saves on one send. It pays off only for very long, wordy prompts, or for briefs that are re-sent many times (the planner, every step, follow-ups).
+
+## Token saver
+
+`startRun` takes `tokenSaver: true` (a Settings switch, on by default for new installs). Methods, from current research on prompt compression and agent context management:
+
+1. **Relay rules** (`optimizePrompt` with `optimizer: "relay"`). Rule-based removal of greetings, politeness and filler phrases, with no AI call, so it costs 0 tokens and takes a few milliseconds. Code, links, quoted text, paths and numbers are protected and never changed. LLMLingua-style token pruning is reported to break code, so Relay doesn't use it.
+2. **Planner skip.** A short task with one ask (no list of parts, no "then", no agent named, no attachments) goes straight to one agent. It skips the planning call, which is a whole agent call: about 21,000 tokens on Codex. The run gets `plannerSkipped: true`, and `planNote` says why.
+3. **Read on demand.** Agents that can open files get a 1,500-character excerpt of each long earlier result, plus the path to the full text in `handoffs/<runId>/`. Relay grants the agent read access to that folder. `step.deferredChars` is how much text wasn't sent inline.
+4. **Cache-friendly order** (always on). Stable instructions come first in the system prompt, and the step's role and custom instructions come last. Providers can then cache the shared start across steps and runs.
+5. **Concise output.** Agents are asked to skip preambles and not restate the brief. Output tokens cost several times more than input.
+
+Measured 6 Dec 2026 on the same simple prompt, answered by Codex:
+
+| Optimizer | Prompt (estimate) | Real Codex input tokens | Cost of optimizing |
+|---|---|---|---|
+| none | ≈166 | 21,269 | 0 |
+| Relay rules | ≈106 (−36%) | 21,236 (−33) | 0 tokens, 3 ms |
+| Codex | ≈77–80 (−52–54%) | 21,194 (−75) | ≈21,600 tokens, 6.5 s |
+
+All three gave the same answer. Planner skip saves the most: one full agent call per simple task.

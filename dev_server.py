@@ -9,6 +9,7 @@ FILES = {
     '/': ROOT / 'index.html',
     '/index.html': ROOT / 'index.html',
     '/styles.css': ROOT / 'styles.css',
+    '/home-start.css': ROOT / 'home-start.css',
     '/social-preview.svg': ROOT / 'social-preview.svg',
     '/mdi-logo.svg': ROOT / 'mdi-logo.svg',
     '/site-theme.css': ROOT / 'site-theme.css',
@@ -32,6 +33,7 @@ FILES = {
     '/events.html': ROOT / 'events.html',
     '/events.css': ROOT / 'events.css',
     '/events.js': ROOT / 'events.js',
+    '/india-events.js': ROOT / 'india-events.js',
     '/admin.html': ROOT / 'admin.html',
     '/admin.css': ROOT / 'admin.css',
     '/admin.js': ROOT / 'admin.js',
@@ -50,6 +52,11 @@ FILES = {
     '/workspace.css': ROOT / 'workspace.css',
     '/workspace.js': ROOT / 'workspace.js',
     '/workspace-messages.js': ROOT / 'workspace-messages.js',
+    '/ws-glass.css': ROOT / 'ws-glass.css',
+    '/ws-boot.js': ROOT / 'ws-boot.js',
+    '/ws-app.js': ROOT / 'ws-app.js',
+    '/ws-editor.js': ROOT / 'ws-editor.js',
+    '/ws-team.js': ROOT / 'ws-team.js',
     '/messages.css': ROOT / 'messages.css',
     '/dashboard.html': ROOT / 'dashboard.html',
     '/dashboard.css': ROOT / 'dashboard.css',
@@ -91,9 +98,29 @@ FILES = {
     '/admin-event-dashboard.html': ROOT / 'admin-event-dashboard.html',
     '/admin-event-dashboard.js': ROOT / 'admin-event-dashboard.js',
     '/admin-event-dashboard.css': ROOT / 'admin-event-dashboard.css',
+    '/admin-event-checkin.html': ROOT / 'admin-event-checkin.html',
+    '/admin-event-checkin.js': ROOT / 'admin-event-checkin.js',
+    '/admin-event-checkin.css': ROOT / 'admin-event-checkin.css',
+    '/admin-talent.html': ROOT / 'admin-talent.html',
+    '/admin-talent.js': ROOT / 'admin-talent.js',
+    '/talent-intros.js': ROOT / 'talent-intros.js',
     '/my-tickets.html': ROOT / 'my-tickets.html',
     '/my-tickets.js': ROOT / 'my-tickets.js',
     '/my-tickets.css': ROOT / 'my-tickets.css',
+    '/mdi-coupon.css': ROOT / 'mdi-coupon.css',
+    '/relay-tour.js': ROOT / 'relay-tour.js',
+    '/talent-listing.js': ROOT / 'talent-listing.js',
+    '/founder-talent.js': ROOT / 'founder-talent.js',
+    '/social-preview.jpg': ROOT / 'social-preview.jpg',
+    '/relay-film.mp4': ROOT / 'relay-film.mp4',
+    '/relay-film-poster.jpg': ROOT / 'relay-film-poster.jpg',
+    '/relay-screens/01-work.svg': ROOT / 'relay-screens' / '01-work.svg',
+    '/relay-screens/02-workflows.svg': ROOT / 'relay-screens' / '02-workflows.svg',
+    '/relay-screens/03-skills.svg': ROOT / 'relay-screens' / '03-skills.svg',
+    '/relay-screens/04-connections.svg': ROOT / 'relay-screens' / '04-connections.svg',
+    '/relay-screens/05-settings-profile.svg': ROOT / 'relay-screens' / '05-settings-profile.svg',
+    '/relay-screens/06-settings-agent-roles.svg': ROOT / 'relay-screens' / '06-settings-agent-roles.svg',
+    '/relay-screens/07-settings-data-privacy.svg': ROOT / 'relay-screens' / '07-settings-data-privacy.svg',
     '/profile-bootstrap.js': ROOT / 'profile-bootstrap.js',
     '/chalk-growth.jpg': ROOT / 'public' / 'chalk-growth.jpg',
     '/manus-routes.json': ROOT / 'public' / 'manus-routes.json',
@@ -155,8 +182,41 @@ ADMIN_ALIASES = {
     '/admin/audit': '/admin-audit.html',
 }
 
+WS_API = ('127.0.0.1', int(os.environ.get('MDI_WS_PORT', '8790')))
+
 class Handler(BaseHTTPRequestHandler):
+    def proxy_ws(self):
+        # Forward /api/ws/* to the local workspace server, like the Pi's site server does.
+        import http.client
+        length = int(self.headers.get('Content-Length') or 0)
+        body = self.rfile.read(length) if length else None
+        headers = {k: v for k, v in self.headers.items() if k.lower() in ('authorization', 'content-type', 'origin')}
+        try:
+            conn = http.client.HTTPConnection(*WS_API, timeout=120)
+            conn.request(self.command, self.path, body=body, headers=headers)
+            res = conn.getresponse()
+            data = res.read()
+        except OSError:
+            data, status = b'{"error":"The workspace server is not running."}', 502
+            self.send_response(status)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        self.send_response(res.status)
+        for k in ('Content-Type', 'Cache-Control', 'Content-Disposition', 'Content-Security-Policy', 'Referrer-Policy'):
+            if res.getheader(k): self.send_header(k, res.getheader(k))
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+    def do_POST(self):
+        if self.path.startswith('/api/ws/'): return self.proxy_ws()
+        self.send_error(405)
+    do_PATCH = do_POST
+    do_DELETE = do_POST
     def do_GET(self):
+        if self.path.startswith('/api/ws/'): return self.proxy_ws()
         self.serve(False)
     def do_HEAD(self):
         self.serve(True)
@@ -193,7 +253,18 @@ class Handler(BaseHTTPRequestHandler):
             return
         path = FILES.get(request_path)
         if not path or not path.exists():
-            self.send_error(404)
+            page = ROOT / '404.html'
+            if not page.exists():
+                self.send_error(404)
+                return
+            data = page.read_bytes()
+            self.send_response(404)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.send_header('Content-Length', str(len(data)))
+            self.send_header('Cache-Control', 'no-cache')
+            self.end_headers()
+            if not head_only:
+                self.wfile.write(data)
             return
         data = path.read_bytes()
         self.send_response(200)

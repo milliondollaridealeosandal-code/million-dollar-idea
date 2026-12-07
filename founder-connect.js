@@ -14,6 +14,55 @@ import {
   if (sharedStartupCode) search.value = sharedStartupCode.slice(0, 180);
   const stageFilter = document.querySelector('#stageFilter');
   const emptyState = document.querySelector('#emptyState');
+
+// Shown in the hero card while no verified startup is listed yet: what Founder Connect does,
+// with real counts only (verified startups from this page, talent from founder-talent.js).
+function heroNetworkGraph() {
+  const roles = [
+    { label: 'Developer', icon: 'M8 8l-4 4 4 4M16 8l4 4-4 4', tone: '#c5f277' }, { label: 'Designer', icon: 'M4 20l4-1L19 8l-3-3L5 16l-1 4zM14 7l3 3', tone: '#eab9a2' },
+    { label: 'Marketer', icon: 'M4 10v4h3l6 4V6l-6 4H4zM17 9a4 4 0 0 1 0 6', tone: '#a9c6da' }, { label: 'Sales', icon: 'M4 16l5-5 4 4 7-7M15 8h5v5', tone: '#f2d37a' },
+    { label: 'Operations', icon: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1', tone: '#b9a9e8' },
+  ];
+  const talent = Number.isFinite(window.mdiTalentCount) ? window.mdiTalentCount : null;
+  // One drawing, two layouts: wide (laptop card) and compact (narrow card / phones).
+  const graph = ({ w, h, cx, cy, rx, ry, pill, font, core, compact }) => {
+    const nodes = roles.map((r, i) => {
+      const angle = -Math.PI / 2 + i * (2 * Math.PI / roles.length);
+      return { ...r, i, x: cx + Math.cos(angle) * rx, y: cy + Math.sin(angle) * ry };
+    });
+    const curve = n => { const mx = (cx + n.x) / 2, my = (cy + n.y) / 2; const bend = (n.x < cx ? -1 : 1) * 18; return `M${cx} ${cy} Q ${(mx + bend).toFixed(1)} ${(my - 14).toFixed(1)} ${n.x.toFixed(1)} ${n.y.toFixed(1)}`; };
+    const id = compact ? 'c' : 'w';
+    return `<svg class="fc-net-graph${compact ? ' fc-net-compact' : ''}" viewBox="0 0 ${w} ${h}" aria-hidden="true" focusable="false">
+      <defs>
+        <radialGradient id="fcGlow${id}"><stop offset="0" stop-color="#b9ff3b" stop-opacity=".32"/><stop offset=".55" stop-color="#b9ff3b" stop-opacity=".07"/><stop offset="1" stop-color="#b9ff3b" stop-opacity="0"/></radialGradient>
+        <linearGradient id="fcCore${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e2ff9e"/><stop offset=".55" stop-color="#b9ff3b"/><stop offset="1" stop-color="#7fc21e"/></linearGradient>
+        ${nodes.map(n => `<linearGradient id="fcLink${id}${n.i}" gradientUnits="userSpaceOnUse" x1="${cx}" y1="${cy}" x2="${n.x.toFixed(1)}" y2="${n.y.toFixed(1)}"><stop offset="0" stop-color="#b9ff3b" stop-opacity=".85"/><stop offset="1" stop-color="${n.tone}" stop-opacity=".35"/></linearGradient>`).join('')}
+      </defs>
+      <ellipse class="fc-net-orbit" cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}"/>
+      <ellipse class="fc-net-orbit is-inner" cx="${cx}" cy="${cy}" rx="${(rx * .55).toFixed(1)}" ry="${(ry * .55).toFixed(1)}"/>
+      <circle cx="${cx}" cy="${cy}" r="${core * 2.3}" fill="url(#fcGlow${id})"/>
+      ${nodes.map(n => `<path class="fc-net-link" d="${curve(n)}" stroke="url(#fcLink${id}${n.i})"/>`).join('')}
+      ${nodes.map(n => `<circle class="fc-net-pulse" r="3" fill="${n.tone}"><animateMotion dur="2.6s" begin="${(n.i * 0.45).toFixed(2)}s" repeatCount="indefinite" path="${curve(n)}"/></circle>`).join('')}
+      <g class="fc-net-core">
+        <circle class="fc-net-ring" cx="${cx}" cy="${cy}" r="${core + 10}"/>
+        <rect x="${cx - core}" y="${cy - core}" width="${core * 2}" height="${core * 2}" rx="${core * .42}" fill="url(#fcCore${id})"/>
+        <text x="${cx}" y="${cy - 2}" text-anchor="middle" class="fc-net-core-title">Your</text><text x="${cx}" y="${cy + 13}" text-anchor="middle" class="fc-net-core-title">startup</text>
+      </g>
+      ${nodes.map(n => { const x = n.x - pill / 2, y = n.y - 18; return `<g class="fc-net-node" style="--d:${(0.15 + n.i * 0.1).toFixed(2)}s;--tone:${n.tone}"><rect class="fc-net-pill" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${pill}" height="36" rx="18"/><circle cx="${(x + 18).toFixed(1)}" cy="${n.y.toFixed(1)}" r="12" fill="${n.tone}" fill-opacity=".16" stroke="${n.tone}" stroke-opacity=".6"/><path class="fc-net-icon" d="${n.icon}" stroke="${n.tone}" transform="translate(${(x + 11).toFixed(1)} ${(n.y - 7).toFixed(1)}) scale(.5833)"/><text x="${(x + 37).toFixed(1)}" y="${(n.y + 5).toFixed(1)}" style="font-size:${font}px">${n.label}</text></g>`; }).join('')}
+    </svg>`;
+  };
+  return `<div class="fc-net" role="img" aria-label="Founder Connect links a verified startup with the people it needs: developers, designers, marketers, sales and operations.">
+    ${graph({ w: 600, h: 270, cx: 300, cy: 138, rx: 220, ry: 100, pill: 132, font: 14, core: 34 })}
+    ${graph({ w: 340, h: 310, cx: 170, cy: 158, rx: 108, ry: 112, pill: 120, font: 13, core: 30, compact: true })}
+    <div class="fc-net-stats">
+      <div><strong>${profiles.length}</strong><span>verified startups listed</span></div>
+      <div><strong id="heroTalentCount">${talent === null ? '—' : talent}</strong><span>people ready to join</span></div>
+      <div><strong>Free</strong><span>to browse and apply</span></div>
+    </div>
+    <p class="fc-net-note">The first verified startups are being reviewed by MDI now.</p>
+    <div class="fc-net-actions"><a class="fc-net-primary" href="profile.html">Founder? Get verified ↗</a><a class="fc-net-secondary" href="#talent">Browse talent ↓</a></div>
+  </div>`;
+}
   const directoryStatus = document.querySelector('#directoryStatus');
   const dialog = document.querySelector('#startupDialog');
   const dialogContent = document.querySelector('#dialogContent');
@@ -88,7 +137,9 @@ import {
         const stage = stageTitle(profile.founderStage);
         const roles = roleList(profile.lookingFor).slice(0, 2);
         return `<article class="fc-hero-startup-card"><div class="fc-hero-card-meta"><span>INDUSTRY · ${escapeHTML(sectorTitle(profile.sector))}</span><span class="fc-stage-pill">${escapeHTML(stage)}</span></div><h2>${escapeHTML(profile.startupName)}</h2><p>${escapeHTML(profile.summary || profile.customerProblem || 'A founder-led team looking for people to build together.')}</p><div class="fc-hero-card-bottom"><span>${roles.map(escapeHTML).join(' · ') || 'Open to a conversation'}</span><button type="button" data-hero-startup="${escapeHTML(profile.username)}" aria-label="Explore ${escapeHTML(profile.startupName)}">Explore ↗</button></div></article>`;
-      }).join('') : `<p class="fc-hero-listing-state">${!directoryLoaded ? 'Finding founder-approved teams…' : directoryFailed ? 'Startup listings are unavailable right now.' : profiles.length ? 'No teams match those filters. Try another stage or search.' : 'No founders have shared a startup listing yet. Check back soon.'}</p>`;
+      }).join('') : (directoryLoaded && !directoryFailed && !profiles.length)
+        ? heroNetworkGraph()
+        : `<p class="fc-hero-listing-state">${!directoryLoaded ? 'Finding founder-approved teams…' : directoryFailed ? 'Startup listings are unavailable right now.' : 'No teams match those filters. Try another stage or search.'}</p>`;
     }
     document.querySelectorAll('[data-stage-chip]').forEach(button => {
       const active = button.dataset.stageChip === stage;
@@ -96,9 +147,13 @@ import {
       button.setAttribute('aria-pressed', String(active));
     });
     grid.classList.toggle('has-single-card', visible.length === 1);
-    emptyState.textContent = profiles.length && !visible.length
-      ? 'No startup teams match these filters. Try a different role, commitment, location, idea, or stage.'
-      : 'No founder-led startup teams are listed yet. Check back soon or share your own startup as a founder.';
+    if (profiles.length && !visible.length) {
+      emptyState.classList.remove('fc-empty-rich');
+      emptyState.textContent = 'No startup teams match these filters. Try a different role, commitment, location, idea, or stage.';
+    } else {
+      emptyState.classList.add('fc-empty-rich');
+      emptyState.innerHTML = `<strong>Founder Connect is just opening.</strong><span>Every startup here is checked by MDI before it's listed, so the first teams are being verified now.</span><span class="fc-empty-actions"><a href="profile.html">I'm a founder: get verified ↗</a><a href="signup.html?next=founder-connect.html">I want to join a team: create a free profile ↗</a><a href="events.html">Meet founders at an event ↗</a></span>`;
+    }
     emptyState.hidden = !directoryLoaded || directoryFailed || visible.length > 0;
   }
 

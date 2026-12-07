@@ -635,3 +635,46 @@ html[data-local-preview="true"] body[data-local-preview="true"] .events-toolbar 
 .mdi-legal-links{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center}
 .mdi-legal-links a{color:#b3bcad;font-size:12px;letter-spacing:0;text-transform:none;font-family:'DM Sans',system-ui,sans-serif;text-decoration:underline;text-decoration-color:rgba(185,255,59,.3);text-underline-offset:3px}
 .mdi-legal-links a:hover{color:#b9ff3b}
+
+/* ---- Phone pass (≤760px): no sideways scroll, 44px tap targets, readable labels, no iOS input zoom ---- */
+@media (max-width: 760px) {
+  html, body { overflow-x: clip; }
+  .mdi-familiar { overflow: hidden; }
+
+  /* Tap targets: footer, policy and brand links */
+  .mdi-legal-links { gap: 0 4px; }
+  .mdi-legal-links a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; font-size: 13px; }
+  :is(.site-footer, .events-footer, .fc-footer, .about-footer, .about-footer-links) a { display: inline-flex; align-items: center; min-height: 44px; }
+  :is(.wordmark, .events-brand, .auth-brand, .fc-footer .wordmark) { display: inline-flex; align-items: center; min-height: 44px; }
+  .auth-nav-link { display: inline-flex; align-items: center; min-height: 44px; padding: 0 6px; font-size: 13px; }
+  .forgot-link { display: inline-flex; align-items: center; min-height: 40px; font-size: 13px; }
+  .auth-legal a { display: inline-flex; align-items: center; min-height: 40px; padding: 0 5px; font-size: 12px; }
+  .auth-footnote { font-size: 10px; }
+  .view-toggle button { min-height: 44px; }
+  .fc-directory-topline a { display: inline-flex; align-items: center; min-height: 44px; }
+
+  /* Readable small labels */
+  :is(.kicker, .eyebrow, .fc-eyebrow, .fc-mono, .about-eyebrow, .about-kicker, .events-status, .next-label, .preview-kicker, .preview-status, .preview-section-title, .fc-journey-badge, .fc-hero-listing-footnote, .filter-button, .field-hint, .home-next-label, .relay-step-index, .home-ev-kicker) { font-size: 11px !important; }
+  .calendar-weekday { font-size: 10px !important; letter-spacing: .06em !important; }
+  .about-footer-links a, .auth-footnote small { font-size: 12px; }
+
+  /* Home workspace preview, offer and Resources footer */
+  .preview-tabs button { min-height: 44px; }
+  .task-check { position: relative; }
+  .task-check::after { content: ""; position: absolute; inset: -14px; }
+  .meeting-link, .home-offer-fine a, .resources-footer a { display: inline-flex; align-items: center; min-height: 44px; }
+  .preview-brand span, .preview-task b, .fc-chart-stages small { font-size: 10px !important; }
+
+  /* 16px form text stops iPhone Safari from zooming in when a field is tapped */
+  :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea) { font-size: 16px !important; }
+}
+
+/* Phone menu: larger links and the 20%-off shortcut */
+@media (max-width: 760px) {
+  .site-menu a { min-height: 48px; display: flex; align-items: center; font-size: 16px !important; }
+  .site-menu a.site-menu-cta { justify-content: space-between; margin-top: 6px; border: 1px solid rgba(185,255,59,.45) !important; background: rgba(185,255,59,.1) !important; color: #b9ff3b !important; font-weight: 650; }
+  .site-menu a.site-menu-cta::after { content: "↗"; }
+}
+
+/* Contrast: home hero footnote and footer text were #656c63 at 9px (3.6:1). */
+.hero-footnote, .site-footer { color: #a3ac9c; font-size: 11px; }

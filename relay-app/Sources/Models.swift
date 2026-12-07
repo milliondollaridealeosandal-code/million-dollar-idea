@@ -47,8 +47,10 @@ struct Step: Codable {
     var files: [ArtifactFile]? = nil   // files that changed in the working folder while this step ran (checked on disk)
     var attempts: [StepAttempt]? = nil // earlier tries replaced by Retry, oldest first
     var needs: [String]? = nil         // files · web · commands, from the plan
+    var deferredChars: Int? = nil      // Token saver: characters of earlier results sent as a file path instead of inline
     var outcome: String? = nil         // completed · needs_verification · blocked — whether the requested work happened (status says whether the turn ran)
     var outcomeReason: String? = nil   // why, in words, when not completed
+    var ranAs: String? = nil           // for a desktop-app step run automatically: the agent that did it (codex, claude, manus)
     var reportedCostUsd: Double? = nil // the provider's raw cost figure when it is a running session total (costUsd is then this step's share)
     var startedAt: Double?
     var finishedAt: Double?
@@ -114,6 +116,7 @@ struct Run: Codable {
     var config: StartRunParams?
     var extraUsage: [UsageRecord]? = nil
     var uploads: [Upload]? = nil      // files the user attached to this message
+    var plannerSkipped: Bool? = nil   // Token saver sent a simple task straight to one agent, without a planning call
 }
 
 struct RelayThread: Codable {
@@ -165,10 +168,17 @@ struct StartRunParams: Codable {
     var fallbackPlan: [PlanStep]      // the mode's default route
     var stepTimeoutSeconds: Double?
     var allowDelegation: Bool?        // let Claude Code and Codex hand parts of a step to other agents (default true)
+    var handoffVia: [String: String]? = nil   // desktop app → connected agent that runs its steps on the same account (handoff:chatgpt → codex, …)
     var uploads: [String]? = nil      // ids of files the user attached to this message (Relay's uploads folder)
     var attachments: [String]? = nil  // screenshots from preview comments (Relay's previews folder only), shown to the agent
     var unrestrictedGrants: [String]? = nil   // agents the user explicitly allowed to run where Relay can't limit them
     var claudeModel: String?          // model for Claude Code when the agent has no model of its own (default claude-opus-5-5)
+    var optimization: PromptOptimization? = nil   // set when the brief is an optimized version of what the user wrote
+    var tokenSaver: Bool? = nil       // skip planning for simple tasks, send long earlier results as excerpts + files, ask for concise output
+}
+
+extension StartRunParams {
+    static let empty = StartRunParams(mode: "", brief: "", permission: "read", reviewPlan: false, readyAgents: [], profiles: [], skillsPrompt: "", fallbackPlan: [])
 }
 
 struct WorkflowSpec: Codable {
@@ -201,6 +211,9 @@ struct AgentStatus: Codable {
     var checkedAt: Double? = nil      // when this status was measured (ms)
     var access: [String: AccessInfo]? = nil   // read · edit · full → what each level really allows for this agent
     var efforts: [String]? = nil      // reasoning efforts this agent accepts; nil = no effort setting
+    var runsVia: String? = nil        // desktop apps: the connected agent that can run its steps on the same account
+    var runsViaReady: Bool? = nil     // whether that route works right now
+    var runsViaNote: String? = nil    // what's needed when it doesn't
     var account: String? = nil        // the signed-in account Relay works through (email or plan), when the agent reports one
     var provider: String? = nil       // whose account it uses: Anthropic · OpenAI · Google
 }

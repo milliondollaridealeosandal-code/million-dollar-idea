@@ -16,5 +16,9 @@
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>NSHumanReadableCopyright</key><string>© 2026 MILLION DOLLAR IDEA</string>
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Relay listens only while voice mode is open and you're talking, so you can give tasks to your AI agents by voice.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Relay turns what you say in voice mode into text for your AI agents. It uses on-device recognition whenever your Mac supports it.</string>
 </dict>
 </plist>

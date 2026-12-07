@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-labelledby="title description">
+  <title id="title">MILLION DOLLAR IDEA — Build your idea forward</title>
+  <desc id="description">A founder workspace and startup community for turning ideas into companies.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#171d13"/>
+      <stop offset="1" stop-color="#080a08"/>
+    </linearGradient>
+    <radialGradient id="glow" cx=".82" cy=".45" r=".65">
+      <stop offset="0" stop-color="#b8f52f" stop-opacity=".18"/>
+      <stop offset="1" stop-color="#b8f52f" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1200" height="630" rx="32" fill="url(#bg)"/>
+  <rect width="1200" height="630" rx="32" fill="url(#glow)"/>
+  <rect x="44" y="44" width="1112" height="542" rx="26" fill="none" stroke="#4a5140" stroke-width="2"/>
+  <g transform="translate(82 82)" fill="#b8f52f">
+    <path d="M0 38 12 38 24 7 12 7Z" opacity=".72"/>
+    <path d="M21 38 34 38 47 0 34 0Z" opacity=".88"/>
+    <path d="M43 38 56 38 69 -7 56 -7Z"/>
+  </g>
+  <text x="166" y="105" fill="#eff2e8" font-family="Arial, sans-serif" font-size="22" font-weight="700" letter-spacing="2">MILLION</text>
+  <text x="166" y="132" fill="#b8f52f" font-family="Arial, sans-serif" font-size="22" font-weight="700" letter-spacing="2">DOLLAR IDEA</text>
+  <text x="82" y="300" fill="#f1f2eb" font-family="Arial, sans-serif" font-size="78" font-weight="700" letter-spacing="-4">Build your idea.</text>
+  <text x="82" y="390" fill="#b8f52f" font-family="Arial, sans-serif" font-size="78" font-weight="700" letter-spacing="-4">Grow with MDI.</text>
+  <text x="86" y="457" fill="#bdc3b5" font-family="Arial, sans-serif" font-size="25">A founder workspace, practical tools, and a community</text>
+  <text x="86" y="492" fill="#bdc3b5" font-family="Arial, sans-serif" font-size="25">to move your startup from idea toward launch.</text>
+  <g transform="translate(928 234)" fill="none" stroke="#b8f52f">
+    <ellipse cx="98" cy="104" rx="155" ry="68" stroke-opacity=".3" stroke-width="2" transform="rotate(-25 98 104)"/>
+    <ellipse cx="98" cy="104" rx="155" ry="68" stroke-opacity=".52" stroke-width="2" transform="rotate(25 98 104)"/>
+    <circle cx="98" cy="104" r="52" fill="#b8f52f" fill-opacity=".08" stroke-opacity=".8" stroke-width="2"/>
+    <circle cx="98" cy="104" r="7" fill="#b8f52f" stroke="none"/>
+  </g>
+  <text x="82" y="548" fill="#8d9682" font-family="Arial, sans-serif" font-size="15" font-weight="700" letter-spacing="3">MILLIONDOLLARIDEA.ONLINE</text>
+</svg>

@@ -1,4 +1,4 @@
-import { firebaseConfigured, subscribeAuth, ensureMdiAdmin, reauthenticateMdiAdmin, adminSignsInWithPassword, startMdiAdminIdleTimeout, adminListFounderVerifications, adminReviewFounderVerification } from './firebase-client.js?v=20261120-4';
+import { firebaseConfigured, subscribeAuth, ensureMdiAdmin, reauthenticateMdiAdmin, adminSignsInWithPassword, startMdiAdminIdleTimeout, adminListFounderVerifications, adminReviewFounderVerification } from './firebase-client.js?v=20261121-1';
 
 const $ = selector => document.querySelector(selector);
 const gate = $('#adminGate');
@@ -33,14 +33,14 @@ function render() {
   const search = $('#verifySearch').value.trim().toLowerCase();
   const filter = $('#verifyFilter').value;
   const filtered = rows.filter(row => (filter === 'all' || row.status === filter)
-    && [row.displayName, row.username, row.startupName, row.registrationId].some(value => String(value || '').toLowerCase().includes(search)));
+    && [row.displayName, row.username, row.startupName, row.registrationId, row.instagramHandle].some(value => String(value || '').toLowerCase().includes(search)));
   if (!filtered.length) {
     list.innerHTML = `<p class="admin-empty">${filter === 'pending' ? 'No founders are waiting for review.' : 'No requests match this view.'}</p>`;
     return;
   }
   list.innerHTML = filtered.map(row => `<article class="admin-event-row startup-row verify-row">
     <div><strong>${esc(row.startupName || 'Untitled startup')}</strong><small>${esc(row.displayName)} · @${esc(row.username)} · ${esc(row.role)}</small><small>Submitted ${esc(day(row.submittedAt))}${Number(row.attempts) > 1 ? ` · attempt ${esc(row.attempts)}` : ''}</small></div>
-    <div><small>LINKEDIN</small>${link(row.linkedinUrl)}<small>WEBSITE</small>${row.websiteUrl ? link(row.websiteUrl) : '<span>Not given</span>'}</div>
+    <div><small>STARTUP INSTAGRAM</small>${row.instagramHandle ? link(row.instagramUrl || `https://www.instagram.com/${row.instagramHandle}/`).replace(/>[^<]*↗</, `>@${esc(row.instagramHandle)} ↗<`) : '<span>Not given</span>'}<small>LINKEDIN</small>${row.linkedinUrl ? link(row.linkedinUrl) : '<span>Not given</span>'}<small>WEBSITE</small>${row.websiteUrl ? link(row.websiteUrl) : '<span>Not given</span>'}</div>
     <div><small>REGISTRATION NO.</small><code>${esc(row.registrationId || 'Not given')}</code><small>STATUS</small><span class="status-pill status-${esc(row.status)}">${esc(label[row.status] || row.status)}</span>${row.reviewedAt ? `<small>Reviewed ${esc(day(row.reviewedAt))}</small>` : ''}</div>
     <div class="admin-row-actions">${row.status === 'pending'
       ? `<button class="admin-action" data-decision="approve" data-uid="${esc(row.uid)}">Approve</button><button class="admin-action danger-admin" data-decision="reject" data-uid="${esc(row.uid)}">Reject</button>`

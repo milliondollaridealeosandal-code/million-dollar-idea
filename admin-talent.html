@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <script src="canonical-origin.js?v=20261029-1"></script>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0b0d0a">
+  <meta name="robots" content="noindex,nofollow"><title>Talent listings | MILLION DOLLAR IDEA</title>
+  <link rel="icon" href="/favicon.ico" sizes="48x48" /><link rel="icon" type="image/svg+xml" href="/mdi-icon.svg" /><link rel="icon" type="image/png" sizes="96x96" href="/favicon-96.png" /><link rel="apple-touch-icon" href="/apple-touch-icon.png" /><link rel="manifest" href="/site.webmanifest" /><link rel="stylesheet" href="events.css"><link rel="stylesheet" href="admin-events.css"><link rel="stylesheet" href="admin-startups.css"><link rel="stylesheet" href="site-theme.css?v=20261024-5">
+  <style>
+    .talent-row{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr) auto;align-items:start}
+    .talent-row a{color:#d9ff9a;text-decoration:underline;text-decoration-color:rgba(185,255,59,.4);text-underline-offset:3px;word-break:break-all}
+    .talent-row .talent-about{grid-column:1/-1;margin:2px 0 0;padding:10px 12px;border-left:2px solid rgba(185,255,59,.4);border-radius:0 10px 10px 0;background:rgba(255,255,255,.025);color:#cdd4c6;font-size:13px;line-height:1.55;white-space:pre-wrap}
+    .talent-row .talent-hidden-note{grid-column:1/-1;margin:0;color:#f6a597;font-size:12px}
+    .talent-row .talent-skills{display:flex;flex-wrap:wrap;gap:5px;margin-top:4px}.talent-row .talent-skills span{padding:3px 8px;border:1px solid var(--line);border-radius:999px;font-size:11px;color:#cdd4c6}
+    .status-listed{border-color:rgba(185,255,59,.5)!important;color:#d9ff9a!important}
+    .status-hidden{border-color:rgba(240,128,112,.5)!important;color:#f6a597!important}
+    .status-off{color:#b8c0b0!important}
+    .status-edited{border-color:rgba(226,180,118,.5)!important;color:#f0c98d!important}
+    .verify-dialog-fields{display:grid;gap:14px;margin:18px 0 6px}.verify-dialog-fields label{display:grid;gap:7px;font-size:13px}.verify-dialog-fields textarea{width:100%;box-sizing:border-box}
+    @media(max-width:860px){.talent-row{grid-template-columns:1fr}}
+  </style>
+  <script type="module" src="admin-talent.js?v=20261122-1"></script>
+</head>
+<body><div class="events-shell">
+  <header class="events-nav"><a class="events-brand" href="index.html" aria-label="MDI home"><span class="brand-mark"><i></i><i></i><i></i></span><span>MILLION<br><b>DOLLAR IDEA</b></span></a><nav aria-label="Private administration"><a href="admin.html">Overview</a><a href="admin-events.html">Events</a><a href="admin-startups.html">Startups</a><a href="admin-founders.html">Founders</a><a aria-current="page" href="admin-talent.html">Talent</a><a href="admin-audit.html">Audit log</a></nav><a id="adminAccount" class="events-account" href="login.html?next=admin-talent.html">Sign in ↗</a></header>
+  <section class="admin-gate" id="adminGate" role="status" aria-live="polite">Checking private access…</section>
+  <main id="adminContent" hidden>
+    <section class="events-hero admin-hero"><div><p class="kicker"><i></i> FOUNDER CONNECT</p><h1>Talent<br><em>listings.</em></h1><p>People who want to join a startup list their skills here, and they appear on Founder Connect straight away. Hide anything that is spam, fake or inappropriate, and tell the person why. They are notified, and you can restore a listing at any time.</p></div><div class="event-stats"><span>VISIBLE TO FOUNDERS</span><strong id="visibleCount">—</strong><small id="hiddenCount">— hidden</small></div></section>
+    <section class="admin-board"><div class="admin-board-head"><div><h2>Listings</h2><p id="talentStatus" role="status">Loading listings…</p></div><div class="startup-filters"><input id="talentSearch" type="search" placeholder="Search name, username, skill" aria-label="Search talent listings"><select id="talentFilter" aria-label="Filter listings"><option value="visible">Visible to founders</option><option value="edited">Edited after hiding</option><option value="hidden">Hidden by MDI</option><option value="off">Turned off by the person</option><option value="all">All</option></select></div></div><div id="talentList" class="admin-event-list startup-list"></div></section>
+  </main>
+</div>
+<dialog id="hideDialog" class="startup-action-dialog"><form id="hideForm" novalidate><button class="dialog-close" type="button" data-close aria-label="Close">×</button><p class="kicker"><i></i> HIDE LISTING</p><h2 id="hideTitle">Hide listing?</h2><p id="hideDescription"></p><div class="verify-dialog-fields"><label>Reason the person will see<textarea name="reason" maxlength="300" rows="3" required placeholder="e.g. The links and description look like advertising, not a real profile."></textarea></label></div><p id="hideStatus" class="action-status" role="status" aria-live="polite"></p><div class="dialog-actions"><button class="close-admin" type="button" data-close>Cancel</button><button class="primary-admin" type="submit">Hide listing</button></div></form></dialog>
+<div id="adminToast" class="event-toast" role="status" aria-live="polite"></div></body></html>

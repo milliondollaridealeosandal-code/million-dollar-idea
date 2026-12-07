@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createRemoteJWKSet, jwtVerify } from "jose";
+import { GoogleGenAI } from "@google/genai";
+import { evaluateIdea, researchMarket, normalizeIdeaInput, IdeaValidationError, PROMPT_VERSION as IDEA_PROMPT_VERSION, RUBRIC as IDEA_RUBRIC } from "./idea-validation";
 
 type WorkerEnv = Record<string, string | undefined>;
 type RequestContext = { env: WorkerEnv; origin: string };
@@ -106,6 +108,26 @@ async function handleRequest(request: Request) {
       return json({ error: status === 500 ? "The event could not be loaded." : (error as Error).message }, status);
     }
   }
+  if (request.method === "GET" && pathname === "/public/talent") {
+    try {
+      assertConfigured();
+      return json(await publicTalentList());
+    } catch (error) {
+      const status = error instanceof BackendError ? error.status : 500;
+      return json({ error: status === 500 ? "Talent listings could not be loaded." : (error as Error).message }, status);
+    }
+  }
+  if (pathname === "/public/event-action") {
+    if (request.method !== "POST") return json({ error: "Use POST for event registration." }, 405);
+    try {
+      assertConfigured();
+      return json({ data: await guestEventAction(request) });
+    } catch (error) {
+      const status = error instanceof BackendError ? error.status : 500;
+      if (!(error instanceof BackendError)) console.error("Guest event action failed:", error instanceof Error ? error.message : "unknown error");
+      return json({ error: status === 500 ? "Registration could not be completed. Please try again." : (error as Error).message }, status);
+    }
+  }
   if (pathname === "/razorpay/webhook") {
     if (request.method !== "POST") return json({ error: "Use POST for payment notifications." }, 405);
     try {
@@ -141,7 +163,7 @@ export default {
   },
   scheduled(_controller: ScheduledController, env: WorkerEnv, context: ExecutionContext) {
     context.waitUntil(requestContext.run({ env, origin: "" }, async () => {
-      await Promise.all([expireDuePlanMemberships(), purgeExpiredStartupSnapshots()]);
+      await Promise.allSettled([expireDuePlanMemberships(), purgeExpiredStartupSnapshots(), sendDueEventReminders(), sendScheduledEventEmails()]);
     }));
   },
 };
@@ -1409,6 +1431,7 @@ function validateAdminEvent(value: any) {
     registrationUrl: str("registrationUrl"), hostName: str("hostName"), coverPath: str("coverPath"),
     capacity: value?.capacity === "" || value?.capacity == null ? null : Number(value.capacity),
     registrationDeadline: str("registrationDeadline"), cost: str("cost") || "Free", agenda: str("agenda"), instructions: str("instructions"),
+    autoEmails: value?.autoEmails !== false,
     contactName: text(value?.contactName, 100), contactEmail: text(value?.contactEmail, 254).toLowerCase(), contactPhone: text(value?.contactPhone, 24),
     plans: validateEventPlans(value?.plans),
     status: str("status") || "draft"
@@ -1517,6 +1540,12 @@ function pickPlan(event: any, planId: unknown) {
   return plan;
 }
 
+// Short, readable ticket code shown in the confirmation email and checked at the door.
+function makeTicketCode() {
+  const bytes = crypto.getRandomValues(new Uint8Array(6));
+  return "MDI-" + [...bytes].map((b) => STARTUP_CODE_ALPHABET[b % STARTUP_CODE_ALPHABET.length]).join("");
+}
+
 async function seatRegistrant(eventId: string, uid: string, event: any, record: Record<string, unknown>) {
   const { state, changed } = await changeEventCapacity(eventId, uid, "register", event.capacity == null ? null : Number(event.capacity));
   try {
@@ -1528,22 +1557,441 @@ async function seatRegistrant(eventId: string, uid: string, event: any, record: 
   return Number(state.count) || 0;
 }
 
+// "today" / "tomorrow" / "on Monday, 24 November" in the event's own time zone.
+function eventDayPhrase(event: any, now = Date.now()) {
+  try {
+    const zone = event.timezone || "Asia/Kolkata";
+    const dayKey = (value: number) => new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(value));
+    const start = Date.parse(event.startDatetime);
+    const days = Math.round((Date.parse(dayKey(start)) - Date.parse(dayKey(now))) / 86400000);
+    if (days === 0) return "today";
+    if (days === 1) return "tomorrow";
+    return "on " + new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: zone }).format(new Date(start));
+  } catch { return "on the event day"; }
+}
+
+function eventStartTime(event: any) {
+  try { return new Intl.DateTimeFormat("en-IN", { timeStyle: "short", timeZone: event.timezone || "Asia/Kolkata" }).format(new Date(event.startDatetime)); }
+  catch { return ""; }
+}
+
+function eventMeetUrl(event: any) {
+  const url = text(event?.googleMeetUrl, 300);
+  return event?.eventType !== "offline" && /^https:\/\/meet\.google\.com\//i.test(url) ? url : "";
+}
+
+function eventPlaceLines(event: any) {
+  const meetUrl = eventMeetUrl(event);
+  return [
+    `Mode: ${event.eventType === "offline" ? "In person" : event.eventType === "hybrid" ? "Hybrid (in person + online)" : "Online"}`,
+    ...(event.eventType !== "online" && event.venueName ? [`Venue: ${event.venueName}${event.venueAddress ? ", " + event.venueAddress : ""}`] : []),
+    ...(meetUrl ? [`Meeting link: ${meetUrl}`] : event.eventType !== "offline" ? ["Meeting link: open the event page to see it. We'll also email it to you before the event starts."] : []),
+  ];
+}
+
 async function sendRegistrationEmail(event: any, record: any) {
+  const meetUrl = eventMeetUrl(event);
   const lines = [
     `Hi ${record.name},`,
     "",
-    `You're registered for ${event.title}.`,
+    `You're confirmed for ${event.title}. See you ${eventDayPhrase(event)} at ${eventStartTime(event)}.`,
     "",
     `When: ${eventWhen(event)}`,
-    `Mode: ${event.eventType === "offline" ? "In person" : event.eventType === "hybrid" ? "Hybrid (in person + online)" : "Online"}`,
-    ...(event.eventType !== "online" && event.venueName ? [`Venue: ${event.venueName}${event.venueAddress ? ", " + event.venueAddress : ""}`] : []),
-    ...(event.eventType !== "offline" ? ["Online link: open the event page while signed in to see the meeting link."] : []),
+    ...eventPlaceLines(event),
+    ...(meetUrl ? ["", `Please join a few minutes early using the meeting link above. We'll send you a reminder 1 hour before it starts.`] : ["", "We'll send you a reminder 1 hour before it starts."]),
+    "",
     `Ticket: ${record.planName}${record.amountInr ? ` · ${inr(record.amountInr)} paid` : " · Free"}`,
+    ...(record.ticketCode ? [`Your ticket code: ${record.ticketCode} (show this at check-in)`] : []),
     ...(record.paymentId ? [`Payment ID: ${record.paymentId}`] : []),
     "",
     eventContactLine(event),
   ].filter((line, index, all) => line !== "" || all[index - 1] !== "");
-  return sendMdiEmail(record.email, `You're registered: ${event.title}`, lines.join("\n"), eventLink(event), "Open the event");
+  return sendMdiEmail(record.email, `You're confirmed: ${event.title}`, lines.join("\n"), meetUrl || eventLink(event), meetUrl ? "Join the meeting" : "Open the event");
+}
+
+// ---- 1-hour event reminders (run by the 5-minute cron) ----
+const REMINDER_WINDOW_MS = 60 * 60 * 1000;
+
+async function sendDueEventReminders(now = Date.now()) {
+  const published = await read("mdiPublicEvents", { orderBy: JSON.stringify("status"), equalTo: JSON.stringify("published") }) || {};
+  for (const [id, publicEvent] of Object.entries(published) as [string, any][]) {
+    const start = Date.parse(publicEvent?.startDatetime || "");
+    if (!Number.isFinite(start) || start <= now || start - now > REMINDER_WINDOW_MS) continue;
+    if (!envValue("RESEND_API_KEY")) continue; // Wait until email is configured instead of marking it sent.
+    const previous = await read("mdiEventReminders/" + id);
+    // Skip if already handled for this start time; a rescheduled event gets a fresh reminder.
+    if (previous && previous.startDatetime === publicEvent.startDatetime && (previous.status === "sent" || now - Number(previous.startedAt || 0) < 10 * 60 * 1000)) continue;
+    // Claim the reminder before sending so overlapping cron runs never email twice.
+    await write("mdiEventReminders/" + id, { status: "sending", startedAt: now, startDatetime: publicEvent.startDatetime });
+    try {
+      const event = { ...publicEvent, ...(await read("mdiEvents/" + id) || {}) };
+      if (event.autoEmails === false) { await write("mdiEventReminders/" + id, { status: "sent", skipped: "auto emails off", sentAt: Date.now(), startDatetime: publicEvent.startDatetime }); continue; }
+      const attendees = Object.values(await read("mdiEventRegistrationsByEvent/" + id) || {}).filter((row: any) => row?.status === "registered" && row?.email) as any[];
+      const meetUrl = eventMeetUrl(event);
+      const minutes = Math.max(1, Math.round((start - now) / 60000));
+      const messages = attendees.map((attendee) => ({
+        to: text(attendee.email, 254),
+        subject: `Starting in ${minutes} minutes: ${event.title}`,
+        message: [
+          `Hi ${text(attendee.name, 120) || "there"},`,
+          "",
+          `${event.title} starts soon, at ${eventStartTime(event)} today (in about ${minutes} minutes).`,
+          "",
+          `When: ${eventWhen(event)}`,
+          ...eventPlaceLines(event),
+          ...(meetUrl ? ["", "Use the meeting link above to join. Please join a few minutes early."] : []),
+          ...(attendee.ticketCode ? ["", `Your ticket code: ${attendee.ticketCode}`] : []),
+          "",
+          eventContactLine(event),
+        ].filter((line, index, all) => line !== "" || all[index - 1] !== "").join("\n").trim(),
+      }));
+      const delivered = messages.length ? await sendMdiEmailBatch(messages, meetUrl || eventLink(event), meetUrl ? "Join the meeting" : "Open the event") : 0;
+      await write("mdiEventReminders/" + id, { status: "sent", sentAt: Date.now(), startDatetime: publicEvent.startDatetime, recipients: messages.length, delivered });
+    } catch (error) {
+      console.error("Event reminder failed.", id, error instanceof Error ? error.message : "unknown error");
+      await write("mdiEventReminders/" + id, null);
+    }
+  }
+}
+
+// ---- Day-before reminders and thank-you emails (same 5-minute cron) ----
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+async function claimScheduledEmail(path: string, startDatetime: string, now: number) {
+  const previous = await read(path);
+  if (previous && previous.startDatetime === startDatetime && (previous.status === "sent" || now - Number(previous.startedAt || 0) < 10 * 60 * 1000)) return false;
+  await write(path, { status: "sending", startedAt: now, startDatetime });
+  return true;
+}
+
+async function sendScheduledEventEmails(now = Date.now()) {
+  if (!envValue("RESEND_API_KEY")) return; // Wait until email is configured instead of marking anything sent.
+  const [published, completed] = await Promise.all(["published", "completed"].map((status) => read("mdiPublicEvents", { orderBy: JSON.stringify("status"), equalTo: JSON.stringify(status) }).then((rows) => rows || {})));
+  for (const [id, publicEvent] of [...Object.entries(published), ...Object.entries(completed)] as [string, any][]) {
+    const start = Date.parse(publicEvent?.startDatetime || "");
+    const end = Date.parse(publicEvent?.endDatetime || "");
+    if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
+    if (publicEvent.status === "completed" && end > now) continue;
+    const dayBefore = publicEvent.status === "published" && start - now <= DAY_MS && start - now > 2 * 60 * 60 * 1000;
+    const afterwards = end < now && now - end < DAY_MS;
+    if (!dayBefore && !afterwards) continue;
+    const kind = dayBefore ? "day" : "thanks";
+    const path = (kind === "day" ? "mdiEventDayReminders/" : "mdiEventThankYous/") + id;
+    if (!(await claimScheduledEmail(path, publicEvent.startDatetime, now))) continue;
+    try {
+      const event = { ...publicEvent, ...(await read("mdiEvents/" + id) || {}) };
+      if (event.autoEmails === false) { await write(path, { status: "sent", skipped: "auto emails off", sentAt: Date.now(), startDatetime: publicEvent.startDatetime }); continue; }
+      const attendees = Object.values(await read("mdiEventRegistrationsByEvent/" + id) || {}).filter((row: any) => row?.status === "registered" && row?.email) as any[];
+      const meetUrl = eventMeetUrl(event);
+      const checkInUsed = attendees.some((attendee) => attendee.attendance === "present");
+      const messages = attendees.map((attendee) => {
+        const name = text(attendee.name, 120) || "there";
+        const lines = kind === "day" ? [
+          `Hi ${name},`, "",
+          `A reminder that ${event.title} is ${eventDayPhrase(event, now)} at ${eventStartTime(event)}.`, "",
+          `When: ${eventWhen(event)}`, ...eventPlaceLines(event),
+          ...(attendee.ticketCode ? ["", `Your ticket code: ${attendee.ticketCode} (show this at check-in)`] : []),
+          "", "Can't make it any more? Reply to this email so someone else can take your seat.", "",
+          eventContactLine(event),
+        ] : [
+          `Hi ${name},`, "",
+          !checkInUsed || attendee.attendance === "present" ? `Thank you for coming to ${event.title}. We hope it was useful.` : `We're sorry we missed you at ${event.title}.`,
+          "", "We'd love to hear how it went, or what you'd like at the next one. Just reply to this email.",
+          "", "See what's coming up next: https://milliondollaridea.online/events.html", "",
+          eventContactLine(event),
+        ];
+        return {
+          to: text(attendee.email, 254),
+          subject: kind === "day" ? `${eventDayPhrase(event, now) === "today" ? "Today" : "Tomorrow"}: ${event.title}` : (!checkInUsed || attendee.attendance === "present" ? `Thanks for joining ${event.title}` : `We missed you at ${event.title}`),
+          message: lines.filter((line, index, all) => line !== "" || all[index - 1] !== "").join("\n").trim(),
+        };
+      });
+      const delivered = messages.length ? await sendMdiEmailBatch(messages, kind === "day" ? (meetUrl || eventLink(event)) : "https://milliondollaridea.online/events.html", kind === "day" ? (meetUrl ? "Meeting link" : "Open the event") : "See upcoming events") : 0;
+      await write(path, { status: "sent", sentAt: Date.now(), startDatetime: publicEvent.startDatetime, recipients: messages.length, delivered });
+    } catch (error) {
+      console.error("Scheduled event email failed.", kind, id, error instanceof Error ? error.message : "unknown error");
+      await write(path, null);
+    }
+  }
+}
+
+// ---- Guest event registration (no MDI account needed) ----
+// A guest is identified per email address: the same email always maps to the same key, so one
+// person can't take two seats with one email, and they can confirm their own payment later.
+function isGuestKey(uid: string) { return uid.startsWith("g_"); }
+
+async function sha256Hex(value: string) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function guestKeyFor(email: string) {
+  const clean = text(email, 254).toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) throw new BackendError(400, "Enter a valid email address for your registration.");
+  return "g_" + (await sha256Hex("mdi-guest:" + clean)).slice(0, 30);
+}
+
+// Simple fixed-window limit per visitor address, stored in the database.
+async function rateLimit(request: Request, bucket: string, limit: number, windowSeconds: number) {
+  const ip = request.headers.get("CF-Connecting-IP") || request.headers.get("X-Forwarded-For") || "unknown";
+  const key = bucket + "_" + (await sha256Hex("mdi-rate:" + ip)).slice(0, 24);
+  const now = Date.now();
+  let blocked = false;
+  await transaction("mdiRateLimits/" + key, (current) => {
+    blocked = false;
+    if (!current || Number(current.resetAt) <= now) return { count: 1, resetAt: now + windowSeconds * 1000 };
+    if (Number(current.count) >= limit) { blocked = true; return undefined; }
+    return { count: Number(current.count) + 1, resetAt: Number(current.resetAt) };
+  });
+  if (blocked) throw new BackendError(429, "Too many attempts from this connection. Please wait a few minutes and try again.");
+}
+
+async function guestEventAction(request: Request) {
+  const body = await request.json().catch(() => null);
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw new BackendError(400, "A valid request is required.");
+  const action = text(body.action, 20);
+  const data = body.data && typeof body.data === "object" && !Array.isArray(body.data) ? body.data : {};
+  if (!["register", "order", "payment"].includes(action)) throw new BackendError(404, "This event action is not available.");
+  // Signed-in visitors keep their tickets on their account; everyone else registers as a guest.
+  let uid = "";
+  if (request.headers.has("Authorization")) uid = (await authenticate(request)).uid;
+  else uid = await guestKeyFor(data.email);
+  if (action === "payment") await rateLimit(request, "evpay", 30, 600);
+  else await rateLimit(request, "evreg", 12, 600);
+  if (action === "register") return registerMdiEvent(uid, data);
+  if (action === "order") return createMdiEventOrder(uid, data);
+  return verifyMdiEventPayment(uid, data);
+}
+
+// ---- Founder Connect talent listings (people who want to join a startup) ----
+const TALENT_AREAS = ["Engineering", "Design", "Product", "Marketing", "Sales", "Operations", "Finance", "Content", "Data & AI", "Other"];
+const TALENT_EXPERIENCE: Record<string, string> = { student: "Student", early: "0–2 years", mid: "3–6 years", senior: "7+ years" };
+const TALENT_AVAILABILITY: Record<string, string> = { "full-time": "Full-time", "part-time": "Part-time", weekends: "Evenings & weekends", freelance: "Project / freelance" };
+const TALENT_LOOKING: Record<string, string> = { cofounder: "Co-founder role", "early-team": "Early team member", freelance: "Freelance work", internship: "Internship" };
+
+function optionalHttps(value: unknown, label: string) {
+  const raw = text(value, 300);
+  if (!raw) return "";
+  let url: URL;
+  try { url = new URL(raw); } catch { throw new BackendError(400, `Enter a full ${label} link starting with https://.`); }
+  if (url.protocol !== "https:") throw new BackendError(400, `${label} links must start with https://.`);
+  return url.href;
+}
+
+function talentPublic(uid: string, row: any) {
+  return {
+    username: text(row.username, 20), displayName: text(row.displayName, 80), headline: text(row.headline, 80),
+    areas: Array.isArray(row.areas) ? row.areas.slice(0, 3) : [], skills: Array.isArray(row.skills) ? row.skills.slice(0, 8) : [],
+    experience: text(row.experience, 20), availability: text(row.availability, 20), lookingFor: Array.isArray(row.lookingFor) ? row.lookingFor.slice(0, 3) : [],
+    location: text(row.location, 60), remote: row.remote === true, about: text(row.about, 400),
+    portfolioUrl: text(row.portfolioUrl, 300), linkedinUrl: text(row.linkedinUrl, 300), githubUrl: text(row.githubUrl, 300),
+    updatedAt: Number(row.updatedAt) || 0,
+  };
+}
+
+function talentModeration(row: any) {
+  const m = row?.moderation;
+  return m?.status === "hidden" ? { status: "hidden", reason: text(m.reason, 300), hiddenAt: Number(m.hiddenAt) || 0, editedSince: Number(m.editedAt) > Number(m.hiddenAt) } : null;
+}
+
+async function saveMdiTalentListing(uid: string, data: any) {
+  const [profile, existing] = await Promise.all([read("mdiProfiles/" + uid), read("mdiTalentDirectory/" + uid)]);
+  if (!profile?.onboardingComplete || !profile.username) throw new BackendError(403, "Finish setting up your MDI profile first.");
+  if (profile.isFounder === true) throw new BackendError(403, "Founder accounts list their startup instead. Talent listings are for people who want to join a team.");
+  const listed = data.listed === true;
+  const headline = text(data.headline, 80);
+  const areas = [...new Set((Array.isArray(data.areas) ? data.areas : []).map((a: unknown) => text(a, 30)))].filter((a) => TALENT_AREAS.includes(a)).slice(0, 3);
+  const skills = [...new Set((Array.isArray(data.skills) ? data.skills : []).map((v: unknown) => text(v, 30)).filter(Boolean))].slice(0, 8);
+  const experience = text(data.experience, 20);
+  const availability = text(data.availability, 20);
+  const lookingFor = [...new Set((Array.isArray(data.lookingFor) ? data.lookingFor : []).map((v: unknown) => text(v, 20)))].filter((v) => TALENT_LOOKING[v]).slice(0, 3);
+  const location = text(data.location, 60);
+  const about = text(data.about, 400);
+  if (listed) {
+    if (headline.length < 3) throw new BackendError(400, "Add a headline, like “Full-stack developer” or “Growth marketer”.");
+    if (!areas.length) throw new BackendError(400, "Choose at least one area you work in.");
+    if (!skills.length) throw new BackendError(400, "Add at least one skill.");
+    if (!TALENT_EXPERIENCE[experience]) throw new BackendError(400, "Choose your experience level.");
+    if (!TALENT_AVAILABILITY[availability]) throw new BackendError(400, "Choose how much time you can give.");
+    if (!lookingFor.length) throw new BackendError(400, "Choose what kind of role you're looking for.");
+    if (about.length < 20) throw new BackendError(400, "Write a short line about yourself (at least 20 characters).");
+  }
+  const record = {
+    uid, listed, username: text(profile.username, 20).toLowerCase(), displayName: text(profile.displayName || profile.username, 80),
+    headline, areas, skills, experience, availability, lookingFor, location, remote: data.remote === true, about,
+    portfolioUrl: optionalHttps(data.portfolioUrl, "portfolio"), linkedinUrl: optionalHttps(data.linkedinUrl, "LinkedIn"), githubUrl: optionalHttps(data.githubUrl, "GitHub"),
+    updatedAt: Date.now(),
+    // Only an admin can lift a moderation hide; editing just flags the listing for another look.
+    moderation: existing?.moderation?.status === "hidden" ? { ...existing.moderation, editedAt: Date.now() } : null,
+  };
+  await write("mdiTalentDirectory/" + uid, record);
+  return { listing: { ...talentPublic(uid, record), listed, moderation: talentModeration(record) } };
+}
+
+async function getMyTalentListing(uid: string) {
+  const row = await read("mdiTalentDirectory/" + uid);
+  return { listing: row ? { ...talentPublic(uid, row), listed: row.listed === true, moderation: talentModeration(row) } : null };
+}
+
+async function publicTalentList() {
+  const rows = Object.entries(await read("mdiTalentDirectory") || {}) as [string, any][];
+  const talent = rows.filter(([, row]) => row?.listed === true && row?.username && row?.moderation?.status !== "hidden").map(([uid, row]) => talentPublic(uid, row))
+    .sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 300);
+  return { talent };
+}
+
+// ---- Founder → talent intros ----
+// A verified founder sends a short note to someone listed on Founder Connect. Nobody's email is shared
+// until the talent accepts; then both sides get each other's email. Stored only for these two people.
+const INTRO_DAILY_LIMIT = 10;
+const INTRO_ROLES: Record<string, string> = { cofounder: "Co-founder", "early-team": "Early team member", freelance: "Freelance project", internship: "Internship" };
+
+function introView(id: string, row: any, viewerUid: string) {
+  const isFounder = row.founderUid === viewerUid;
+  const accepted = row.status === "accepted";
+  return {
+    id, status: text(row.status, 20), role: text(row.role, 20), roleLabel: INTRO_ROLES[row.role] || "",
+    message: text(row.message, 600), reply: text(row.reply, 300), createdAt: Number(row.createdAt) || 0, respondedAt: Number(row.respondedAt) || 0,
+    direction: isFounder ? "sent" : "received",
+    founder: { name: text(row.founderName, 80), username: text(row.founderUsername, 20), startupName: text(row.startupName, 100), email: accepted && !isFounder ? text(row.founderEmail, 254) : "" },
+    talent: { name: text(row.talentName, 80), username: text(row.talentUsername, 20), headline: text(row.talentHeadline, 80), email: accepted && isFounder ? text(row.talentEmail, 254) : "" },
+  };
+}
+
+async function sendTalentIntro(uid: string, data: any) {
+  const username = text(data.username, 20).toLowerCase().replace(/^@/, "");
+  const message = text(data.message, 600);
+  const role = text(data.role, 20);
+  if (!INTRO_ROLES[role]) throw new BackendError(400, "Choose what kind of role you're offering.");
+  if (message.length < 30) throw new BackendError(400, "Write a little more about your startup and why you're reaching out (at least 30 characters).");
+  const [profile, verification] = await Promise.all([read("mdiProfiles/" + uid), read("mdiFounderVerifications/" + uid)]);
+  if (profile?.isFounder !== true || !profile.onboardingComplete) throw new BackendError(403, "Only founders can send intros to talent.");
+  if (verification?.status !== "approved") throw new BackendError(403, "Get your founder profile verified first. Verified founders can send intros.");
+  const directory = Object.entries(await read("mdiTalentDirectory") || {}) as [string, any][];
+  const match = directory.find(([, row]) => text(row?.username, 20).toLowerCase() === username);
+  if (!match) throw new BackendError(404, "That person is no longer listed on Founder Connect.");
+  const [talentUid, listing] = match;
+  if (talentUid === uid) throw new BackendError(400, "You can't send an intro to yourself.");
+  if (listing.listed !== true || listing.moderation?.status === "hidden") throw new BackendError(404, "That person is no longer listed on Founder Connect.");
+  const pairPath = `mdiTalentIntroPairs/${uid}_${talentUid}`;
+  const pair = await read(pairPath);
+  if (pair?.introId) {
+    const prior = await read("mdiTalentIntros/" + pair.introId);
+    if (prior?.status === "pending") throw new BackendError(409, `You already sent ${text(listing.displayName, 80)} an intro. Wait for their reply.`);
+    if (prior?.status === "accepted") throw new BackendError(409, `${text(listing.displayName, 80)} already accepted your intro. Check your email for their contact.`);
+    if (prior?.status === "declined" && Date.now() - Number(prior.respondedAt || 0) < 30 * 24 * 60 * 60 * 1000) throw new BackendError(409, `${text(listing.displayName, 80)} passed on your last intro. You can reach out again 30 days after that.`);
+  }
+  const today = istDay(Date.now());
+  const quota = await transaction(`mdiTalentIntroQuota/${uid}/${today}`, (current) => (Number(current) || 0) >= INTRO_DAILY_LIMIT ? undefined : (Number(current) || 0) + 1);
+  if (!quota.committed) throw new BackendError(429, `You can send up to ${INTRO_DAILY_LIMIT} intros a day. Try again tomorrow.`);
+  const [founderUser, talentUser] = await Promise.all([lookupUser(uid).catch(() => null), lookupUser(talentUid).catch(() => null)]);
+  const now = Date.now();
+  const introId = adminAuditId();
+  const record = {
+    founderUid: uid, talentUid, status: "pending", role, message, createdAt: now, updatedAt: now,
+    founderName: text(profile.displayName || profile.username, 80), founderUsername: text(profile.username, 20), startupName: text(profile.startupName, 100) || "an early-stage startup",
+    founderEmail: text(founderUser?.email, 254),
+    talentName: text(listing.displayName, 80), talentUsername: text(listing.username, 20), talentHeadline: text(listing.headline, 80), talentEmail: text(talentUser?.email, 254),
+  };
+  await patch({
+    ["mdiTalentIntros/" + introId]: record,
+    [`mdiTalentIntroIndex/${uid}/${introId}`]: now,
+    [`mdiTalentIntroIndex/${talentUid}/${introId}`]: now,
+    [pairPath]: { introId, at: now },
+    [`mdiNotifications/${talentUid}/${adminAuditId()}`]: { type: "talent_intro", title: `${record.founderName} wants to talk`, message: `${record.founderName} from ${record.startupName} sent you an intro about a ${INTRO_ROLES[role].toLowerCase()} role.`, createdAt: now, read: false },
+  });
+  if (record.talentEmail) {
+    await sendMdiEmail(record.talentEmail, `${record.founderName} from ${record.startupName} wants to talk`, [
+      `Hi ${record.talentName},`, "",
+      `${record.founderName}, a verified founder on MILLION DOLLAR IDEA, saw your Founder Connect listing and sent you an intro.`, "",
+      `Startup: ${record.startupName}`, `Role: ${INTRO_ROLES[role]}`, "", `Their note:`, message, "",
+      "Open your profile to accept or pass. Your email is only shared with them if you accept.",
+    ].join("\n"), "https://milliondollaridea.online/profile.html#intros", "Reply to the intro").catch(() => false);
+  }
+  await writeAdminAudit({ uid, email: record.founderEmail }, "send", "talent_intro", introId, { talent: record.talentUsername });
+  return { intro: introView(introId, record, uid) };
+}
+
+async function listTalentIntros(uid: string) {
+  const index = await read("mdiTalentIntroIndex/" + uid) || {};
+  const ids = Object.entries(index).sort((a: any, b: any) => Number(b[1]) - Number(a[1])).slice(0, 100).map(([id]) => id);
+  const rows = await Promise.all(ids.map(async (id) => [id, await read("mdiTalentIntros/" + id)] as [string, any]));
+  const intros = rows.filter(([, row]) => row && (row.founderUid === uid || row.talentUid === uid)).map(([id, row]) => introView(id, row, uid));
+  return { received: intros.filter((row) => row.direction === "received"), sent: intros.filter((row) => row.direction === "sent") };
+}
+
+async function respondTalentIntro(uid: string, data: any) {
+  const introId = requireId(data.introId, "intro");
+  const accept = data.accept === true;
+  const reply = text(data.reply, 300);
+  const path = "mdiTalentIntros/" + introId;
+  const now = Date.now();
+  const result = await transaction(path, (current) => {
+    if (!current || current.talentUid !== uid) throw new BackendError(404, "That intro could not be found.");
+    if (current.status !== "pending") return undefined;
+    return { ...current, status: accept ? "accepted" : "declined", reply, respondedAt: now, updatedAt: now };
+  });
+  const row = result.value || await read(path);
+  if (!result.committed) return { intro: introView(introId, row, uid), alreadyAnswered: true };
+  await write(`mdiNotifications/${row.founderUid}/${adminAuditId()}`, accept
+    ? { type: "talent_intro_accepted", title: `${row.talentName} accepted your intro`, message: `You can now email ${row.talentName} at ${row.talentEmail}.`, createdAt: now, read: false }
+    : { type: "talent_intro_declined", title: `${row.talentName} passed on your intro`, message: reply || "They're not looking for this right now.", createdAt: now, read: false });
+  if (row.founderEmail) {
+    const lines = accept ? [
+      `Hi ${row.founderName},`, "", `Good news: ${row.talentName} (@${row.talentUsername}, ${row.talentHeadline}) accepted your intro.`, "",
+      `Their email: ${row.talentEmail}`, ...(reply ? ["", `Their note: ${reply}`] : []), "",
+      `They also have your email (${row.founderEmail}), so either of you can start the conversation. If it's a fit, invite them to your team from your workspace using their username @${row.talentUsername}.`,
+    ] : [
+      `Hi ${row.founderName},`, "", `${row.talentName} passed on your intro for now.`, ...(reply ? ["", `Their note: ${reply}`] : []), "",
+      "There are more people on Founder Connect who are ready to join a startup.",
+    ];
+    await sendMdiEmail(row.founderEmail, accept ? `${row.talentName} accepted your intro` : `${row.talentName} passed on your intro`, lines.join("\n"),
+      accept ? "https://milliondollaridea.online/workspace.html?view=Team&invite=" + encodeURIComponent(row.talentUsername) : "https://milliondollaridea.online/founder-connect.html#talent",
+      accept ? "Invite them to your team" : "Browse Founder Connect").catch(() => false);
+  }
+  if (accept && row.talentEmail) {
+    await sendMdiEmail(row.talentEmail, `You're connected with ${row.founderName}`, [
+      `Hi ${row.talentName},`, "", `You accepted ${row.founderName}'s intro. Here's how to reach them:`, "",
+      `${row.founderName} · ${row.startupName}`, `Email: ${row.founderEmail}`, "", "They have your email too. Good luck!",
+    ].join("\n"), "https://milliondollaridea.online/profile.html#intros", "See your intros").catch(() => false);
+  }
+  return { intro: introView(introId, row, uid) };
+}
+
+// Admin review of talent listings: list everything, hide with a reason, or restore.
+async function adminTalentAction(admin: { uid: string; email: string }, data: any) {
+  const op = text(data.operation, 20);
+  if (op === "list") {
+    const rows = Object.entries(await read("mdiTalentDirectory") || {}) as [string, any][];
+    const talent = rows.filter(([, row]) => row?.username).map(([uid, row]) => ({
+      ...talentPublic(uid, row), uid, listed: row.listed === true, moderation: talentModeration(row),
+    })).sort((a, b) => b.updatedAt - a.updatedAt);
+    await writeAdminAudit(admin, "list", "talent", "all", { count: talent.length });
+    return { talent };
+  }
+  const uid = requireId(data.uid, "listing");
+  const row = await read("mdiTalentDirectory/" + uid);
+  if (!row) throw new BackendError(404, "That listing no longer exists.");
+  const now = Date.now();
+  if (op === "hide") {
+    const reason = text(data.reason, 300);
+    if (reason.length < 5) throw new BackendError(400, "Tell the person why their listing is hidden (at least 5 characters).");
+    await patch({
+      [`mdiTalentDirectory/${uid}/moderation`]: { status: "hidden", reason, hiddenAt: now, hiddenBy: admin.uid },
+      [`mdiNotifications/${uid}/${adminAuditId()}`]: { type: "talent_hidden", title: "Your Founder Connect listing is hidden", message: `MDI hid your talent listing: ${reason} Edit your listing and we'll take another look.`, createdAt: now, read: false },
+    });
+    await writeAdminAudit(admin, "hide", "talent", uid, { reason });
+    return { uid, moderation: talentModeration({ moderation: { status: "hidden", reason, hiddenAt: now } }) };
+  }
+  if (op === "restore") {
+    await patch({
+      [`mdiTalentDirectory/${uid}/moderation`]: null,
+      ...(row.moderation ? { [`mdiNotifications/${uid}/${adminAuditId()}`]: { type: "talent_restored", title: "Your Founder Connect listing is visible again", message: "Founders can find you on Founder Connect again.", createdAt: now, read: false } } : {}),
+    });
+    await writeAdminAudit(admin, "restore", "talent", uid);
+    return { uid, moderation: null };
+  }
+  throw new BackendError(404, "Admin talent action not found.");
 }
 
 async function createMdiEventOrder(uid: string, data: any) {
@@ -1551,7 +1999,7 @@ async function createMdiEventOrder(uid: string, data: any) {
   const event = await openEventForRegistration(id, uid);
   const plan = pickPlan(event, data.planId);
   if (!(Number(plan.priceInr) > 0)) throw new BackendError(400, "This plan is free. Register without payment.");
-  const user = await lookupUser(uid);
+  const user = isGuestKey(uid) ? null : await lookupUser(uid);
   const registrant = readRegistrant(data, user);
   const capacity = await read("mdiEventCounts/" + id);
   if (event.capacity != null && (Number(capacity?.count ?? capacity) || 0) >= Number(event.capacity)) throw new BackendError(409, "This event is full.");
@@ -1604,7 +2052,7 @@ async function verifyMdiEventPayment(uid: string, data: any) {
   const registration = {
     name: record.name, email: record.email, phone: record.phone, stage: record.stage, ideaSummary: record.ideaSummary || "",
     planId: record.planId, planName: record.planName, amountInr: Number(record.amountPaise) / 100,
-    paymentStatus: "paid", paymentId: String(captured.id), orderId, status: "registered", attendance: "unknown", registeredAt: Date.now(),
+    paymentStatus: "paid", paymentId: String(captured.id), orderId, status: "registered", attendance: "unknown", ticketCode: makeTicketCode(), registeredAt: Date.now(),
   };
   try {
     await seatRegistrant(id, uid, event || {}, registration);
@@ -1668,6 +2116,7 @@ async function broadcastEventMessage(admin: { uid: string; email: string }, id: 
   const now = Date.now();
   const changes: Record<string, unknown> = {};
   for (const [attendeeUid] of attendees) {
+    if (isGuestKey(attendeeUid)) continue; // guests have no account; they get the email only
     changes[`mdiNotifications/${attendeeUid}/${adminAuditId()}`] = { type: "event_" + preset, title: subject, message: message.slice(0, 500), eventId: id, eventTitle: event.title, createdAt: now, read: false };
   }
   if (Object.keys(changes).length) await patch(changes);
@@ -1769,10 +2218,23 @@ async function decideEventRefund(admin: { uid: string; email: string }, id: stri
   return { refundStatus: decision, razorpayRefundId: refund?.id || null, razorpayRefundStatus: refund?.status || null };
 }
 
+// Registrations made before ticket codes existed get one the first time they're read.
+async function ensureTicketCodes(eventId: string, rows: [string, any][]) {
+  const changes: Record<string, unknown> = {};
+  for (const [uid, row] of rows) {
+    if (!row || row.ticketCode || (row.status && row.status !== "registered")) continue;
+    row.ticketCode = makeTicketCode();
+    changes[`mdiEventRegistrations/${uid}/${eventId}/ticketCode`] = row.ticketCode;
+    changes[`mdiEventRegistrationsByEvent/${eventId}/${uid}/ticketCode`] = row.ticketCode;
+  }
+  if (Object.keys(changes).length) await patch(changes);
+}
+
 async function listMyEventTickets(uid: string) {
   const rows = await read("mdiEventRegistrations/" + uid) || {};
   const tickets = await Promise.all(Object.entries(rows).map(async ([eventId, row]: [string, any]) => {
     const event = await read("mdiPublicEvents/" + eventId) || {};
+    await ensureTicketCodes(eventId, [[uid, row]]).catch(() => undefined);
     let refundState = text(row.razorpayRefundStatus, 20);
     if (row.razorpayRefundId && refundState && refundState !== "processed" && refundState !== "failed") {
       try {
@@ -1788,6 +2250,7 @@ async function listMyEventTickets(uid: string) {
       eventId, title: text(event.title || "MDI event", 160), slug: text(event.slug, 150), startDatetime: event.startDatetime || "", timezone: event.timezone || "Asia/Kolkata", eventStatus: text(event.status, 20),
       planName: text(row.planName, 60) || "General entry", amountInr: Number(row.amountInr) || 0, paymentStatus: text(row.paymentStatus, 20) || "free", paymentId: text(row.paymentId, 100),
       status: text(row.status, 20) || "registered", registeredAt: Number(row.registeredAt) || 0,
+      ticketCode: row.status === undefined || row.status === "registered" ? text(row.ticketCode, 20) : "", attendance: text(row.attendance, 20), checkedInAt: Number(row.checkedInAt) || 0,
       refundStatus: text(row.refundStatus, 20), refundReason: text(row.refundReason, 500), refundNote: text(row.refundNote, 500),
       refundRequestedAt: Number(row.refundRequestedAt) || 0, refundDecidedAt: Number(row.refundDecidedAt) || 0,
       razorpayRefundId: text(row.razorpayRefundId, 100), razorpayRefundStatus: refundState,
@@ -1804,6 +2267,7 @@ async function eventStats(admin: { uid: string; email: string }, id: string, eve
       .catch(() => null) as Promise<any>,
     read("mdiEventRegistrationsByEvent/" + id), read("mdiEventPayments/" + id), read("mdiEventBroadcasts/" + id), read("mdiEventCounts/" + id),
   ]);
+  await ensureTicketCodes(id, Object.entries(regRows || {}) as [string, any][]).catch(() => undefined);
   const all = Object.entries(regRows || {}).map(([uid, row]: [string, any]) => ({ uid, ...row }));
   const plans = eventPlans(event).map((plan: any) => ({ id: plan.id, name: plan.name, priceInr: Number(plan.priceInr) || 0, registrations: 0, paid: 0, revenueInr: 0, refunded: 0 }));
   const planFor = (row: any) => plans.find((plan) => plan.id === row.planId) || plans.find((plan) => plan.name === row.planName) || plans[0];
@@ -1825,6 +2289,7 @@ async function eventStats(admin: { uid: string; email: string }, id: string, eve
   for (const [day, row] of Object.entries(stats?.daily || {}) as [string, any][]) daily[day] = { views: Number(row?.views) || 0, registrations: 0 };
   for (const row of all) { if (!row.registeredAt) continue; const day = istDay(Number(row.registeredAt)); daily[day] = daily[day] || { views: 0, registrations: 0 }; daily[day].registrations += 1; }
   const registrations = active.map((row) => ({
+    key: row.uid, ticketCode: text(row.ticketCode, 20), attendance: text(row.attendance, 20), checkedInAt: Number(row.checkedInAt) || 0,
     name: text(row.name, 100), email: text(row.email, 254), phone: text(row.phone, 24), stage: EVENT_STAGES[text(row.stage, 20)] || text(row.projectName, 120),
     planName: text(row.planName, 60) || "General entry", amountInr: Number(row.amountInr) || 0, paymentStatus: text(row.paymentStatus, 20) || "free",
     paymentId: text(row.paymentId, 100), refundStatus: text(row.refundStatus, 20), registeredAt: Number(row.registeredAt) || 0,
@@ -1839,6 +2304,7 @@ async function eventStats(admin: { uid: string; email: string }, id: string, eve
       revenueInr: plans.reduce((sum, plan) => sum + plan.revenueInr, 0),
       refundsRequested: refunds.filter((row) => row.status === "requested").length, refundsApproved: refunds.filter((row) => row.status === "refunded").length,
       refundsDeclined: refunds.filter((row) => row.status === "declined").length, refundedInr: refunds.filter((row) => row.status === "refunded").reduce((sum, row) => sum + row.amountInr, 0),
+      checkedIn: active.filter((row) => row.attendance === "present").length,
       paidNotSeated: payments.filter((row) => row?.status === "paid_event_full").length,
       capacity: event.capacity == null ? null : Number(event.capacity), seatsTaken: Number(count?.count ?? count) || active.length,
     },
@@ -1889,11 +2355,39 @@ async function notifyEventRegistrants(eventId: string, notification: Record<stri
   const changes: Record<string, unknown> = {};
   const emailJobs: Promise<boolean>[] = [];
   for (const [uid, attendee] of Object.entries(attendees) as [string, any][]) {
-    changes[`mdiNotifications/${uid}/${adminAuditId()}`] = { ...notification, eventId, createdAt: now, read: false };
+    if (!isGuestKey(uid)) changes[`mdiNotifications/${uid}/${adminAuditId()}`] = { ...notification, eventId, createdAt: now, read: false };
     if (email && attendee?.email) emailJobs.push(sendAdminNoticeEmail(text(attendee.email, 254), text(notification.title, 160), text(notification.message, 500)));
   }
   if (Object.keys(changes).length) await patch(changes);
   await Promise.allSettled(emailJobs);
+}
+
+// Mark a registered person as arrived (or undo it). Finds them by registration key or ticket code.
+async function checkInRegistrant(admin: { uid: string; email: string }, eventId: string, data: any) {
+  const regs = await read("mdiEventRegistrationsByEvent/" + eventId) || {};
+  const code = text(data.ticketCode, 20).toUpperCase().replace(/\s+/g, "");
+  const wanted = code && !code.startsWith("MDI-") ? "MDI-" + code : code;
+  const key = text(data.key, 80);
+  const entry = (Object.entries(regs) as [string, any][]).find(([uid, row]) => (key && uid === key) || (wanted && text(row?.ticketCode, 20) === wanted));
+  if (!entry) throw new BackendError(404, code ? "No ticket matches that code for this event." : "That registration was not found.");
+  const [uid, row] = entry;
+  if (row.status && row.status !== "registered") throw new BackendError(409, `This ticket is ${row.status === "refunded" ? "refunded" : "no longer active"}, so it can't be checked in.`);
+  const present = data.present !== false;
+  const alreadyIn = row.attendance === "present";
+  const now = Date.now();
+  const fields = present ? { attendance: "present", checkedInAt: alreadyIn ? Number(row.checkedInAt) || now : now, checkedInBy: admin.uid } : { attendance: null, checkedInAt: null, checkedInBy: null };
+  const changes: Record<string, unknown> = {};
+  for (const [field, value] of Object.entries(fields)) {
+    changes[`mdiEventRegistrations/${uid}/${eventId}/${field}`] = value;
+    changes[`mdiEventRegistrationsByEvent/${eventId}/${uid}/${field}`] = value;
+  }
+  await patch(changes);
+  await writeAdminAudit(admin, present ? "check_in" : "undo_check_in", "event_registration", eventId, { key: uid });
+  const checkedIn = Object.entries(regs).filter(([otherUid, other]: [string, any]) => (otherUid === uid ? present : other?.attendance === "present") && (!other?.status || other.status === "registered")).length;
+  return {
+    alreadyCheckedIn: present && alreadyIn, checkedIn,
+    registrant: { key: uid, name: text(row.name, 100), email: text(row.email, 254), phone: text(row.phone, 24), planName: text(row.planName, 60) || "General entry", paymentStatus: text(row.paymentStatus, 20) || "free", ticketCode: text(row.ticketCode, 20), attendance: present ? "present" : "", checkedInAt: present ? Number(fields.checkedInAt) : 0 },
+  };
 }
 
 async function adminEventAction(admin: { uid: string; email: string }, action: string, data: any) {
@@ -1917,6 +2411,7 @@ async function adminEventAction(admin: { uid: string; email: string }, action: s
   if (action === "broadcast") return broadcastEventMessage(admin, id, prior, data);
   if (action === "stats") return eventStats(admin, id, prior);
   if (action === "refund_decision") return decideEventRefund(admin, id, prior, data);
+  if (action === "checkin") return checkInRegistrant(admin, id, data);
   if (action === "publish") {
     const event = validateAdminEvent({ ...prior, status: "published" });
     const now = Date.now();
@@ -1948,6 +2443,59 @@ async function adminEventAction(admin: { uid: string; email: string }, action: s
     return { deleted: true };
   }
   throw new BackendError(404, "Admin event action not found.");
+}
+
+// Headline numbers for the admin home page. Counts only; no personal details leave this function.
+async function adminOverview(admin: { uid: string; email: string }) {
+  const [profiles, verifications, talent, earlyAccess, events, regsByEvent] = await Promise.all([
+    read("mdiProfiles"), read("mdiFounderVerifications"), read("mdiTalentDirectory"), read("mdiEarlyAccessRegistrations"), read("mdiEvents"), read("mdiEventRegistrationsByEvent"),
+  ].map((job) => job.then((value) => value || {}).catch(() => ({}))));
+  const now = Date.now();
+  const week = now - 7 * 24 * 60 * 60 * 1000;
+  const profileRows = Object.values(profiles) as any[];
+  const createdAt = (row: any) => Number(row?.createdAt || row?.onboardedAt || 0);
+  const verificationRows = Object.values(verifications) as any[];
+  const earlyRows = Object.values(earlyAccess) as any[];
+  const earlyPaid = earlyRows.filter((row) => row?.paymentStatus === "paid");
+  let registrations = 0, eventRevenueInr = 0, refundsPending = 0, checkedIn = 0;
+  const upcoming: any[] = [];
+  let past = 0, drafts = 0;
+  for (const [id, event] of Object.entries(events) as [string, any][]) {
+    const rows = Object.values(regsByEvent[id] || {}) as any[];
+    const active = rows.filter((row) => !row?.status || row.status === "registered");
+    registrations += active.length;
+    eventRevenueInr += active.filter((row) => row.paymentStatus === "paid").reduce((sum, row) => sum + (Number(row.amountInr) || 0), 0);
+    refundsPending += rows.filter((row) => row?.refundStatus === "requested").length;
+    checkedIn += active.filter((row) => row.attendance === "present").length;
+    if (event?.status === "draft") { drafts += 1; continue; }
+    const end = Date.parse(event?.endDatetime || "");
+    if (event?.status === "published" && Number.isFinite(end) && end > now) {
+      upcoming.push({ id, title: text(event.title, 160), startDatetime: event.startDatetime, timezone: event.timezone || "Asia/Kolkata", eventType: text(event.eventType, 20), registrations: active.length, capacity: event.capacity == null ? null : Number(event.capacity), refundsPending: rows.filter((row) => row?.refundStatus === "requested").length });
+    } else past += 1;
+  }
+  upcoming.sort((a, b) => Date.parse(a.startDatetime) - Date.parse(b.startDatetime));
+  const pendingVerifications = verificationRows.filter((row) => row?.status === "pending");
+  await writeAdminAudit(admin, "view", "overview", "all");
+  return {
+    generatedAt: now,
+    people: {
+      total: profileRows.length, newThisWeek: profileRows.filter((row) => createdAt(row) > week).length,
+      founders: profileRows.filter((row) => row?.isFounder === true).length, onboarded: profileRows.filter((row) => row?.onboardingComplete === true).length,
+    },
+    founders: {
+      verified: verificationRows.filter((row) => row?.status === "approved").length, pending: pendingVerifications.length,
+      rejected: verificationRows.filter((row) => row?.status === "rejected").length,
+      oldestPendingAt: pendingVerifications.reduce((min, row) => Math.min(min, Number(row.submittedAt) || now), now),
+    },
+    talent: {
+      listed: (Object.values(talent) as any[]).filter((row) => row?.listed === true && row?.moderation?.status !== "hidden").length,
+      hidden: (Object.values(talent) as any[]).filter((row) => row?.moderation?.status === "hidden").length,
+      editedSinceHidden: (Object.values(talent) as any[]).filter((row) => row?.moderation?.status === "hidden" && Number(row.moderation.editedAt) > Number(row.moderation.hiddenAt)).length,
+    },
+    earlyAccess: { paid: earlyPaid.length, started: earlyRows.length, revenueInr: earlyPaid.reduce((sum, row) => sum + (Number(row.amountInr) || 0), 0), newThisWeek: earlyPaid.filter((row) => Number(row.paidAt) > week).length },
+    events: { upcoming: upcoming.length, past, drafts, registrations, revenueInr: eventRevenueInr, refundsPending, checkedIn },
+    upcoming: upcoming.slice(0, 5),
+  };
 }
 
 async function adminListStartups(admin: { uid: string; email: string }) {
@@ -2063,6 +2611,17 @@ function httpsLink(value: unknown, hosts?: string[]) {
   return url.href;
 }
 
+// Accepts "@handle", "handle" or an instagram.com link; returns the bare handle.
+function instagramHandle(value: unknown) {
+  let raw = text(value, 200).trim();
+  if (!raw) return "";
+  const fromUrl = /^(?:https?:\/\/)?(?:www\.|m\.)?instagram\.com\/([^/?#]+)/i.exec(raw);
+  if (fromUrl) raw = fromUrl[1];
+  raw = raw.replace(/^@+/, "");
+  if (!/^[A-Za-z0-9._]{1,30}$/.test(raw) || /^\.|\.$|\.\./.test(raw)) throw new BackendError(400, "Enter your startup's Instagram handle, like @yourstartup.");
+  return raw.toLowerCase();
+}
+
 async function requireVerifiedFounder(ownerUid: string) {
   const record = ownerUid ? await read("mdiFounderVerifications/" + ownerUid) : null;
   if (record?.status !== "approved") throw new BackendError(403, "The founder must be verified by MDI before adding applicants to the team.");
@@ -2078,18 +2637,19 @@ async function submitFounderVerification(uid: string, data: any) {
   const role = text(data.role, 40);
   const websiteUrl = httpsLink(data.websiteUrl);
   const linkedinUrl = httpsLink(data.linkedinUrl, ["linkedin.com"]);
+  const instagram = instagramHandle(data.instagramHandle);
   const registrationId = text(data.registrationId, 40).toUpperCase();
   const note = text(data.note, 800);
   if (startupName.length < 2) throw new BackendError(400, "Enter your startup name.");
   if (!FOUNDER_ROLES.includes(role)) throw new BackendError(400, "Choose your founding role.");
-  if (!linkedinUrl) throw new BackendError(400, "Add your LinkedIn profile so MDI can confirm who you are.");
+  if (!instagram) throw new BackendError(400, "Add your startup's Instagram handle so MDI can confirm the startup is real.");
   if (registrationId && !/^[A-Z0-9-]{4,40}$/.test(registrationId)) throw new BackendError(400, "Use only letters, numbers, and hyphens in the registration number.");
   if (note.length < 40) throw new BackendError(400, "Tell MDI how you started the company in at least 40 characters.");
   if (data.attested !== true) throw new BackendError(400, "Confirm that the details are true and that you are a founder of this startup.");
   const now = Date.now();
   const record = {
     uid, username: text(profile.username, 20), displayName: text(profile.displayName, 80), email: text(profile.email, 254),
-    startupName, role, websiteUrl, linkedinUrl, registrationId, note,
+    startupName, role, websiteUrl, linkedinUrl, instagramHandle: instagram, instagramUrl: "https://www.instagram.com/" + instagram + "/", registrationId, note,
     status: "pending", submittedAt: now, updatedAt: now,
     attempts: (Number(existing?.attempts) || 0) + 1,
     previousDecision: existing?.status === "rejected" ? { reviewNote: text(existing.reviewNote, 500), reviewedAt: Number(existing.reviewedAt) || null } : null
@@ -2325,8 +2885,8 @@ async function registerMdiEvent(uid: string, data: any) {
   const event = await openEventForRegistration(id, uid);
   const plan = pickPlan(event, data.planId || eventPlans(event)[0].id);
   if (Number(plan.priceInr) > 0) throw new BackendError(402, "This ticket needs payment. Use the Pay button to continue.");
-  const registrant = readRegistrant(data, await lookupUser(uid));
-  const record = { ...registrant, planId: plan.id, planName: plan.name, amountInr: 0, paymentStatus: "free", status: "registered", attendance: "unknown", registeredAt: Date.now() };
+  const registrant = readRegistrant(data, isGuestKey(uid) ? null : await lookupUser(uid));
+  const record = { ...registrant, planId: plan.id, planName: plan.name, amountInr: 0, paymentStatus: "free", status: "registered", attendance: "unknown", ticketCode: makeTicketCode(), registeredAt: Date.now() };
   const count = await seatRegistrant(id, uid, event, record);
   const emailed = await sendRegistrationEmail(event, record);
   return { registered: true, count, emailed };
@@ -2537,6 +3097,181 @@ async function markMdiConversationRead(uid: string, data: any) {
   return { markedRead: true };
 }
 
+// ---------- Idea validation ----------
+// Every signed-in member gets IDEA_VALIDATION_DAILY_LIMIT free reviews per India day (default 1).
+// After that each review uses one paid credit. Credits are sold in packs (5 for ₹100).
+
+const IDEA_DEFAULT_DAILY_LIMIT = 1;
+const IDEA_CREDIT_PACK = { credits: 5, priceInr: 100 };
+
+function ideaDailyLimit() {
+  const configured = Number(envValue("IDEA_VALIDATION_DAILY_LIMIT"));
+  return Number.isFinite(configured) && configured >= 0 ? Math.floor(configured) : IDEA_DEFAULT_DAILY_LIMIT;
+}
+
+/** Today's date in India (UTC+5:30), so the free review resets at midnight IST. */
+function ideaDay() {
+  return new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+}
+
+async function ideaAllowance(uid: string) {
+  const [usage, credits] = await Promise.all([read("mdiIdeaValidationUsage/" + uid), read("mdiIdeaValidationCredits/" + uid)]);
+  const used = usage?.day === ideaDay() ? Number(usage.count) || 0 : 0;
+  return { freeRemainingToday: Math.max(0, ideaDailyLimit() - used), credits: Math.max(0, Number(credits?.balance) || 0) };
+}
+
+/** Reserve today's free review, else one credit. Returns how to give it back if the review fails. */
+async function reserveIdeaReview(uid: string): Promise<"free" | "credit"> {
+  const day = ideaDay();
+  const limit = ideaDailyLimit();
+  let freeUsed = false;
+  await transaction("mdiIdeaValidationUsage/" + uid, (current) => {
+    freeUsed = false;
+    const used = current?.day === day ? Number(current.count) || 0 : 0;
+    if (used >= limit) return undefined;
+    freeUsed = true;
+    return { day, count: used + 1, updatedAt: Date.now() };
+  });
+  if (freeUsed) return "free";
+  let creditUsed = false;
+  await transaction("mdiIdeaValidationCredits/" + uid, (current) => {
+    creditUsed = false;
+    const balance = Number(current?.balance) || 0;
+    if (balance < 1) return undefined;
+    creditUsed = true;
+    return { ...current, balance: balance - 1, updatedAt: Date.now() };
+  });
+  if (creditUsed) return "credit";
+  throw new BackendError(402, "You've used today's free review. Buy " + IDEA_CREDIT_PACK.credits + " reviews for ₹" + IDEA_CREDIT_PACK.priceInr + ", or come back tomorrow.");
+}
+
+async function releaseIdeaReview(uid: string, kind: "free" | "credit") {
+  if (kind === "free") {
+    const day = ideaDay();
+    await transaction("mdiIdeaValidationUsage/" + uid, (current) => (current?.day === day && Number(current.count) > 0 ? { ...current, count: Number(current.count) - 1 } : undefined));
+  } else {
+    await transaction("mdiIdeaValidationCredits/" + uid, (current) => ({ ...current, balance: (Number(current?.balance) || 0) + 1, updatedAt: Date.now() }));
+  }
+}
+
+/** Score a founder's idea with Gemini against the approved rubric and save the result. */
+async function evaluateMdiIdea(uid: string, data: any) {
+  const apiKey = envValue("GEMINI_API_KEY");
+  if (!apiKey) throw new BackendError(503, "Idea validation is not configured yet. Add the Gemini API key to Cloudflare Worker secrets.");
+  let input;
+  try {
+    input = normalizeIdeaInput(data);
+  } catch (error) {
+    if (error instanceof IdeaValidationError) throw new BackendError(error.status, error.message);
+    throw error;
+  }
+
+  // Reserve the review before calling the model; give it back if no review is produced.
+  const paidWith = await reserveIdeaReview(uid);
+  let evaluation;
+  let research: Awaited<ReturnType<typeof researchMarket>> | undefined;
+  try {
+    const ai = new GoogleGenAI({ apiKey });
+    const model = envValue("GEMINI_MODEL") || undefined;
+    // Market research never blocks a review: if search fails the review runs without it.
+    research = await researchMarket(ai, input, { model });
+    evaluation = await evaluateIdea(ai, input, { model, research });
+  } catch (error) {
+    await releaseIdeaReview(uid, paidWith).catch(() => undefined);
+    if (error instanceof IdeaValidationError) throw new BackendError(error.status, error.message);
+    throw error;
+  }
+
+  const id = crypto.randomUUID().replaceAll("-", "");
+  const record = {
+    id,
+    mode: research?.status === "done" ? "market-research" : "submission",
+    rubricVersion: IDEA_RUBRIC.version,
+    promptVersion: IDEA_PROMPT_VERSION,
+    model: evaluation.model,
+    paidWith,
+    input,
+    result: evaluation.result,
+    research,
+    usage: evaluation.usage,
+    createdAt: Date.now(),
+  };
+  // JSON round-trip drops undefined values, which Firebase rejects.
+  await write("mdiIdeaValidations/" + uid + "/" + id, JSON.parse(JSON.stringify(record)));
+  const { usage: _usage, ...publicRecord } = record;
+  return { ...publicRecord, ...(await ideaAllowance(uid)) };
+}
+
+/** The signed-in member's saved idea reviews (newest first), free reviews left today and paid credits. */
+async function listMdiIdeaValidations(uid: string) {
+  await settlePendingIdeaCreditOrders(uid).catch((error) => console.error("Idea credit settle failed:", error instanceof Error ? error.message : error));
+  const saved = (await read("mdiIdeaValidations/" + uid)) || {};
+  const reviews = Object.values(saved as Record<string, any>)
+    .map(({ usage: _usage, ...review }) => review)
+    .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0))
+    .slice(0, 50);
+  return { reviews, ...(await ideaAllowance(uid)), pack: IDEA_CREDIT_PACK };
+}
+
+/** Start a Razorpay order for one credit pack. */
+async function createMdiIdeaCreditOrder(uid: string) {
+  const amountPaise = IDEA_CREDIT_PACK.priceInr * 100;
+  const { keyId } = razorpayApiCredentials();
+  const order = await razorpayApi("/orders", "POST", {
+    amount: amountPaise, currency: "INR", receipt: ("mdi-idea-" + uid.slice(0, 10) + "-" + Date.now().toString(36)).slice(0, 40),
+    notes: { mdi_purpose: "idea_validation_credits", credits: String(IDEA_CREDIT_PACK.credits), firebase_uid: uid },
+  });
+  if (!order?.id) throw new BackendError(502, "Razorpay did not return an order for the review pack.");
+  const orderId = String(order.id);
+  const now = Date.now();
+  await write(`mdiIdeaCreditOrders/${uid}/${orderId}`, { uid, orderId, credits: IDEA_CREDIT_PACK.credits, amountPaise, currency: "INR", status: "awaiting_payment", createdAt: now, updatedAt: now });
+  const user = await lookupUser(uid).catch(() => null);
+  return { orderId, amount: amountPaise, currency: "INR", keyId, credits: IDEA_CREDIT_PACK.credits, prefill: { name: user?.displayName || "", email: user?.email || "" } };
+}
+
+/** Add the pack's credits once Razorpay reports a captured payment for this order. Safe to call repeatedly. */
+async function grantIdeaCredits(uid: string, orderId: string) {
+  const path = `mdiIdeaCreditOrders/${uid}/${orderId}`;
+  const record = await read(path);
+  if (!record || record.uid !== uid) throw new BackendError(403, "This payment does not match your account.");
+  if (record.status === "paid") return { granted: false, alreadyConfirmed: true };
+  // Trust only what Razorpay reports for this order, never the browser.
+  const payments = await razorpayApi("/orders/" + encodeURIComponent(orderId) + "/payments", "GET");
+  const items: any[] = Array.isArray(payments?.items) ? payments.items : [];
+  const captured = items.find((item) => item.status === "captured" && item.order_id === orderId && Number(item.amount) === Number(record.amountPaise) && item.currency === "INR");
+  if (!captured) {
+    if (items.some((item) => item.status === "authorized")) throw new BackendError(409, "Razorpay is still confirming your payment. Try again in a minute.");
+    throw new BackendError(402, "No completed payment was found for this pack yet.");
+  }
+  const claim = await transaction(path, (current) => current && current.status === "awaiting_payment" ? { ...current, status: "paid", paymentId: String(captured.id), paidAt: Date.now(), updatedAt: Date.now() } : undefined);
+  if (!claim.committed) return { granted: false, alreadyConfirmed: true };
+  await transaction("mdiIdeaValidationCredits/" + uid, (current) => ({ ...current, balance: (Number(current?.balance) || 0) + Number(record.credits), purchased: (Number(current?.purchased) || 0) + Number(record.credits), updatedAt: Date.now() }));
+  return { granted: true };
+}
+
+async function verifyMdiIdeaCreditPayment(uid: string, data: any) {
+  const orderId = text(data.orderId, 100);
+  if (!/^order_[A-Za-z0-9]+$/.test(orderId)) throw new BackendError(400, "This payment could not be found.");
+  const paymentId = text(data.paymentId, 100);
+  const signature = text(data.signature, 256).toLowerCase();
+  if (paymentId && signature) {
+    const { keySecret } = razorpayApiCredentials();
+    if (!constantTimeEqual(await hmacHex(keySecret, orderId + "|" + paymentId), signature)) throw new BackendError(400, "Razorpay could not verify this payment.");
+  }
+  const outcome = await grantIdeaCredits(uid, orderId);
+  return { ...outcome, ...(await ideaAllowance(uid)) };
+}
+
+/** Catch payments whose confirmation step never ran (closed tab, lost connection) in the last 2 days. */
+async function settlePendingIdeaCreditOrders(uid: string) {
+  const orders = (await read("mdiIdeaCreditOrders/" + uid)) || {};
+  const cutoff = Date.now() - 2 * 24 * 60 * 60 * 1000;
+  for (const order of Object.values(orders as Record<string, any>)) {
+    if (order?.status !== "awaiting_payment" || Number(order.createdAt) < cutoff) continue;
+    await grantIdeaCredits(uid, String(order.orderId)).catch(() => undefined);
+  }
+}
+
 async function dispatch(action: string, identity: { uid: string; claims?: Record<string, unknown> }, data: any) {
   switch (action) {
     case "claimMdiAdminAccess": return claimMdiAdminAccess(identity.uid, identity.claims || {});
@@ -2544,6 +3279,11 @@ async function dispatch(action: string, identity: { uid: string; claims?: Record
     case "adminSaveEvent": return adminSaveEvent(await requireMdiAdmin(identity), data, text(data.eventId, 128));
     case "adminEventAction": return adminEventAction(await requireMdiAdmin(identity, ["delete", "cancel", "broadcast", "refund_decision"].includes(text(data.operation, 20))), text(data.operation, 20), data);
     case "adminListStartups": return adminListStartups(await requireMdiAdmin(identity));
+    case "adminOverview": return adminOverview(await requireMdiAdmin(identity));
+    case "adminTalentAction": return adminTalentAction(await requireMdiAdmin(identity), data);
+    case "sendMdiTalentIntro": return sendTalentIntro(identity.uid, data);
+    case "listMdiTalentIntros": return listTalentIntros(identity.uid);
+    case "respondMdiTalentIntro": return respondTalentIntro(identity.uid, data);
     case "adminRemoveStartup": return adminRemoveStartup(await requireMdiAdmin(identity, true), data);
     case "adminRestoreStartup": return adminRestoreStartup(await requireMdiAdmin(identity, true), data);
     case "adminListAudit": return adminListAudit(await requireMdiAdmin(identity), data);
@@ -2573,10 +3313,16 @@ async function dispatch(action: string, identity: { uid: string; claims?: Record
     case "createMdiEventOrder": return createMdiEventOrder(identity.uid, data);
     case "verifyMdiEventPayment": return verifyMdiEventPayment(identity.uid, data);
     case "requestMdiEventRefund": return requestMdiEventRefund(identity.uid, data);
+    case "saveMdiTalentListing": return saveMdiTalentListing(identity.uid, data);
+    case "getMyTalentListing": return getMyTalentListing(identity.uid);
     case "listMyEventTickets": return listMyEventTickets(identity.uid);
     case "createMdiConversation": return createMdiConversation(identity.uid, data);
     case "sendMdiMessage": return sendMdiMessage(identity.uid, data);
     case "markMdiConversationRead": return markMdiConversationRead(identity.uid, data);
+    case "evaluateMdiIdea": return evaluateMdiIdea(identity.uid, data);
+    case "listMdiIdeaValidations": return listMdiIdeaValidations(identity.uid);
+    case "createMdiIdeaCreditOrder": return createMdiIdeaCreditOrder(identity.uid);
+    case "verifyMdiIdeaCreditPayment": return verifyMdiIdeaCreditPayment(identity.uid, data);
     default: throw new BackendError(404, "This MDI backend action is not available.");
   }
 }

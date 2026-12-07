@@ -344,3 +344,12 @@
   .mdi-tilt { transform: none !important; }
   .fc-chart-plot .fc-chart-svg, .fc-chart-dot, .fc-chart-dot.is-goal::after { animation: none; }
 }
+
+/* Journey timeline (desktop/tablet): the dots and their line sit on the section's top green line. */
+@media (min-width: 651px) {
+  .journey-track { padding-top: 0; }
+  .journey-step { display: flex; flex-direction: column; }
+  .journey-step .step-node { order: -1; margin: -6px 0 18px; }
+  .journey-step .step-index { margin-bottom: 14px; }
+  .journey-track::before, .journey-track::after { top: -1px; }
+}

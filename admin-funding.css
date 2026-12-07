@@ -1,0 +1,24 @@
+.funding-admin-notice{display:grid;gap:5px;margin:0 0 18px;padding:14px 16px;border:1px solid rgba(185,255,59,.2);border-radius:12px;background:rgba(185,255,59,.045)}
+.funding-admin-notice strong{color:#e8f4dd;font-size:12px}
+.funding-admin-notice span{color:var(--muted);font-size:11px;line-height:1.55}
+.funding-application-list{display:grid;gap:12px}
+.funding-application{padding:18px;border:1px solid var(--line);border-radius:14px;background:#10130f}
+.funding-application-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+.funding-app-founder{display:flex;align-items:center;gap:12px;min-width:0}
+.funding-app-avatar{display:grid;place-items:center;flex:none;width:42px;height:42px;border-radius:13px;background:rgba(185,255,59,.13);color:var(--lime);font-size:13px;font-weight:750}
+.funding-app-founder h3{margin:0;color:var(--text);font-size:16px;letter-spacing:-.035em}
+.funding-app-founder p{margin:5px 0 0;color:var(--muted);font-size:11px;overflow-wrap:anywhere}
+.funding-app-meta{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:7px}
+.funding-app-pill{padding:6px 9px;border:1px solid var(--line);border-radius:999px;color:#c3cfbb;font:9px 'DM Mono',monospace;text-transform:uppercase}
+.funding-app-pill.private{border-color:rgba(185,255,59,.23);color:var(--lime)}
+.funding-app-summary{display:flex;flex-wrap:wrap;gap:8px 18px;margin:15px 0 0;padding:12px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);color:var(--muted);font-size:11px}
+.funding-app-summary strong{color:var(--text);font-weight:650}
+.funding-app-toggle{display:flex;align-items:center;gap:8px;margin-top:14px;padding:0;border:0;background:transparent;color:var(--lime);font:650 11px/1.3 'DM Sans',sans-serif;cursor:pointer}
+.funding-app-toggle:focus-visible{outline:2px solid var(--lime);outline-offset:4px;border-radius:3px}
+.funding-app-details{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:14px}
+.funding-detail{min-width:0;padding:12px;border:1px solid rgba(226,239,215,.09);border-radius:10px;background:rgba(255,255,255,.018)}
+.funding-detail dt{margin-bottom:6px;color:var(--muted);font:9px 'DM Mono',monospace;text-transform:uppercase;letter-spacing:.08em}
+.funding-detail dd{margin:0;color:#e3eadf;font-size:11px;line-height:1.55;overflow-wrap:anywhere;white-space:pre-wrap}
+.funding-detail dd a{color:var(--lime);text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}
+.funding-admin-empty{padding:34px;text-align:center;border:1px dashed var(--line);border-radius:12px;color:var(--muted);font-size:12px;line-height:1.6}
+@media(max-width:650px){.funding-application{padding:14px}.funding-application-head{flex-direction:column}.funding-app-meta{justify-content:flex-start}.funding-app-details{grid-template-columns:1fr}.funding-app-summary{display:grid;grid-template-columns:1fr 1fr}}

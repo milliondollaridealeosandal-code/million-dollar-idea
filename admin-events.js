@@ -1,4 +1,4 @@
-import { firebaseConfigured, subscribeAuth, ensureMdiAdmin, mdiDataRequest, reauthenticateMdiAdmin, adminSignsInWithPassword, uploadAdminEventCover, startMdiAdminIdleTimeout } from './firebase-client.js?v=20261120-4';
+import { firebaseConfigured, subscribeAuth, ensureMdiAdmin, mdiDataRequest, reauthenticateMdiAdmin, adminSignsInWithPassword, uploadAdminEventCover, startMdiAdminIdleTimeout } from './firebase-client.js?v=20261122-2';
 
 const $ = selector => document.querySelector(selector);
 const list = $('#adminEventList');
@@ -56,7 +56,7 @@ function render() {
   list.innerHTML = events.map(e => {
     const live = e.status === 'published';
     const ended = Date.parse(e.endDatetime) <= Date.now();
-    return `<article class="admin-event-row"><div><strong>${esc(e.title)}</strong><small>${esc(modeLabel[e.eventType] || e.eventType)} · ${esc(e.category)}</small></div><div><small>DATE</small><span>${esc(fmt(e.startDatetime, e.timezone))}</span></div><div><small>PLANS</small><span class="plan-summary">${planSummary(e)}</span></div><div><small>REGISTERED</small><span>${esc(e.registrationCount)}${e.capacity ? ` / ${esc(e.capacity)}` : ''}</span></div><div class="admin-row-actions"><span class="status-pill status-${esc(e.status)}">${esc(e.status)}</span><a class="admin-action publish dash-link" href="admin-event-dashboard.html?id=${encodeURIComponent(e.id)}">Dashboard</a><button class="admin-action" data-edit="${esc(e.id)}">Edit</button><button class="admin-action" data-registrations="${esc(e.id)}">Registrants</button>${live || e.status === 'cancelled' ? `<button class="admin-action publish" data-broadcast="${esc(e.id)}">Email registrants</button>` : ''}${e.status === 'draft' ? `<button class="admin-action publish" data-publish="${esc(e.id)}">Publish</button><button class="admin-action" data-delete="${esc(e.id)}">Delete draft</button>` : ''}${live ? `<button class="admin-action danger-admin" data-cancel="${esc(e.id)}">Cancel event</button>${ended ? `<button class="admin-action" data-complete="${esc(e.id)}">Mark complete</button>` : ''}` : ''}</div><div class="admin-registrations" id="attendees-${esc(e.id)}" hidden></div></article>`;
+    return `<article class="admin-event-row"><div><strong>${esc(e.title)}</strong><small>${esc(modeLabel[e.eventType] || e.eventType)} · ${esc(e.category)}</small></div><div><small>DATE</small><span>${esc(fmt(e.startDatetime, e.timezone))}</span></div><div><small>PLANS</small><span class="plan-summary">${planSummary(e)}</span></div><div><small>REGISTERED</small><span>${esc(e.registrationCount)}${e.capacity ? ` / ${esc(e.capacity)}` : ''}</span></div><div class="admin-row-actions"><span class="status-pill status-${esc(e.status)}">${esc(e.status)}</span><a class="admin-action publish dash-link" href="admin-event-dashboard.html?id=${encodeURIComponent(e.id)}">Dashboard</a>${live ? `<a class="admin-action" href="admin-event-checkin.html?id=${encodeURIComponent(e.id)}">Check-in</a>` : ''}<button class="admin-action" data-edit="${esc(e.id)}">Edit</button><button class="admin-action" data-registrations="${esc(e.id)}">Registrants</button>${live || e.status === 'cancelled' ? `<button class="admin-action publish" data-broadcast="${esc(e.id)}">Email registrants</button>` : ''}${e.status === 'draft' ? `<button class="admin-action publish" data-publish="${esc(e.id)}">Publish</button><button class="admin-action" data-delete="${esc(e.id)}">Delete draft</button>` : ''}${live ? `<button class="admin-action danger-admin" data-cancel="${esc(e.id)}">Cancel event</button>${ended ? `<button class="admin-action" data-complete="${esc(e.id)}">Mark complete</button>` : ''}` : ''}</div><div class="admin-registrations" id="attendees-${esc(e.id)}" hidden></div></article>`;
   }).join('');
 }
 
@@ -108,6 +108,7 @@ function showEditor(event) {
       if (form.elements[key]) form.elements[key].value = event[key] ?? '';
     }
     form.elements.capacity.value = event.capacity ?? '';
+    form.elements.autoEmails.checked = event.autoEmails !== false;
     const start = localParts(event.startDatetime);
     form.elements.eventDate.value = start.date;
     form.elements.startTime.value = start.time;
@@ -129,6 +130,7 @@ function payload() {
   data.endDatetime = end.toISOString();
   data.registrationDeadline = data.registrationDeadline ? new Date(data.registrationDeadline).toISOString() : '';
   data.capacity = data.capacity ? Number(data.capacity) : null;
+  data.autoEmails = form.elements.autoEmails.checked;
   data.plans = readPlans();
   data.registrationUrl = '';
   return data;

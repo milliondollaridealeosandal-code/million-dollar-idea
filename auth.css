@@ -513,3 +513,34 @@ body.auth-page::after {
 .auth-glass .auth-switch{order:6;margin-top:18px}
 .auth-glass .auth-footnote{order:7}
 @media(max-width:760px){body.auth-page .auth-header .auth-site-nav{display:none}.header-link{white-space:nowrap}.header-link-lead{display:none}.header-link b{margin-left:0}}
+
+/* Login card polish (login page only) */
+[data-auth-mode="login"] .auth-glass {
+  border: 1px solid transparent;
+  border-radius: 28px;
+  background:
+    linear-gradient(180deg, rgba(23, 29, 22, .9), rgba(13, 17, 13, .94)) padding-box,
+    linear-gradient(160deg, rgba(185, 255, 63, .5), rgba(231, 241, 224, .14) 34%, rgba(231, 241, 224, .06) 70%, rgba(185, 255, 63, .18)) border-box;
+  box-shadow: 0 40px 90px -30px rgba(0, 0, 0, .85), 0 0 80px -20px rgba(185, 255, 63, .16), inset 0 1px rgba(255, 255, 255, .08);
+}
+[data-auth-mode="login"] .glass-highlight { top: -160px; right: -120px; width: 380px; height: 300px; background: rgba(185, 255, 75, .1); filter: blur(90px); }
+[data-auth-mode="login"] .auth-card-head .card-eyebrow {
+  display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px;
+  border: 1px solid rgba(185, 255, 63, .28); border-radius: 999px; background: rgba(185, 255, 63, .06);
+  color: #dff5b8; font-size: 11px; letter-spacing: .12em;
+}
+[data-auth-mode="login"] .auth-glass h2 { margin: 22px 0 10px; font-size: clamp(44px, 4.4vw, 58px); }
+[data-auth-mode="login"] .auth-intro { margin-bottom: 24px; color: #b5bfae; }
+[data-auth-mode="login"] .provider-stack { grid-template-columns: 1fr; }
+[data-auth-mode="login"] .provider-button {
+  min-height: 52px; border-radius: 14px; background: rgba(246, 250, 241, .06);
+  box-shadow: inset 0 1px rgba(255, 255, 255, .06);
+}
+[data-auth-mode="login"] .provider-button:hover { background: rgba(246, 250, 241, .1); border-color: rgba(185, 255, 75, .45); }
+[data-auth-mode="login"] .auth-divider { margin: 24px 0 20px; }
+[data-auth-mode="login"] .auth-divider small { color: #8f998a; letter-spacing: .14em; }
+[data-auth-mode="login"] .input-wrap { border-radius: 14px; }
+[data-auth-mode="login"] .input-wrap:focus-within { border-color: rgba(185, 255, 63, .6); box-shadow: 0 0 0 4px rgba(185, 255, 63, .1); }
+[data-auth-mode="login"] .auth-submit { min-height: 54px; border-radius: 14px; box-shadow: 0 14px 34px -12px rgba(185, 255, 63, .55); }
+[data-auth-mode="login"] .auth-switch { margin-top: 20px; }
+[data-auth-mode="login"] .auth-footnote { margin-top: 22px; padding-top: 18px; border-top: 1px solid rgba(230, 240, 224, .1); }

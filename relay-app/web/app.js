@@ -79,9 +79,10 @@ const relay = window.relay;
 
 // ───────────────────────── State ─────────────────────────
 
-const baseState = () => ({ name: "", onboardingDone: false, selectedAgents: null, profiles: {}, skills: {}, skillOverrides: {}, customSkills: [], workflowOverrides: {}, customWorkflows: [], activeWorkflow: "", projectPath: "", permission: "read", settings: { planner: "auto", reviewPlan: false, stepTimeoutMin: 30, allowDelegation: true, claudeModel: "claude-opus-5-5" }, accountsPrompted: false });
+const baseState = () => ({ name: "", onboardingDone: false, selectedAgents: null, profiles: {}, skills: {}, skillOverrides: {}, customSkills: [], workflowOverrides: {}, customWorkflows: [], activeWorkflow: "", projectPath: "", permission: "read", settings: { optimizer: { id: "relay" }, tokenSaver: true, planner: "auto", reviewPlan: false, stepTimeoutMin: 30, allowDelegation: true, claudeModel: "claude-opus-5-5" }, accountsPrompted: false });
 let state = baseState();
 let agents = [];
+let agentCheckFinished = false;
 let threadList = [];
 let currentThread = null;
 let mode = "research";
@@ -141,7 +142,14 @@ function setPage(next) {
   if (!$(`view-${next}`)) return;
   page = next;
   document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === `view-${next}`));
-  document.querySelectorAll(".nav-item").forEach(n => n.classList.toggle("active", n.dataset.page === next));
+  const sectionPage = next === "connections" || next === "skills" ? "settings" : next;
+  document.querySelectorAll(".nav-item").forEach(n => {
+    n.classList.toggle("active", n.dataset.page === sectionPage);
+    if (n.dataset.page === next) n.setAttribute("aria-current", "page");
+    else n.removeAttribute("aria-current");
+  });
+  $("toggle-task-setup").hidden = next !== "work";
+  setInspectorOpen(false, false);
   $("topbar-page").textContent = { work: "Home", workflows: "Workflows", skills: "Skills", connections: "Agents", settings: "Settings" }[next];
   if (next === "settings") renderSettings(document.querySelector("[data-settings-tab].active")?.dataset.settingsTab || "profile");
   if (next === "connections") renderAgentsPage();
@@ -150,9 +158,55 @@ function setPage(next) {
 function setMode(next) {
   if (!MODES[next]) return;
   mode = next;
-  document.querySelectorAll(".mode-tab").forEach(t => { const on = t.dataset.mode === next; t.classList.toggle("active", on); t.setAttribute("aria-selected", String(on)); });
+  document.querySelectorAll(".mode-tab").forEach(t => { const on = t.dataset.mode === next; t.classList.toggle("active", on); t.setAttribute("aria-selected", String(on)); t.tabIndex = on ? 0 : -1; });
   if (!currentThread) $("task-prompt").placeholder = MODES[next].placeholder;
   renderRoute();
+}
+
+// Task setup stays reachable on narrow windows, with keyboard and screen-reader state kept in sync.
+function setInspectorOpen(open, moveFocus = true) {
+  const narrow = window.matchMedia("(max-width: 820px)").matches;
+  const show = narrow && !!open;
+  $("view-work").classList.toggle("setup-open", show);
+  $("toggle-task-setup").setAttribute("aria-expanded", String(show));
+  $("task-inspector").inert = narrow && !show;
+  $("task-inspector").setAttribute("aria-hidden", String(narrow && !show));
+  const scrim = document.querySelector(".setup-scrim");
+  if (scrim) scrim.hidden = !show;
+  if (moveFocus && narrow) {
+    if (show) $("task-inspector").querySelector("button")?.focus();
+    else $("toggle-task-setup").focus();
+  }
+}
+const setupViewport = window.matchMedia("(max-width: 820px)");
+setupViewport.addEventListener("change", () => setInspectorOpen(false, false));
+setInspectorOpen(false, false);
+document.addEventListener("keydown", e => {
+  const tab = e.target.closest?.(".mode-tab");
+  if (tab && ["ArrowRight", "ArrowLeft", "Home", "End"].includes(e.key)) {
+    const tabs = [...document.querySelectorAll(".mode-tab")], i = tabs.indexOf(tab);
+    const next = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : (i + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+    e.preventDefault(); setMode(tabs[next].dataset.mode); tabs[next].focus();
+  }
+  if (e.key === "Escape" && $("view-work").classList.contains("setup-open") && $("modal-backdrop").hidden) { e.preventDefault(); setInspectorOpen(false); }
+});
+
+function renderHomeRoute() {
+  const box = $("home-route"); if (!box) return;
+  const route = routeAgents(), flow = allWorkflows().find(w => w.id === state.activeWorkflow);
+  if (!route.length) {
+    const message = !isNative ? "Open Relay.app to connect your agents."
+      : agentCheckFinished ? "Choose an available agent to start your next task."
+      : "Checking the agents on your Mac…";
+    const action = isNative && agentCheckFinished ? '<button class="text-link" data-page="connections">Open connected agents →</button>' : "";
+    box.innerHTML = `<div class="home-route-empty"><span>${message}</span>${action}</div>`;
+    return;
+  }
+  const steps = resolveSteps(flow?.steps || MODES[mode].fallback, route);
+  const usesPlanner = !flow && state.settings.planner !== "none";
+  const caption = flow ? esc(flow.title) : usesPlanner ? "Suggested handoff" : "Default handoff";
+  const description = flow ? `${steps.length} steps · saved workflow` : usesPlanner ? "Your brief shapes the final route" : "Based on your mode and selected agents";
+  box.innerHTML = `<div class="home-route-caption"><span>${caption}</span><small>${description}</small></div><ol class="home-route-chain">${steps.slice(0, 4).map(s => `<li><span class="handoff-mark" aria-hidden="true">${agentMark(s.agent)}</span><span><strong>${esc(s.role)}</strong><small>${esc(agentName(s.agent))}</small></span></li>`).join("")}</ol>${steps.length > 4 ? `<span class="home-route-more">+ ${steps.length - 4} more steps in this workflow</span>` : ""}`;
 }
 
 // ───────────────────────── Rendering: shell ─────────────────────────
@@ -163,7 +217,7 @@ function renderProfile() {
   $("profile-name").textContent = name || "Set up your profile";
   $("profile-avatar").textContent = initial;
   $("top-avatar").textContent = initial;
-  $("welcome-title").textContent = name ? `What would you like to build, ${name}?` : "What would you like to build?";
+  $("welcome-title").textContent = name ? `What would you like to make, ${name}?` : "What would you like to make?";
 }
 
 function renderStatus() {
@@ -177,6 +231,7 @@ function renderStatus() {
 }
 
 function renderRoute() {
+  renderHomeRoute();
   const runningStep = currentThread?.runs.flatMap(r => r.steps).find(s => ["running", "waiting"].includes(s.status));
   const route = routeAgents();
   const flow = allWorkflows().find(w => w.id === state.activeWorkflow);
@@ -205,9 +260,9 @@ function renderRoute() {
     const on = route.includes(a.id);
     return `<div class="agent-route-card ${on ? "selected" : ""}">
       <span class="agent-mark" data-agent="${a.id}">${agentMark(a.id)}</span>
-      <span class="agent-meta"><strong>${esc(a.name)}</strong><small>${runningStep?.agent === a.id ? runningStep.status === "waiting" ? "Waiting for handoff" : "Running" : a.canRun ? "Ready" : "Manual handoff"} · ${esc(roleFor(a.id))}</small></span>
+      <span class="agent-meta"><strong>${esc(a.name)}</strong><small>${esc(roleFor(a.id))}</small><span class="agent-availability ${runningStep?.agent === a.id ? "is-working" : ""}">${runningStep?.agent === a.id ? runningStep.status === "waiting" ? "Waiting for handoff" : "Working" : a.canRun ? "Ready on this Mac" : "Manual handoff"}</span></span>
       <button class="agent-tick" data-action="toggle-agent" data-id="${esc(a.id)}" aria-label="${on ? "Remove" : "Add"} ${esc(a.name)}" aria-pressed="${on}">${icon("check")}</button>
-      <button class="role-edit" data-action="edit-role" data-id="${esc(a.id)}">Edit role · ${esc(roleFor(a.id))} ↗</button>
+      <button class="role-edit" data-action="edit-role" data-id="${esc(a.id)}">Edit role ↗</button>
     </div>`;
   }).join("") : `<p class="usage-empty">Relay hasn't found a ready agent. Open Agents to see what to install.</p>`) +
     (hiddenApps ? `<button class="text-link add-apps" data-page="connections">+ Add a desktop app to the route (${hiddenApps} available)</button>` : "");
@@ -294,9 +349,11 @@ function nearBottom() { const s = $("conversation-stage"); return s.scrollHeight
 function scrollToBottom() { const s = $("conversation-stage"); s.scrollTop = s.scrollHeight; }
 
 function renderThread() {
+  $("view-work").classList.toggle("is-empty", !currentThread);
   const box = $("thread-messages");
   const welcome = $("welcome-scene");
   const hasThread = !!currentThread;
+  $("view-work").setAttribute("aria-labelledby", hasThread ? "work-title" : "welcome-title");
   welcome.style.display = hasThread ? "none" : "";
   box.classList.toggle("has-messages", hasThread);
   $("rename-thread").hidden = !hasThread;
@@ -323,7 +380,9 @@ function renderRun(run) {
   else if (run.status === "awaiting_approval") body = renderPlanEditor(run);
   else body = run.steps.map((s, i) => renderStep(run, s, i)).join("");
   const error = run.error && ["failed", "interrupted"].includes(run.status) && !run.steps.some(s => ["failed", "interrupted"].includes(s.status)) ? `<div class="step-error">${esc(run.error)}</div>` : "";
-  return `<article class="thread-message user-message"><div class="user-bubble">${esc(run.brief)}${uploadChips(run)}</div></article>
+  const opt = run.config?.optimization;
+  const chip = opt ? `<details class="optimization-chip"><summary>Optimized · ${tokenDifference(opt.originalTokens, opt.optimizedTokens)}</summary><div>${esc(opt.original)}</div></details>` : "";
+  return `<article class="thread-message user-message"><div class="user-bubble">${esc(run.brief)}${uploadChips(run)}${chip}</div></article>
     <article class="thread-message run-card" data-run="${esc(run.id)}">${head}${note}${body}${error}</article>`;
 }
 
@@ -357,7 +416,7 @@ function renderStep(run, step, i) {
     ${handedBy}<header class="step-head"><span class="step-index">${number}</span><span class="agent-mark small" data-agent="${step.agent}">${agentMark(step.agent)}</span>
       <span class="step-title"><strong>${esc(step.role)}</strong><small>${esc(agentName(step.agent))}${step.model ? ` · ${esc(step.model)}` : ""}${step.effort ? ` · ${esc(step.effort)} effort` : ""}${step.resumedSession ? " · continued session" : ""}${step.startedAt ? ` · ${esc(duration(step.startedAt, step.finishedAt))}` : ""}</small></span>
       <span class="step-status">${step.status === "running" ? '<i class="spinner"></i>' : ""}${esc(step.status === "done" && step.outcome === "blocked" ? "Blocked" : step.status === "done" && step.outcome === "needs_verification" ? "Needs attention" : STATUS_TEXT[step.status] || step.status)}</span></header>
-    <p class="step-instruction">${esc(step.instruction)}</p>${step.contextNote ? `<p class="context-note">${esc(step.contextNote)}</p>` : ""}${toolList}${content}${actions ? `<div class="step-actions">${actions}</div>` : ""}</section>`;
+    <p class="step-instruction">${esc(step.instruction)}</p>${step.contextNote ? `<p class="context-note">${esc(step.contextNote)}</p>` : ""}${step.deferredChars > 0 ? `<p class="context-note">Token saver · ≈${Math.round(step.deferredChars / 4).toLocaleString()} tokens of earlier results sent as a file</p>` : ""}${toolList}${content}${actions ? `<div class="step-actions">${actions}</div>` : ""}</section>`;
 }
 
 function agentOptions(selected, includeAuto = false, team = null) {
@@ -389,12 +448,14 @@ function renderPlanEditor(run) {
 
 function renderWorkflows() {
   const flows = allWorkflows();
-  $("workflow-cards").innerHTML = flows.map((f, i) => `<div class="workflow-card ${state.activeWorkflow === f.id ? "is-active" : ""}">
-    <span class="workflow-card-top"><span class="workflow-icon">${String(i + 1).padStart(2, "0")}</span><span class="workflow-status">${f.custom ? "CUSTOM" : state.workflowOverrides[f.id] ? "EDITED" : "TEMPLATE"}</span></span>
-    <strong>${esc(f.title)}</strong><p>${esc(f.desc || "")}</p>
-    <ol class="workflow-steps">${f.steps.map(s => `<li><b>${esc(s.role)}</b> · ${esc(s.agent === "auto" ? "best agent" : s.agent === "auto-2" ? "second agent" : agentName(s.agent))}</li>`).join("")}</ol>
-    <span class="workflow-card-footer"><button class="mini-button" data-action="edit-workflow" data-id="${esc(f.id)}">Edit</button><button class="mini-button primary" data-action="use-workflow" data-id="${esc(f.id)}">${state.activeWorkflow === f.id ? "In use ✓" : "Use for next task"}</button></span>
-  </div>`).join("");
+  const assignment = id => id === "auto" ? "Best available agent" : id === "auto-2" ? "A second agent" : agentName(id);
+  $("workflow-cards").innerHTML = flows.length ? flows.map(f => {
+    const selected = state.activeWorkflow === f.id;
+    return `<article class="workflow-card ${selected ? "is-active" : ""}"><header class="workflow-card-top"><span class="workflow-mode">${esc(MODES[f.mode]?.label || "Workflow")} <span>· ${f.steps.length} steps</span></span><span class="workflow-status">${selected ? "Selected for next task" : f.custom ? "Custom" : state.workflowOverrides[f.id] ? "Edited template" : "Template"}</span></header>
+    <h2>${esc(f.title)}</h2><p class="workflow-purpose">${esc(f.desc || "A saved sequence of agent handoffs.")}</p>
+    <ol class="workflow-sequence">${f.steps.map((s, i) => `<li><span class="sequence-number" aria-hidden="true">${i + 1}</span><div><strong>${esc(s.role)}</strong><small>${esc(assignment(s.agent))}</small><p>${esc(s.instruction)}</p></div></li>`).join("")}</ol>
+    <footer class="workflow-card-footer"><button class="mini-button" data-action="edit-workflow" data-id="${esc(f.id)}" aria-label="Edit ${esc(f.title)}">Edit workflow</button><button class="mini-button ${selected ? "" : "primary"}" data-action="use-workflow" data-id="${esc(f.id)}">${selected ? "Clear selection" : `Use workflow ${icon("arrow")}`}</button></footer></article>`;
+  }).join("") : `<div class="page-empty"><h2>Build your first workflow</h2><p>A workflow gives each step a role, an agent, and a clear instruction.</p><button class="primary-action" data-action="new-workflow">Create workflow</button></div>`;
   renderRecent();
 }
 
@@ -415,23 +476,25 @@ function renderSkills() {
 }
 
 function agentCard(a) {
-  const state_ = a.canRun ? (AUTH_TEXT[a.authState] || (a.ready ? "READY" : a.installed ? "SET UP" : "NOT INSTALLED")) : (a.installed ? "INSTALLED" : "NOT INSTALLED");
+  const state_ = !a.canRun ? a.installed ? a.runsViaReady && handoffAuto(a.id) ? "Automatic" : "Manual handoff" : "Not installed" : a.ready ? "Ready" : !a.installed ? "Not installed" : a.authState === "signed_out" ? "Sign in needed" : a.authState === "unknown" ? "Not verified" : "Needs attention";
   const inRoute = routeAgents().includes(a.id);
-  const hint = a.installHint ? `<div class="install-hint"><code>${esc(a.installHint)}</code><button class="plain-icon" data-action="copy-text" data-text="${esc(a.installHint)}" aria-label="Copy command">${icon("copy")}</button></div>` : "";
-  const buttons = [
-    a.ready ? `<button class="provider-connect ${inRoute ? "on" : ""}" data-action="toggle-agent" data-id="${esc(a.id)}">${inRoute ? "In your route ✓" : "Add to route"}</button>` : "",
-    a.ready && !a.canRun ? `<button class="provider-connect" data-action="open-app" data-app="${esc(a.id)}">Open</button>` : "",
-    !a.ready && a.setupAction ? `<button class="provider-connect" data-action="setup-agent" data-id="${esc(a.id)}">${esc(a.setupLabel || "Set up")}</button>` : "",
-    !a.ready && !a.setupAction && a.installURL ? `<button class="provider-connect" data-action="open-url" data-url="${esc(a.installURL)}">How to get it</button>` : "",
+  const hint = a.installHint ? `<div class="install-hint"><code>${esc(a.installHint)}</code><button class="plain-icon" data-action="copy-text" data-text="${esc(a.installHint)}" aria-label="Copy install command">${icon("copy")}</button></div>` : "";
+  const next = a.ready ? `<button class="provider-connect ${inRoute ? "on" : ""}" data-action="toggle-agent" data-id="${esc(a.id)}" aria-pressed="${inRoute}">${inRoute ? "In your team ✓" : "Add to team"}</button>` : a.setupAction ? `<button class="provider-connect action-next" data-action="setup-agent" data-id="${esc(a.id)}">${esc(a.setupLabel || "Set up")}</button>` : a.installURL ? `<button class="provider-connect action-next" data-action="open-url" data-url="${esc(a.installURL)}">How to connect</button>` : "";
+  const more = [
+    a.ready && !a.canRun ? `<button class="provider-connect" data-action="open-app" data-app="${esc(a.id)}">Open app</button>` : "",
     a.canRun && a.installed && a.access?.[state.permission]?.enforcement === "none" ? `<button class="provider-connect ${(state.grants || []).includes(a.id) ? "on" : ""}" data-action="toggle-grant" data-id="${esc(a.id)}" title="Relay can't limit this agent at the current access level">${(state.grants || []).includes(a.id) ? "Allowed without limits ✓" : "Allow without limits"}</button>` : "",
-    a.custom ? `<button class="provider-connect" data-action="edit-custom-agent" data-id="${esc(a.id)}">Edit</button>` : "",
+    !a.canRun && a.runsVia && a.runsViaReady ? `<button class="provider-connect ${handoffAuto(a.id) ? "on" : ""}" data-action="toggle-handoff-auto" data-id="${esc(a.id)}">${handoffAuto(a.id) ? "Automatic ✓" : "Copy and paste"}</button>` : "",
+    a.id === "manus" && a.ready ? `<button class="provider-connect" data-action="disconnect-manus">Disconnect</button>` : "",
+    a.custom ? `<button class="provider-connect" data-action="edit-custom-agent" data-id="${esc(a.id)}">Edit agent</button>` : "",
     a.installed && a.canRun && a.authState !== "signed_out" ? `<button class="provider-connect" data-action="test-agent" data-id="${esc(a.id)}" ${agentTests[a.id]?.running ? "disabled" : ""}>${agentTests[a.id]?.running ? "Testing…" : "Test connection"}</button>` : "",
-  ].join("");
+  ].filter(Boolean).join("");
   const test = agentTests[a.id];
-  const testLine = test && !test.running ? `<p class="agent-test ${test.ok ? "ok" : "bad"}">${test.ok ? `Answered in ${test.seconds.toFixed(1)}s${test.model ? ` · ${esc(test.model)}` : ""}` : esc(test.error || "No answer.")}</p>` : "";
-  return `<article class="provider-card ${a.ready ? "is-ready" : ""}"><div class="provider-card-top"><span class="provider-logo" data-agent="${a.id}">${agentMark(a.id)}</span><span class="provider-title"><strong>${esc(a.name)}</strong><small>${esc(a.maker)}${a.version ? ` · ${esc(a.version)}` : ""}</small></span><span class="provider-state state-${a.ready ? "ready" : a.installed ? "setup" : "missing"}">${state_}</span></div>
-    <p>${esc(a.detail)}</p>${a.account ? `<p class="agent-account">${esc(a.account)}</p>` : ""}${a.checkedAt ? `<p class="agent-checked">Checked ${esc(timeAgo(a.checkedAt))}</p>` : ""}${a.path && a.canRun ? `<p class="agent-path">${esc(shortPath(a.path))}</p>` : ""}${hint}${testLine}
-    <div class="provider-card-bottom"><span class="provider-capability">${a.canRun ? "RUNS IN RELAY" : "HANDOFF"}</span><span class="provider-buttons">${buttons}</span></div></article>`;
+  const testLine = test && !test.running ? `<p class="agent-test ${test.ok ? "ok" : "bad"}" role="status">${test.ok ? `Answered in ${Number(test.seconds).toFixed(1)}s${test.model ? ` · ${esc(test.model)}` : ""}` : esc(test.error || "No answer.")}</p>` : "";
+  const detail = `${a.runsViaNote ? `<p class="agent-via ${a.runsViaReady ? "ok" : ""}">${esc(a.runsViaReady && !handoffAuto(a.id) ? "Copy and paste (you switched automatic off)" : a.runsViaNote)}</p>` : ""}${a.checkedAt ? `<p class="agent-checked">Checked ${esc(timeAgo(a.checkedAt))}</p>` : ""}${a.version ? `<p>Version ${esc(a.version)}</p>` : ""}${a.path && a.canRun ? `<p class="agent-path">${esc(shortPath(a.path))}</p>` : ""}${hint}`;
+  return `<article class="provider-card ${a.ready ? "is-ready" : ""}" data-provider-id="${esc(a.id)}"><div class="provider-card-top"><span class="provider-logo" data-agent="${esc(a.id)}">${agentMark(a.id)}</span><span class="provider-title"><strong>${esc(a.name)}</strong><small>${esc(a.maker)} · ${a.canRun ? a.kind === "api" ? "Cloud agent" : a.kind === "local-server" || a.kind === "builtin" ? "Local model" : "Command-line agent" : "Desktop app"}</small></span><span class="provider-state state-${a.ready ? "ready" : a.installed ? "setup" : "missing"}">${state_}</span></div>
+    <p class="provider-description">${esc(a.detail)}</p>${a.account ? `<p class="agent-account">${esc(a.account)}</p>` : ""}${testLine}
+    <div class="provider-card-bottom"><span class="provider-capability">${a.canRun ? a.kind === "api" ? "Works in its cloud" : "Runs directly" : a.runsViaReady && handoffAuto(a.id) ? "Connected automatically" : "Copy and paste"}</span><span class="provider-buttons">${next}</span></div>
+    ${detail || more ? `<details class="agent-advanced"><summary>Connection details & actions</summary>${detail}<div class="provider-secondary-actions">${more}</div></details>` : ""}</article>`;
 }
 
 function customAgentForm(c) {
@@ -446,40 +509,62 @@ function customAgentForm(c) {
 }
 
 function renderAgentsPage() {
+  const expanded = new Set([...document.querySelectorAll(".provider-card")].filter(card => card.querySelector(".agent-advanced")?.open).map(card => card.dataset.providerId));
+  const focused = document.activeElement, focusedCard = focused?.closest?.(".provider-card");
+  const focusKey = focusedCard ? { provider: focusedCard.dataset.providerId, action: focused.dataset.action, id: focused.dataset.id, app: focused.dataset.app, summary: focused.tagName === "SUMMARY" } : null;
   const runnable = sortAgents(agents.filter(a => a.canRun));
   const apps = sortAgents(agents.filter(a => !a.canRun));
   $("provider-grid").innerHTML = runnable.map(agentCard).join("") || `<p class="empty-list">Checking…</p>`;
   $("app-grid").innerHTML = apps.map(agentCard).join("");
+  for (const card of document.querySelectorAll(".provider-card")) {
+    const details = card.querySelector(".agent-advanced"); if (details && expanded.has(card.dataset.providerId)) details.open = true;
+    if (focusKey?.provider === card.dataset.providerId) {
+      const next = focusKey.summary ? card.querySelector("summary") : [...card.querySelectorAll("button")].find(b => b.dataset.action === focusKey.action && b.dataset.id === focusKey.id && b.dataset.app === focusKey.app);
+      (next?.disabled ? card.querySelector("summary") : next)?.focus({ preventScroll: true });
+    }
+  }
   if (!document.getElementById("add-any-agent")) {
     $("provider-grid").insertAdjacentHTML("afterend", `<div class="add-agent-row"><button class="outline-button" id="add-any-agent" data-action="add-custom-agent">+ Add any AI</button><span>Any command-line agent, or any local model server that speaks the OpenAI API (LM Studio, Jan, llama.cpp…).</span><button class="outline-button" id="connect-accounts" data-action="open-accounts">Connect accounts</button>${agents.some(a => ["codex", "gemini"].includes(a.id) && !a.installed) ? `<button class="outline-button" data-action="install-recommended">Install Codex + Gemini CLI</button>` : ""}</div>`);
   }
   $("provider-count").textContent = `${runnable.filter(a => a.ready).length} ready`;
+  $("team-summary").innerHTML = `<span><strong>${runnable.filter(a => a.ready).length}</strong> ready to run</span><span><strong>${runnable.filter(a => a.installed && !a.ready).length}</strong> need attention</span><span><strong>${apps.filter(a => a.installed).length}</strong> desktop apps available</span>`;
 }
 
 function renderSettings(section = "profile") {
-  document.querySelectorAll("[data-settings-tab]").forEach(b => b.classList.toggle("active", b.dataset.settingsTab === section));
-  const c = $("settings-content");
+  document.querySelectorAll("[data-settings-tab]").forEach(b => {
+    const active = b.dataset.settingsTab === section; b.classList.toggle("active", active);
+    if (active) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
+  });
+  const c = $("settings-content"); c.dataset.section = section;
   if (section === "profile") {
-    c.innerHTML = `<div class="settings-section"><h2>Your profile</h2><p>Used to personalise Relay. Stored only on this Mac.</p><label class="field-label" for="profile-name-input">Name<input id="profile-name-input" maxlength="60" placeholder="Your name" value="${esc(state.name)}" /></label><div class="save-row"><button class="primary-action" data-action="save-profile">Save profile</button><span class="save-status" id="profile-save-status"></span></div></div>`;
+    c.innerHTML = `<div class="settings-section"><div class="settings-section-heading"><h2>Your profile</h2><p>A familiar place for your work. These preferences stay on this Mac.</p></div>
+      <div class="settings-identity"><span class="settings-avatar" aria-hidden="true">${esc((state.name || "R").slice(0, 1).toUpperCase())}</span><div><strong>${esc(state.name || "Your workspace")}</strong><small>Personal workspace</small></div></div>
+      <section class="preference-group"><label class="preference-row" for="profile-name-input"><span><strong>Display name</strong><small>How Relay greets you on Home.</small></span><input id="profile-name-input" maxlength="60" placeholder="Your name" value="${esc(state.name)}" autocomplete="given-name" /></label></section>
+      <div class="settings-save-row"><span>Saved locally</span><div><span class="save-status" id="profile-save-status" role="status"></span><button class="primary-action" data-action="save-profile">Save profile</button></div></div></div>`;
   } else if (section === "agents") {
     const list = sortAgents(agents.filter(a => a.installed));
-    c.innerHTML = `<div class="settings-section"><h2>Agent roles</h2><p>Each agent's default role and standing instructions. They're added to every step that agent runs. Leave the model empty to use the agent's own default.</p>${list.map(a => `<div class="role-setting-row"><div><strong>${esc(a.name)} · ${esc(roleFor(a.id))}</strong><small>${esc(state.profiles[a.id]?.instructions || "No extra instructions")}${state.profiles[a.id]?.model ? ` · model ${esc(state.profiles[a.id].model)}` : ""}</small></div><button data-action="edit-role" data-id="${esc(a.id)}">Edit</button></div>`).join("") || "<p>No agents installed yet.</p>"}</div>`;
+    c.innerHTML = `<div class="settings-section"><div class="settings-section-heading"><h2>Agent roles</h2><p>Give each agent a clear job. Its role and standing instructions are included whenever it runs.</p></div><div class="preference-group roles-group">${list.map(a => `<div class="role-setting-row"><span class="settings-agent-mark" aria-hidden="true">${agentMark(a.id)}</span><div><strong>${esc(a.name)}</strong><span class="role-label">${esc(roleFor(a.id))}</span><small>${esc(state.profiles[a.id]?.instructions || "No standing instructions yet.")}</small>${state.profiles[a.id]?.model ? `<small>Model · ${esc(state.profiles[a.id].model)}</small>` : ""}</div><button data-action="edit-role" data-id="${esc(a.id)}" aria-label="Edit ${esc(a.name)} role">Edit role</button></div>`).join("") || '<div class="page-empty"><h3>Connect your first agent</h3><p>Once a tool is installed, give it a role here.</p><button class="outline-button" data-page="connections">Connected agents</button></div>'}</div><p class="settings-bottom-note">Leave a model blank to use the agent's own default.</p></div>`;
   } else if (section === "runs") {
     const s = state.settings;
-    const plannerOptions = [`<option value="auto" ${s.planner === "auto" ? "selected" : ""}>Automatic (best ready agent)</option>`, `<option value="none" ${s.planner === "none" ? "selected" : ""}>Don't plan, use the mode's default route</option>`, ...readyRunnable().map(a => `<option value="${esc(a.id)}" ${s.planner === a.id ? "selected" : ""}>${esc(a.name)}</option>`),
-      // Keep a chosen planner that isn't available right now, so saving another setting doesn't silently replace it.
-      ...(!["auto", "none"].includes(s.planner) && !readyRunnable().some(a => a.id === s.planner) ? [`<option value="${esc(s.planner)}" selected>${esc(agentName(s.planner))} (not available now — Relay uses Automatic until it is)</option>`] : [])].join("");
-    c.innerHTML = `<div class="settings-section"><h2>Planning</h2><p>Before a run, a planner agent splits the brief into steps. Planning uses a small amount of that agent's usage.</p>
-      <label class="field-label" for="planner-select">Planner<select id="planner-select">${plannerOptions}</select></label>
-      <label class="check-row"><input type="checkbox" id="review-plan" ${s.reviewPlan ? "checked" : ""}/> <span><strong>Let me review the plan first</strong><small>Relay shows the steps and waits for you to approve or edit them.</small></span></label>
-      <label class="check-row"><input type="checkbox" id="allow-delegation" ${s.allowDelegation !== false ? "checked" : ""}/> <span><strong>Let agents hand work to each other</strong><small>Claude Code and Codex can pass part of their step to another agent in your team (for example Claude Code asking Codex). Each handoff shows up as its own step.</small></span></label>
-      <label class="field-label" for="claude-model">Claude model<input id="claude-model" maxlength="60" spellcheck="false" value="${esc(s.claudeModel || "claude-opus-5-5")}" /><small>Used by Claude Code for planning and for every step, unless you set a model on its role.</small></label>
-      <label class="field-label" for="step-timeout">Stop a step after (minutes)<input id="step-timeout" type="number" min="2" max="240" value="${esc(s.stepTimeoutMin)}" /></label>
-      <div class="save-row"><button class="primary-action" data-action="save-run-settings">Save</button><span class="save-status" id="run-save-status"></span></div></div>`;
+    const plannerOptions = [`<option value="auto" ${s.planner === "auto" ? "selected" : ""}>Automatic (best ready agent)</option>`, `<option value="none" ${s.planner === "none" ? "selected" : ""}>Use the mode's default route</option>`, ...readyRunnable().map(a => `<option value="${esc(a.id)}" ${s.planner === a.id ? "selected" : ""}>${esc(a.name)}</option>`), ...(!["auto", "none"].includes(s.planner) && !readyRunnable().some(a => a.id === s.planner) ? [`<option value="${esc(s.planner)}" selected>${esc(agentName(s.planner))} (not available now — Relay uses Automatic until it is)</option>`] : [])].join("");
+    c.innerHTML = `<div class="settings-section"><div class="settings-section-heading"><h2>How tasks run</h2><p>Set the defaults for planning, handoffs, and agent execution.</p></div>
+      <section class="preference-group"><header><h3>Planning & handoffs</h3><p>Decide where you want to stay involved.</p></header>
+        <label class="preference-row" for="planner-select"><span><strong>Planner</strong><small>Chooses the steps before agents begin.</small></span><select id="planner-select">${plannerOptions}</select></label>
+        <label class="check-row setting-check"><input type="checkbox" role="switch" id="token-saver" ${s.tokenSaver !== false ? "checked" : ""}/><span><strong>Token saver</strong><small>Skips planning for simple tasks, sends long earlier results as files, asks agents to be concise.</small></span></label>
+        <label class="check-row setting-check"><input type="checkbox" id="review-plan" ${s.reviewPlan ? "checked" : ""}/><span><strong>Review the plan first</strong><small>Approve or edit the steps before the work starts.</small></span></label>
+        <label class="check-row setting-check"><input type="checkbox" id="allow-delegation" ${s.allowDelegation !== false ? "checked" : ""}/><span><strong>Let agents hand work to each other</strong><small>Claude Code and Codex can ask another selected agent for help. Each handoff remains visible in the thread.</small></span></label>
+      </section>
+      <section class="preference-group"><header><h3>Execution defaults</h3><p>Individual agent roles can override the model.</p></header>
+        <label class="preference-row" for="claude-model"><span><strong>Claude model</strong><small>Used for planning and Claude Code steps.</small></span><input id="claude-model" maxlength="60" spellcheck="false" value="${esc(s.claudeModel || "claude-opus-5-5")}" /></label>
+        <label class="preference-row" for="step-timeout"><span><strong>Step time limit</strong><small>Stop a step after this many minutes.</small></span><input id="step-timeout" type="number" min="2" max="240" value="${esc(s.stepTimeoutMin)}" /></label>
+      </section>
+      <fieldset class="preference-group optimizer-setting"><legend>Prompt optimizer</legend><p>Choose which provider rewrites a draft when you press Optimize.</p><div class="optimizer-options"></div></fieldset>
+      <div class="settings-save-row"><span>Applies to future tasks</span><div><span class="save-status" id="run-save-status" role="status"></span><button class="primary-action" data-action="save-run-settings">Save preferences</button></div></div></div>`;
+    refreshOptimizerChoices();
   } else {
-    c.innerHTML = `<div class="settings-section"><h2>Your data</h2><p>Threads, workflows, skills and settings are saved only on this Mac. Agents send your briefs to their own providers under your own accounts, as they normally would.</p>
-      <div class="data-state">${icon("shield")}<span>Relay never reads or stores your logins, passwords or API keys. Each agent keeps its own sign-in.</span></div>
-      <div class="save-row"><button class="outline-button" data-action="open-data-folder">${icon("folder")} Show Relay's data folder</button><button class="outline-button danger" data-action="delete-all">${icon("trash")} Delete all Relay data</button></div></div>`;
+    c.innerHTML = `<div class="settings-section"><div class="settings-section-heading"><h2>Data & privacy</h2><p>Your task history and preferences live on this Mac. Agents use their own providers and accounts.</p></div>
+      <section class="preference-group"><header><h3>Local workspace</h3><p>Threads, workflows, skills, and settings are stored together.</p></header><div class="preference-row"><span><strong>Relay data folder</strong><small>Find your saved work and preferences.</small></span><button class="outline-button" data-action="open-data-folder">${icon("folder")} Show folder</button></div><div class="data-state">${icon("shield")}<span>Relay does not read or store your provider logins. Each agent keeps its own sign-in.</span></div></section>
+      <section class="preference-group danger-group"><div class="preference-row"><span><strong>Delete Relay data</strong><small>Remove saved tasks, workflows, skills, and settings. You will be asked to confirm.</small></span><button class="outline-button danger" data-action="delete-all">Delete data</button></div></section></div>`;
   }
 }
 
@@ -566,6 +651,7 @@ async function refreshAgents(showToast = false) {
   try {
     agents = await relay.call("detectAgents");
   } catch (err) { toast(`Couldn't check agents: ${err.message || err}`); }
+  agentCheckFinished = true;
   renderStatus(); renderRoute(); if (page === "connections") renderAgentsPage();
   if (showToast) toast(`${readyRunnable().length} agent${readyRunnable().length === 1 ? "" : "s"} ready.`);
 }
@@ -618,17 +704,9 @@ function newTask() {
   $("task-prompt").focus();
 }
 
-let submitting = false;
-async function runTask() {
-  if (submitting) return;
-  const input = $("task-prompt");
-  const brief = input.value.trim();
-  if (!brief) { input.focus(); toast("Describe the outcome first."); return; }
-  if (pendingUploads.some(u => u.uploading)) { toast("Wait for the files to finish attaching."); return; }
-  const route = routeAgents();
-  if (!route.length) { toast("No agents are ready. Open Agents to set one up."); setPage("connections"); return; }
+function taskParams(brief, route, uploads = []) {
   const flow = allWorkflows().find(w => w.id === state.activeWorkflow);
-  const params = {
+  return {
     threadId: currentThread?.id || null,
     mode, brief,
     projectPath: nextFolder() || null,
@@ -641,22 +719,61 @@ async function runTask() {
     workflow: flow ? { title: flow.title, steps: resolveSteps(flow.steps, route) } : null,
     fallbackPlan: resolveSteps(MODES[mode].fallback, route),
     stepTimeoutSeconds: Math.max(2, Number(state.settings.stepTimeoutMin) || 30) * 60,
+    tokenSaver: state.settings.tokenSaver !== false,
     allowDelegation: state.settings.allowDelegation !== false,
     claudeModel: state.settings.claudeModel || "claude-opus-5-5",
     unrestrictedGrants: state.grants || [],
-    uploads: pendingUploads.map(u => u.id),
+    uploads,
+    handoffVia: handoffVia(route),
   };
+}
+
+let submitting = false;
+async function runTask() {
+  if (submitting) return;
+  const input = $("task-prompt");
+  const brief = input.value.trim();
+  if (!brief) { input.focus(); toast("Describe the outcome first."); return; }
+  if (pendingUploads.some(u => u.uploading)) { toast("Wait for the files to finish attaching."); return; }
+  const route = routeAgents();
+  if (!route.length) { toast("No agents are ready. Open Agents to set one up."); setPage("connections"); return; }
+  const params = taskParams(brief, route, pendingUploads.map(u => u.id));
+  if (acceptedOptimization?.text === brief) params.optimization = acceptedOptimization.metadata;
+  clearOptimizerCard();
   const button = $("run-task");
   button.disabled = true;
   submitting = true;
   try {
     const { threadId } = await relay.call("startRun", params);
+    clearOptimizerCard();
+    acceptedOptimization = null;
     input.value = "";
     pendingUploads = []; renderAttachments();
     if (!currentThread || currentThread.id !== threadId) currentThread = await relay.call("getThread", { id: threadId });
     renderThread(); scrollToBottom(); refreshThreads();
   } catch (err) { toast(err.message || String(err)); }
   finally { button.disabled = false; submitting = false; }
+}
+
+// ───────────────────────── Desktop apps through accounts ─────────────────────────
+// ChatGPT and Claude app steps can run with Codex / Claude Code on the same account, Manus through its API,
+// Cardboard through its own agent tools. On by default where available; the app's card switches it off.
+function handoffAuto(id) { return (state.handoffAuto || {})[id] !== false; }
+function handoffVia(route) {
+  const out = {};
+  for (const id of route) {
+    const a = agents.find(x => x.id === id);
+    if (a && !a.canRun && a.runsVia && a.runsViaReady && handoffAuto(id)) out[id] = a.runsVia;
+  }
+  return out;
+}
+function manusForm() {
+  openModal({ title: "Connect Manus", subtitle: "Manus tasks then run from Relay through Manus's official API, on your Manus account.",
+    body: `<ol class="setup-steps"><li>Open <button class="link-button" data-action="open-url" data-url="https://manus.im/app#settings/developers">Manus → Settings → Developers</button> and choose <strong>Create API Key</strong>.</li><li>Copy the key (Manus shows it once) and paste it here.</li></ol>
+      <label class="field-label" for="manus-key">Manus API key<input id="manus-key" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your key" /></label>
+      <p class="field-help">Relay checks the key with Manus (no task is started), then keeps it only in your Mac's Keychain. Tasks Relay runs in Manus use your Manus credits. Disconnect any time; revoke the key in Manus to cut it off completely.</p>
+      <p class="field-help" id="manus-status" role="status"></p>`,
+    actions: `<button data-action="close-modal">Cancel</button><button class="primary" data-action="connect-manus">Connect</button>` });
 }
 
 // ───────────────────────── Attached files ─────────────────────────
@@ -713,45 +830,36 @@ async function loadPreviewTargets(threadId) {
   if (currentThread?.id === threadId) renderThread();
 }
 function changeAgents() { return readyRunnable().filter(a => ["claude", "codex", "gemini"].includes(a.id) || a.id.startsWith("custom:")); }
+const previewSubmitting = new Set();
 function renderComments() {
   const all = currentThread?.comments || [];
   if (!all.length) return "";
-  const open = all.filter(c => c.status === "open"), sent = all.filter(c => c.status === "sent");
-  const choices = changeAgents();
-  const preferred = choices.find(a => a.id === state.changeAgent) || choices[0];
-  return `<section class="comments-panel" id="comments-panel"><header><strong>Preview comments</strong><small>${open.length} open${sent.length ? ` · ${sent.length} sent` : ""}</small></header>
-    ${open.map(c => `<div class="comment-row"><div><p>${esc(c.note)}</p><small>${esc(c.element || c.selector)} · ${esc(c.page || "")} · ${esc(c.viewport)}${c.screenshot ? " · screenshot attached" : ""}</small></div><button class="plain-icon" data-action="delete-comment" data-id="${esc(c.id)}" aria-label="Delete comment">${icon("close")}</button></div>`).join("")}
-    ${open.length ? `<div class="comments-send"><label>Make the changes with <select id="change-agent">${choices.map(a => `<option value="${esc(a.id)}" ${a.id === preferred?.id ? "selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label><button class="mini-button primary" data-action="send-comments" ${choices.length ? "" : "disabled"}>Send ${open.length} change${open.length === 1 ? "" : "s"}</button></div>` : ""}
-    ${sent.length ? `<details class="comments-sent"><summary>Sent comments</summary>${sent.map(c => `<p>${esc(c.note)} <small>· ${esc(c.element || c.selector)}</small></p>`).join("")}</details>` : ""}</section>`;
+  const open = all.filter(c => c.status === "open"), applying = all.filter(c => c.status === "applying"), sent = all.filter(c => c.status === "sent");
+  const choices = changeAgents(), preferred = choices.find(a => a.id === state.changeAgent) || choices[0];
+  const targets = [...new Set(open.map(c => c.target))], threadId = currentThread.id;
+  return `<section class="comments-panel" id="comments-panel"><header><strong>Preview changes</strong><small>${open.length} queued${applying.length ? ` · ${applying.length} applying` : ""}${sent.length ? ` · ${sent.length} applied` : ""}</small></header>
+    ${[...open, ...applying].map(c => `<div class="comment-row"><div><p>${esc(c.note)}</p><small>${esc(c.element || c.selector)} · ${esc(c.page || "")} · ${esc(c.viewport)}${c.screenshot ? " · screenshot attached" : ""}</small>${c.status === "applying" ? '<small>Applying to source files…</small>' : ""}</div>${c.status === "open" ? `<span class="comment-actions"><button class="mini-button" data-action="edit-comment" data-thread="${esc(threadId)}" data-id="${esc(c.id)}">Edit</button><button class="plain-icon" data-action="delete-comment" data-thread="${esc(threadId)}" data-id="${esc(c.id)}" aria-label="Remove preview request">${icon("close")}</button></span>` : ""}</div>`).join("")}
+    ${open.length ? `<div class="comments-send">${targets.length > 1 ? `<label>Preview <select id="change-target">${targets.map(t => `<option value="${esc(t)}">${esc(t.split("/").pop() || t)}</option>`).join("")}</select></label>` : ""}<label>Agent <select id="change-agent">${choices.map(a => `<option value="${esc(a.id)}" ${a.id === preferred?.id ? "selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label><label>Access <select id="change-permission" aria-label="File access for preview changes"><option value="read">Read only</option><option value="edit">Edit files</option><option value="full">Run commands</option></select></label><button class="mini-button primary" data-action="send-comments" ${choices.length && !previewSubmitting.has(threadId) ? "" : "disabled"}>Apply queued changes</button></div><p class="preview-access-note">Choose file access explicitly. Changes use the preview's original task and source folder, regardless of the composer's next-run folder.</p>` : ""}
+    ${sent.length ? `<details class="comments-sent"><summary>Applied requests</summary>${sent.map(c => `<p>${esc(c.note)} <small>· ${esc(c.element || c.selector)}</small></p>`).join("")}</details>` : ""}</section>`;
 }
 async function sendComments() {
-  const open = (currentThread?.comments || []).filter(c => c.status === "open");
-  const agent = $("change-agent")?.value;
-  if (!open.length || !agent) return;
-  state.changeAgent = agent; persist();
-  const ids = open.map(c => c.id);
+  const threadId = currentThread?.id, agent = $("change-agent")?.value, permission = $("change-permission")?.value || "read";
+  const target = $("change-target")?.value || currentThread?.comments?.find(c => c.status === "open")?.target;
+  const ids = (currentThread?.comments || []).filter(c => c.status === "open" && c.target === target).map(c => c.id);
+  if (!threadId || !agent || !ids.length || previewSubmitting.has(threadId)) return;
+  if (permission === "read") { toast("Read only. Choose Edit files explicitly before applying changes."); return; }
+  state.changeAgent = agent; persist(); previewSubmitting.add(threadId);
+  const button = document.querySelector('[data-action="send-comments"]'); if (button) button.disabled = true;
   try {
-    const { brief, attachments } = await relay.call("commentsBrief", { threadId: currentThread.id, ids });
-    const permission = state.permission === "read" ? "edit" : state.permission;   // changes need file access
-    const params = {
-      threadId: currentThread.id, mode, brief, projectPath: nextFolder() || null, permission, reviewPlan: false, planner: "none",
-      readyAgents: [agent],
-      profiles: [{ id: agent, role: "Change maker", instructions: state.profiles[agent]?.instructions || "", model: state.profiles[agent]?.model || null, effort: state.profiles[agent]?.effort || null }],
-      skillsPrompt: skillsPrompt(), workflow: null,
-      fallbackPlan: [{ agent, role: "Change maker", instruction: "Make every numbered change in the brief to the files in the working folder, then list what you changed.", needs: ["files"] }],
-      stepTimeoutSeconds: Math.max(2, Number(state.settings.stepTimeoutMin) || 30) * 60,
-      allowDelegation: state.settings.allowDelegation !== false, claudeModel: state.settings.claudeModel || "claude-opus-5-5",
-      unrestrictedGrants: state.grants || [], attachments,
-    };
-    const { runId } = await relay.call("startRun", params);
-    await relay.call("markCommentsSent", { threadId: currentThread.id, ids, runId });
-    toast(`Sent ${ids.length} change${ids.length === 1 ? "" : "s"} to ${agentName(agent)}. The preview reloads when it's done.`);
+    await relay.call("applyPreviewChanges", { threadId, ids, agent, permission });
+    toast(`Applying ${ids.length} change${ids.length === 1 ? "" : "s"} to the preview's source files. Requests stay queued if changes fail.`);
   } catch (err) { toast(err.message || String(err)); }
+  finally { previewSubmitting.delete(threadId); if (currentThread?.id === threadId) renderThread(); }
 }
 function choosePreview() {
   const targets = previewTargets[currentThread.id] || [];
   if (targets.length === 1) return relay.call("openPreview", { threadId: currentThread.id, path: targets[0].path }).catch(err => toast(err.message || String(err)));
-  openModal({ title: "Preview", subtitle: "Opens in its own window. Click Comment there, then click anything to ask for a change.",
+  openModal({ title: "Preview", subtitle: "Opens in its own window. Choose Edit there, select an element, queue changes, then Apply them with a coding agent.",
     body: `${targets.map(t => `<button class="step-choice" data-action="preview-file" data-path="${esc(t.path)}"><span class="provider-logo">◧</span><span><strong>${esc(t.name)}</strong><small>${esc(shortPath(t.folder))}</small></span></button>`).join("")}
       <label class="field-label" for="preview-url">Or a local dev server<input id="preview-url" placeholder="http://localhost:3000" spellcheck="false" /></label>`,
     actions: `<button data-action="close-modal">Cancel</button><button class="primary" data-action="preview-url">Open address</button>` });
@@ -783,6 +891,8 @@ function clearDrafts(runId, stepId) { if (runId) delete planDrafts[runId]; if (s
 function findRun(runId) { return currentThread?.runs.find(r => r.id === runId); }
 
 const actions = {
+  "toggle-inspector": () => setInspectorOpen(!$("view-work").classList.contains("setup-open")),
+  "close-inspector": () => setInspectorOpen(false),
   "open-profile": () => { setPage("settings"); renderSettings("profile"); },
   "new-task": newTask,
   "help": showHelp,
@@ -884,6 +994,7 @@ const actions = {
     catch (err) { toast(err.message || String(err)); }
   },
   "setup-agent": async t => {
+    if (t.dataset.id === "manus") return manusForm();
     t.disabled = true;
     try { const r = await relay.call("setupAgent", { id: t.dataset.id }); toast(r.message); }
     catch (err) { toast(err.message || String(err)); }
@@ -891,7 +1002,7 @@ const actions = {
   },
   "test-agent": async t => {
     const id = t.dataset.id;
-    if (!confirm(`Test ${agentName(id)}? Relay sends one small real request ("Reply with exactly: Relay check OK"). It counts toward your ${agentName(id)} plan or API usage.`)) return;
+    if (!confirm(id === "manus" ? "Test Manus? Relay checks your API key with Manus. No task is started and no credits are used." : `Test ${agentName(id)}? Relay sends one small real request ("Reply with exactly: Relay check OK"). It counts toward your ${agentName(id)} plan or API usage.`)) return;
     agentTests[id] = { running: true }; renderAgentsPage();
     try { agentTests[id] = await relay.call("testAgent", { id }); }
     catch (err) { agentTests[id] = { ok: false, seconds: 0, error: err.message || String(err) }; }
@@ -910,7 +1021,14 @@ const actions = {
   },
   "preview-file": t => { closeModal(); relay.call("openPreview", { threadId: currentThread.id, path: t.dataset.path }).catch(err => toast(err.message || String(err))); },
   "preview-url": () => { const url = $("preview-url").value.trim(); closeModal(); relay.call("openPreview", { threadId: currentThread.id, url }).catch(err => toast(err.message || String(err))); },
-  "delete-comment": t => relay.call("deleteComment", { threadId: currentThread.id, id: t.dataset.id }).catch(err => toast(err.message || String(err))),
+  "edit-comment": t => {
+    const c = currentThread?.comments?.find(c => c.id === t.dataset.id && c.status === "open"); if (!c) return;
+    openModal({ title: "Edit preview request", subtitle: c.element || c.selector,
+      body: `<label class="field-label">What should change?<textarea id="preview-request-note" maxlength="2000" rows="5">${esc(c.note)}</textarea></label>`,
+      actions: `<button data-action="close-modal">Cancel</button><button class="primary" data-action="save-comment" data-thread="${esc(t.dataset.thread)}" data-id="${esc(c.id)}">Save request</button>` });
+  },
+  "save-comment": async t => { try { await relay.call("updateComment", { threadId: t.dataset.thread, id: t.dataset.id, note: $("preview-request-note").value }); closeModal(); } catch (err) { toast(err.message || String(err)); } },
+  "delete-comment": t => relay.call("deleteComment", { threadId: t.dataset.thread || currentThread.id, id: t.dataset.id }).catch(err => toast(err.message || String(err))),
   "send-comments": () => sendComments(),
   "retry-save": async () => { try { await relay.call("retrySave", { threadId: currentThread.id }); toast("Saved."); } catch (err) { toast(err.message || String(err)); } },
   "copy-thread": async () => { try { await relay.call("copyThreadJSON", { threadId: currentThread.id }); toast("The task's full history is on your clipboard."); } catch (err) { toast(err.message || String(err)); } },
@@ -929,6 +1047,22 @@ const actions = {
   "save-profile": () => { state.name = $("profile-name-input").value.trim(); persist(); renderProfile(); $("profile-save-status").textContent = "Saved."; },
   "save-onboarding": () => { const v = $("onboarding-name").value.trim(); if (!v) { toast("Enter a name to continue."); return; } state.name = v; state.onboardingDone = true; persist(); renderProfile(); closeModal(); openAccounts(); },
   "open-accounts": () => openAccounts(),
+  "toggle-handoff-auto": t => { state.handoffAuto = { ...(state.handoffAuto || {}), [t.dataset.id]: !handoffAuto(t.dataset.id) }; persist(); renderAgentsPage(); renderRoute(); },
+  "connect-manus": async t => {
+    const apiKey = $("manus-key").value;
+    t.disabled = true; $("manus-status").textContent = "Checking the key with Manus…";
+    try {
+      const r = await relay.call("connectManus", { apiKey });
+      $("manus-key").value = "";
+      closeModal(); toast(`Manus is connected${r.email ? ` · ${r.email}` : ""}.`);
+      await refreshAgents(); renderAgentsPage(); if (accountsOpen) loadAccounts();
+    } catch (err) { $("manus-status").textContent = err.message || String(err); }
+    finally { t.disabled = false; }
+  },
+  "disconnect-manus": async () => {
+    if (!confirm("Disconnect Manus? Relay deletes the API key from your Keychain. The key itself stays valid until you revoke it in Manus.")) return;
+    await relay.call("disconnectManus"); await refreshAgents(); renderAgentsPage(); toast("Manus is disconnected.");
+  },
   "toggle-grant": t => {
     const id = t.dataset.id, granted = (state.grants || []).includes(id);
     if (!granted && !confirm(`Let ${agentName(id)} run without limits? Relay can't restrict what it does: it runs with your Mac user's permissions, even at Read only.`)) return;
@@ -942,15 +1076,16 @@ const actions = {
     finally { t.disabled = false; }
   },
   "connect-account": async t => {
+    if (t.dataset.id === "manus") return manusForm();
     t.disabled = true;
     try { const r = await relay.call("connectAccount", { id: t.dataset.id }); toast(r.message); await loadAccounts(); }
     catch (err) { toast(err.message || String(err)); }
     finally { t.disabled = false; }
   },
   "refresh-accounts": async () => { await loadAccounts(); await refreshAgents(); renderAgentsPage(); },
-  "save-run-settings": () => { state.settings = { planner: $("planner-select").value, reviewPlan: $("review-plan").checked, stepTimeoutMin: Math.min(240, Math.max(2, Number($("step-timeout").value) || 30)), allowDelegation: $("allow-delegation").checked, claudeModel: $("claude-model").value.trim() || "claude-opus-5-5" }; persist(); renderRoute(); $("run-save-status").textContent = "Saved."; },
+  "save-run-settings": () => { state.settings = { ...state.settings, tokenSaver: $("token-saver").checked, planner: $("planner-select").value, reviewPlan: $("review-plan").checked, stepTimeoutMin: Math.min(240, Math.max(2, Number($("step-timeout").value) || 30)), allowDelegation: $("allow-delegation").checked, claudeModel: $("claude-model").value.trim() || "claude-opus-5-5" }; persist(); renderRoute(); $("run-save-status").textContent = "Saved."; },
   "open-data-folder": () => relay.call("openDataFolder"),
-  "delete-all": async () => { if (!confirm("Delete all of Relay's threads, workflows, skills and settings on this Mac? This can't be undone. Files agents made in your own folders aren't touched.")) return; await relay.call("deleteAllData"); state = baseState(); currentThread = null; renderAll(); refreshThreads(); toast("Relay's data was deleted."); },
+  "delete-all": async () => { if (!confirm("Delete all of Relay's threads, workflows, skills, settings, attached files and saved connections (including the Manus key in your Keychain) on this Mac? This can't be undone. Files agents made in your own folders aren't touched.")) return; await relay.call("deleteAllData"); state = baseState(); currentThread = null; renderAll(); refreshThreads(); toast("Relay's data was deleted."); },
 };
 
 function editRows(t, change) {
@@ -970,7 +1105,7 @@ document.addEventListener("click", event => {
   if (!target) return;
   if (target.dataset.page) { event.preventDefault(); setPage(target.dataset.page); return; }
   if (target.dataset.mode) { setMode(target.dataset.mode); return; }
-  if (target.dataset.prompt) { if (target.dataset.promptMode) setMode(target.dataset.promptMode); $("task-prompt").value = target.dataset.prompt; $("task-prompt").focus(); return; }
+  if (target.dataset.prompt) { resetOptimization(); if (target.dataset.promptMode) setMode(target.dataset.promptMode); $("task-prompt").value = target.dataset.prompt; $("task-prompt").focus(); return; }
   if (target.dataset.settingsTab) { renderSettings(target.dataset.settingsTab); return; }
   if (target.dataset.skillFilter) { skillFilter = target.dataset.skillFilter; document.querySelectorAll("[data-skill-filter]").forEach(b => b.classList.toggle("active", b === target)); renderSkills(); return; }
   const fn = actions[target.dataset.action];
@@ -1000,6 +1135,109 @@ function composerAction(source) {
   }
   runTask();
 }
+let choices = [], choiceError = "", optimizerRequest = 0, acceptedOptimization = null;
+const promptInput = $("task-prompt"), optimizerCard = $("optimizer-card"), optimizerMenu = $("optimizer-menu");
+const optimizerId = () => state.settings.optimizer?.id || "relay";
+const optimizerName = id => choices.find(c => c.id === id)?.name || id;
+
+function drawOptimizerChoices() {
+  document.querySelectorAll(".optimizer-options").forEach((box, index) => {
+    box.innerHTML = choices.map(c => `<label class="check-row"><input type="radio" name="optimizer-${index}" value="${esc(c.id)}" ${c.id === optimizerId() ? "checked" : ""} ${c.ready ? "" : "disabled"}><span><strong>${esc(c.name)}</strong><small>${esc(c.detail)}</small></span></label>`).join("") || esc(choiceError || "Loading optimizers…");
+  });
+  const selected = choices.find(c => c.id === optimizerId());
+  $("optimize").disabled = !optimizerCard.hidden || !selected?.ready;
+  $("optimize").title = selected ? `${selected.name} · ${selected.detail}` : choiceError || "Loading optimizers…";
+}
+async function refreshOptimizerChoices() {
+  try { choices = await relay.call("optimizerChoices"); choiceError = ""; }
+  catch (err) { choices = []; choiceError = err.message || String(err); }
+  drawOptimizerChoices();
+}
+optimizerMenu.addEventListener("toggle", () => { if (optimizerMenu.open) refreshOptimizerChoices(); });
+document.addEventListener("click", e => { if (!optimizerMenu.contains(e.target)) optimizerMenu.open = false; });
+optimizerMenu.addEventListener("keydown", e => {
+  if (e.key === "Escape") { optimizerMenu.open = false; optimizerMenu.querySelector("summary").focus(); }
+});
+document.addEventListener("change", e => {
+  if (!e.target.matches(".optimizer-options input")) return;
+  state.settings.optimizer = { id: e.target.value };
+  persist();
+  if (optimizerMenu.open) { optimizerMenu.open = false; optimizerMenu.querySelector("summary").focus(); }
+  drawOptimizerChoices();
+});
+
+function clearOptimizerCard() {
+  optimizerRequest++;
+  optimizerCard.hidden = true;
+  optimizerCard.replaceChildren();
+  $("optimize").disabled = !choices.find(c => c.id === optimizerId())?.ready;
+}
+function resetOptimization() { clearOptimizerCard(); acceptedOptimization = null; }
+promptInput.addEventListener("input", resetOptimization);
+
+function tokenDifference(before, after) {
+  return `≈${Math.abs(before - after).toLocaleString()} tokens ${after > before ? "longer" : "shorter"}`;
+}
+// Match PromptOptimizer.estimateTokens for user edits. Untouched rewrites use the bridge estimate.
+function editedTokens(text) {
+  const chunks = text.match(/\p{L}+|\p{Nd}+|\n|[^\s]/gu) || [];
+  return chunks.reduce((sum, chunk) => {
+    if (/^\p{L}/u.test(chunk)) return sum + Math.ceil([...chunk].reduce((n, c) => n + (c.codePointAt(0) < 128 ? 1 : 3), 0) / 6);
+    if (/^\p{Nd}/u.test(chunk)) return sum + Math.ceil([...chunk].length / 3);
+    return sum + 1;
+  }, 0);
+}
+
+$("optimize").addEventListener("click", async () => {
+  const prompt = promptInput.value, optimizer = optimizerId();
+  if (!prompt.trim()) { promptInput.focus(); toast("Describe the outcome first."); return; }
+  const request = ++optimizerRequest;
+  optimizerMenu.open = false;
+  optimizerCard.hidden = false;
+  $("optimize").disabled = true;
+  optimizerCard.innerHTML = `<span role="status">Optimizing with ${esc(optimizerName(optimizer))}… ${optimizer === "manus" ? "This can take a few minutes." : ""}</span> <button class="mini-button">Cancel</button>`;
+  function dismiss() { clearOptimizerCard(); promptInput.focus(); }
+  const cancel = optimizerCard.querySelector("button");
+  cancel.onclick = dismiss;
+  cancel.focus();
+  try {
+    const r = await relay.call("optimizePrompt", { prompt, optimizer });
+    if (request !== optimizerRequest) return;
+    const hadFocus = optimizerCard.contains(document.activeElement);
+    const note = optimizer === "relay" ? r.note?.replace(/^Free: no AI call\.\s*/, "") : r.note;
+    optimizerCard.innerHTML = `<strong>Original</strong><div class="optimizer-original">${esc(r.original)}</div>
+      <label class="field-label">Optimized<textarea id="optimizer-edit" rows="3"></textarea></label>
+      <div id="optimizer-stats"></div>
+      ${optimizer === "relay" ? "<div>Free · no AI call</div>" : ""}
+      ${note ? `<div>${esc(note)}</div>` : ""}
+      ${r.missing.length ? `<div class="optimizer-warning"><strong>Missing from rewrite</strong><ul>${r.missing.map(m => `<li>${esc(m)}</li>`).join("")}</ul></div>` : ""}
+      <div><button id="optimizer-use" class="mini-button">Use optimized</button> <button id="optimizer-keep" class="mini-button">Keep original</button></div>`;
+    const edit = $("optimizer-edit"), use = $("optimizer-use"), keep = $("optimizer-keep");
+    edit.value = r.optimized;
+    function counts() { return edit.value.trim() === r.optimized ? r.optimizedTokens : editedTokens(edit.value.trim()); }
+    function update() {
+      const after = counts(), delta = r.originalTokens - after;
+      const percent = edit.value === r.optimized ? r.savedPercent : Math.round(Math.abs(delta) * 100 / Math.max(1, r.originalTokens));
+      $("optimizer-stats").textContent = `≈${r.originalTokens} → ≈${after} tokens · ${percent}% ${delta < 0 ? "longer" : "shorter"} · by ${optimizerName(optimizer)} · ${(r.ms / 1000).toFixed(1)} s`;
+      use.disabled = !edit.value.trim();
+      const recommended = r.recommended && delta > 0;
+      use.classList.toggle("primary", recommended);
+      keep.classList.toggle("primary", !recommended);
+    }
+    update();
+    edit.oninput = update;
+    keep.onclick = dismiss;
+    use.onclick = () => {
+      promptInput.value = edit.value.trim();
+      acceptedOptimization = { text: promptInput.value, metadata: { original: r.original, optimizer: r.optimizer, originalTokens: r.originalTokens, optimizedTokens: counts() } };
+      dismiss();
+    };
+    if (hadFocus) edit.focus();
+  } catch (err) {
+    if (request === optimizerRequest) { dismiss(); toast(err.message || String(err)); }
+  }
+});
+
 $("run-task").addEventListener("click", () => composerAction("button"));
 // Drop files anywhere on the composer to attach them.
 const composerShell = document.querySelector(".composer-shell");
@@ -1139,7 +1377,7 @@ function renderAll() { renderProfile(); renderStatus(); renderComposer(); render
   setMode(mode);
   renderSystem(); refreshMetrics();
   setInterval(refreshMetrics, 5000);
-  await Promise.all([refreshAgents(), refreshThreads(), checkStorage()]);
+  await Promise.all([refreshAgents(), refreshThreads(), checkStorage(), refreshOptimizerChoices()]);
   if (!state.onboardingDone) {
     openModal({ title: "Welcome to Relay", subtitle: "Your AI agents, working as one team on your Mac.",
       body: `<p>Relay found <strong>${readyRunnable().length}</strong> agent${readyRunnable().length === 1 ? "" : "s"} ready to run${readyRunnable().length ? `: ${esc(readyRunnable().map(a => a.name).join(", "))}` : ""}. Nothing to pay, no API keys: each agent uses your own sign-in.</p><label class="field-label" for="onboarding-name">What should we call you?<input id="onboarding-name" maxlength="60" value="${esc(state.name)}" autocomplete="given-name" /></label>`,

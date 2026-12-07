@@ -527,12 +527,18 @@ if (preview) {
   const tabHighlight = preview.querySelector('.preview-tab-highlight');
   const moveTabHighlight = (tab = preview.querySelector('[data-preview-tab].is-selected')) => {
     if (!tab || !tabHighlight) return;
-    const tabsBounds = tab.parentElement.getBoundingClientRect();
-    const tabBounds = tab.getBoundingClientRect();
-    tabHighlight.style.width = `${tabBounds.width}px`;
-    tabHighlight.style.setProperty('--tab-offset', `${tabBounds.left - tabsBounds.left}px`);
+    // Layout sizes, not screen rects: the preview is tilted in 3D, which skews getBoundingClientRect.
+    tabHighlight.style.width = `${tab.offsetWidth}px`;
+    tabHighlight.style.setProperty('--tab-offset', `${tab.offsetLeft}px`);
   };
   moveTabHighlight();
+  previewTabs.forEach((tab) => {
+    tab.addEventListener('pointerenter', () => moveTabHighlight(tab));
+    tab.addEventListener('focus', () => moveTabHighlight(tab));
+  });
+  tabHighlight?.parentElement.addEventListener('pointerleave', () => moveTabHighlight());
+  tabHighlight?.parentElement.addEventListener('focusout', () => moveTabHighlight());
+  document.fonts?.ready.then(() => moveTabHighlight());
   previewTabs.forEach((tab) => {
     tab.addEventListener('click', () => {
       const view = tab.dataset.previewTab;
@@ -640,3 +646,5 @@ window.addEventListener('scroll', () => {
     scene.style.setProperty('--scroll-tilt', `${Math.min(scrollY * 0.012, 6)}deg`);
   }
 }, { passive: true });
+
+

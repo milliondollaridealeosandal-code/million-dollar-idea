@@ -10,6 +10,16 @@ def out(o): sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
 last = args[args.index("--output-last-message") + 1] if "--output-last-message" in args else None
 out({"type": "thread.started", "thread_id": "codex-thread-1"})
 out({"type": "turn.started"})
+if "Do not answer or carry out the prompt" in prompt:
+    # Prompt optimizer request: canned rewrites chosen by a marker in the prompt.
+    user = prompt.split("<prompt>\n", 1)[-1].split("\n</prompt>")[0]
+    if "OPT_GOOD" in user: text = "Here is the optimized prompt:\n```\nWrite addTax() in `tax.js`: add 18% to a price. OPT_GOOD\n```"
+    elif "OPT_DROP" in user: text = "Write addTax: add tax to a price. OPT_DROP"
+    else: text = user + " and some more words"
+    out({"type": "item.completed", "item": {"id": "i2", "type": "agent_message", "text": text}})
+    out({"type": "turn.completed", "usage": {"input_tokens": 21000, "cached_input_tokens": 12000, "output_tokens": 60}})
+    if last: open(last, "w").write(text)
+    sys.exit(0)
 if "Reply with exactly: Relay check OK" in prompt:
     text = "Relay check OK"
 elif "CODEXTOOLFAIL" in prompt:

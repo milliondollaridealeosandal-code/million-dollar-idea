@@ -4,22 +4,43 @@
   <script src="canonical-origin.js?v=20261029-1"></script>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#11120f">
   <meta name="robots" content="noindex,nofollow"><title>Event dashboard | MILLION DOLLAR IDEA</title>
-  <link rel="icon" type="image/svg+xml" href="/mdi-logo.svg">
-  <link rel="stylesheet" href="events.css?v=20261120-2"><link rel="stylesheet" href="admin-events.css?v=20261120-1"><link rel="stylesheet" href="site-theme.css?v=20261024-5"><link rel="stylesheet" href="admin-event-dashboard.css?v=20261120-1">
-  <script type="module" src="admin-event-dashboard.js?v=20261120-5"></script>
+  <link rel="icon" href="/favicon.ico" sizes="48x48" /><link rel="icon" type="image/svg+xml" href="/mdi-icon.svg" /><link rel="icon" type="image/png" sizes="96x96" href="/favicon-96.png" /><link rel="apple-touch-icon" href="/apple-touch-icon.png" /><link rel="manifest" href="/site.webmanifest" />
+  <link rel="stylesheet" href="events.css?v=20261122-1"><link rel="stylesheet" href="admin-events.css?v=20261120-1"><link rel="stylesheet" href="site-theme.css?v=20261024-5"><link rel="stylesheet" href="admin-event-dashboard.css?v=20261122-2">
+  <script type="module" src="admin-event-dashboard.js?v=20261122-2"></script>
 </head>
 <body><div class="events-shell">
-  <header class="events-nav"><a class="events-brand" href="index.html" aria-label="MDI home"><span class="brand-mark"><i></i><i></i><i></i></span><span>MILLION<br><b>DOLLAR IDEA</b></span></a><nav aria-label="Admin navigation"><a href="admin.html">Overview</a><a aria-current="page" href="admin-events.html">Events</a><a href="admin-startups.html">Startups</a><a href="admin-founders.html">Founders</a><a href="admin-audit.html">Audit log</a></nav><a id="adminAccount" class="events-account" href="login.html?next=admin-events.html">Sign in ↗</a></header>
+  <header class="events-nav"><a class="events-brand" href="index.html" aria-label="MDI home"><span class="brand-mark"><i></i><i></i><i></i></span><span>MILLION<br><b>DOLLAR IDEA</b></span></a><nav aria-label="Admin navigation"><a href="admin.html">Overview</a><a aria-current="page" href="admin-events.html">Events</a><a href="admin-startups.html">Startups</a><a href="admin-founders.html">Founders</a><a href="admin-talent.html">Talent</a><a href="admin-audit.html">Audit log</a></nav><a id="adminAccount" class="events-account" href="login.html?next=admin-events.html">Sign in ↗</a></header>
   <section class="admin-gate" id="adminGate" role="status" aria-live="polite">Checking MDI admin access…</section>
   <main id="adminContent" hidden>
     <a class="dash-back" href="admin-events.html">← All events</a>
     <section class="dash-head">
       <div><p class="kicker"><i></i> EVENT DASHBOARD</p><h1 id="dashTitle">Event</h1><p id="dashMeta" class="dash-meta"></p></div>
-      <div class="dash-head-actions"><button class="admin-action" id="dashRefresh" type="button">↻ Refresh</button><a class="admin-action" id="dashPublicLink" href="events.html" target="_blank" rel="noopener">View public page ↗</a></div>
+      <div class="dash-head-actions"><button class="admin-action" id="dashRefresh" type="button">↻ Refresh</button><a class="admin-action primary-admin" id="dashCheckinLink" href="admin-event-checkin.html">Check-in ↗</a><a class="admin-action" id="dashPublicLink" href="events.html" target="_blank" rel="noopener">View public page ↗</a></div>
     </section>
     <p id="dashStatus" class="dash-status" role="status" aria-live="polite">Loading numbers…</p>
 
     <section class="dash-kpis" id="dashKpis" aria-label="Key numbers"></section>
+
+    <section class="dash-card dash-message" aria-labelledby="messageTitle">
+      <div class="dash-card-head dash-card-head-row"><div><h2 id="messageTitle">Message everyone registered</h2><p id="messageCount">Sends one email to every registered person, plus an in-app notice for members.</p></div></div>
+      <form id="messageForm" class="dash-message-form" novalidate>
+        <fieldset class="preset-group"><legend>Start from</legend>
+          <label><input type="radio" name="preset" value="custom" checked><span>Blank message</span></label>
+          <label><input type="radio" name="preset" value="reminder"><span>Reminder</span></label>
+          <label><input type="radio" name="preset" value="date_change"><span>Date change</span></label>
+          <label><input type="radio" name="preset" value="time_change"><span>Time change</span></label>
+          <label><input type="radio" name="preset" value="cancelled"><span>Event cancelled</span></label>
+        </fieldset>
+        <div class="admin-form-grid">
+          <label class="wide">Subject<input name="subject" maxlength="150" required placeholder="Update: your event"></label>
+          <label class="wide">Message<textarea name="message" maxlength="2000" rows="6" required placeholder="Write your message to everyone who registered…"></textarea><small>Each email starts with “Hi &lt;their name&gt;,” and ends with this event's contact details. <span id="messageChars">0</span> / 2000</small></label>
+          <label class="wide consent-line" id="messageCancelWrap" hidden><input type="checkbox" name="alsoCancel" checked><span>Also mark this event as cancelled on the website</span></label>
+          <label class="wide" id="messagePasswordWrap" hidden>Re-enter your admin password<input name="password" type="password" autocomplete="current-password"></label>
+        </div>
+        <div class="admin-form-actions"><button class="primary-admin" type="submit" id="messageSend">Send to everyone</button><span id="messageStatus" class="admin-dialog-status" role="status" aria-live="polite"></span></div>
+      </form>
+      <details class="broadcast-history" id="messageHistory" hidden><summary>Messages sent</summary><ul id="messageHistoryList"></ul></details>
+    </section>
 
     <div class="dash-grid">
       <section class="dash-card" aria-labelledby="funnelTitle"><div class="dash-card-head"><h2 id="funnelTitle">From opening to paying</h2><p>How many people reached each step</p></div><div id="dashFunnel" class="dash-funnel"></div></section>
@@ -30,7 +51,7 @@
 
     <section class="dash-card" aria-labelledby="refundTitle"><div class="dash-card-head"><h2 id="refundTitle">Refund requests</h2><p>Approving sends the money back through Razorpay straight away. Declining keeps the ticket valid. The attendee is emailed either way.</p></div><div id="dashRefunds"></div></section>
 
-    <section class="dash-card" aria-labelledby="peopleTitle"><div class="dash-card-head dash-card-head-row"><div><h2 id="peopleTitle">Registered people</h2><p id="peopleCount"></p></div><div class="dash-people-tools"><input id="peopleSearch" type="search" placeholder="Search name, email, phone" aria-label="Search registered people"><select id="peopleFilter" aria-label="Filter by payment"><option value="all">Everyone</option><option value="paid">Paid</option><option value="free">Free</option><option value="refund">Refund requested</option></select><button class="admin-action" id="peopleExport" type="button">Export CSV</button></div></div><div id="dashPeople" class="table-scroll"></div></section>
+    <section class="dash-card" aria-labelledby="peopleTitle"><div class="dash-card-head dash-card-head-row"><div><h2 id="peopleTitle">Registered people</h2><p id="peopleCount"></p></div><div class="dash-people-tools"><input id="peopleSearch" type="search" placeholder="Search name, email, phone, code" aria-label="Search registered people"><select id="peopleFilter" aria-label="Filter by payment"><option value="all">Everyone</option><option value="paid">Paid</option><option value="free">Free</option><option value="refund">Refund requested</option><option value="present">Checked in</option><option value="absent">Not checked in</option></select><button class="admin-action" id="peopleExport" type="button">Export CSV</button></div></div><div id="dashPeople" class="table-scroll"></div></section>
 
     <p class="dash-footnote">Opens count each time someone opens this event's page or details. Unique visitors are counted per browser, and signed-in visitors per MDI account. Bots and repeat visits can make these approximate.</p>
   </main>

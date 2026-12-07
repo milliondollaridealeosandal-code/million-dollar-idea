@@ -14,7 +14,20 @@ Use the paperclip in the composer, or drag files onto it: images, videos, PDFs, 
 
 ## Preview and comment
 
-When a task builds a website, its run shows **Preview** (and HTML file cards show **Preview** too). It opens in its own window: click **Comment**, click any part of the page and say what should change. Comments collect on the task with a screenshot of the spot. **Send N changes** hands them to Claude Code or Codex as one follow-up that edits the same files, and the preview reloads when it's done. For apps with a dev server, open **Preview** and enter its local address (e.g. `http://localhost:3000`). Previewed pages never run inside Relay's own window.
+When a task builds a website, **Preview** opens it in a separate window. Switch **Browse → Edit**, select an element, describe the change, and **Add change**. The native panel lets you edit/remove queued requests, choose a connected coding agent and explicit file access, then **Apply** changes to the original task's source folder. The floating outline follows scroll/resize; Escape clears selection while keeping your draft. Short/narrow windows use a bottom panel. Browse restores normal page interaction, and **Open in browser** remains available.
+
+Applying runs the agent against source files; it does not pretend that temporary DOM changes are saved. The run and queue reservation are saved together, preventing duplicate Apply. Confirmed file changes mark requests applied and reload the preview. Failed, stopped, blocked, or unverified changes keep requests available for retry. Read-only access is never silently upgraded. Local dev-server previews are pinned to the task's recorded source folder when opened. The preview has no main Relay bridge or shared storage; its isolated selection channel accepts main-frame, bounded context only. Form values are omitted and form areas are not captured.
+
+## Desktop apps through your accounts
+
+App steps don't have to be copy and paste:
+- **ChatGPT:** steps run with Codex on the same ChatGPT account.
+- **Claude:** steps run with Claude Code on the same Claude account.
+- **Manus:** steps run through Manus's official API after you connect an API key. The key is kept in your Keychain, and tasks use your Manus credits.
+- **Cardboard:** steps run with Claude Code or Codex using Cardboard's own agent tools. Install them first in Cardboard via File › Install Agent Tools….
+- **Freebuff:** stays copy and paste.
+
+Each app's card shows **Automatic** or **Copy and paste**, and you can switch between them.
 
 ## Build and run
 
@@ -52,3 +65,7 @@ tests/check-runner.sh      # proves the runner fails on a failed assertion, cras
 ```
 
 This builds the app, starts it with a stand-in Claude Code CLI (`tests/fake-claude`) and a throwaway data folder, and drives the real UI through `tests/autotest.js`: planning, streaming, handoffs between steps, follow-ups with session resume (and the fallback when a session is gone or settings changed), plan review, errors, retry with earlier attempts kept, files written to a folder with spaces and accents, read-only enforcement flags, stop killing child processes, sign-in states (signed out, unreadable, API key, subscription), interrupted runs after a restart, any-AI agents and delegation. Screenshots land in `/tmp/relay-test/shots`. The test hooks only switch on when `RELAY_AUTOTEST` is set.
+
+## Voice mode
+
+Click the microphone beside Attach or press ⌘⇧V to talk. Choose **Answer with** to use Relay’s usual route or a ready agent. Relay sends each finished utterance to the same thread, reads a short reply aloud, then listens again. Use **Show in thread** to review a plan or read the full answer. **End** or Esc closes voice mode.

@@ -1,0 +1,30 @@
+/* MDI early-access pass: flat, no 3D. Shared by the home page and pre-register.html. */
+.mdi-coupon{position:relative;display:grid;gap:14px;padding:28px 28px 24px;border:1px solid rgba(185,255,59,.45);border-radius:26px;overflow:hidden;color:#eef2e8;
+  background:
+    radial-gradient(circle at 100% 0%,rgba(185,255,59,.28),transparent 46%),
+    radial-gradient(circle at 0% 100%,rgba(185,255,59,.10),transparent 50%),
+    repeating-linear-gradient(135deg,rgba(255,255,255,.025) 0 2px,transparent 2px 12px),
+    linear-gradient(160deg,#1d2618,#0d100b 70%);
+  box-shadow:0 30px 70px -36px rgba(0,0,0,.9),inset 0 1px rgba(255,255,255,.1)}
+.mdi-coupon::after{content:"";position:absolute;inset:-40% auto auto -30%;width:60%;height:180%;transform:rotate(18deg);background:linear-gradient(90deg,transparent,rgba(255,255,255,.07),transparent);animation:mdi-coupon-shine 6s ease-in-out infinite;pointer-events:none}
+.mdi-coupon-top{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.mdi-coupon-brand{display:flex;align-items:center;gap:9px;color:#d5ddcc;font:600 11px 'DM Mono',ui-monospace,monospace;letter-spacing:.16em}
+.mdi-coupon-brand i{width:9px;height:9px;border-radius:50%;background:#b9ff3b;box-shadow:0 0 14px rgba(185,255,59,.8)}
+.mdi-coupon-tag{padding:5px 10px;border:1px solid rgba(185,255,59,.5);border-radius:999px;color:#b9ff3b;font:700 10px 'DM Mono',ui-monospace,monospace;letter-spacing:.14em}
+.mdi-coupon-figure{display:flex;align-items:flex-start;gap:6px;margin-top:6px;line-height:.8}
+.mdi-coupon-figure b{font-size:clamp(110px,13vw,176px);font-weight:800;letter-spacing:-.08em;background:linear-gradient(180deg,#e9ffbf 0%,#b9ff3b 55%,#7fcc1d 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 10px 30px rgba(185,255,59,.25))}
+.mdi-coupon-figure span{display:grid;gap:8px;padding-top:.15em}
+.mdi-coupon-figure em{color:#b9ff3b;font-size:clamp(48px,5.4vw,72px);font-style:normal;font-weight:800;letter-spacing:-.04em;line-height:.8}
+.mdi-coupon-figure small{color:#eef2e8;font:800 clamp(22px,2.4vw,30px)/1 'DM Sans',system-ui,sans-serif;letter-spacing:.06em}
+.mdi-coupon-line{margin:-2px 0 0;color:#c9d2c1;font-size:16px}
+.mdi-coupon-perf{position:relative;display:flex;align-items:center;margin:6px -28px}
+.mdi-coupon-perf i{width:26px;height:26px;margin:0 -13px;border-radius:50%;background:#0b0d0a;border:1px solid rgba(185,255,59,.35)}
+.mdi-coupon-perf span{flex:1;border-top:2px dashed rgba(226,233,220,.22)}
+.mdi-coupon-list{display:grid;gap:10px;margin:0;padding:0;list-style:none}
+.mdi-coupon-list li{display:flex;gap:11px;align-items:center;color:#dfe6d8;font-size:15px}
+.mdi-coupon-list li span{display:grid;place-items:center;flex:none;width:22px;height:22px;border-radius:50%;background:rgba(185,255,59,.15);color:#b9ff3b;font-size:12px;font-weight:800}
+.mdi-coupon-foot{display:flex;align-items:baseline;gap:10px;margin-top:6px;padding:13px 16px;border-radius:14px;background:rgba(0,0,0,.3);color:#9fa998;font:600 10px 'DM Mono',ui-monospace,monospace;letter-spacing:.14em}
+.mdi-coupon-foot strong{color:#eef2e8;font:800 26px 'DM Sans',system-ui,sans-serif;letter-spacing:-.02em}
+@keyframes mdi-coupon-shine{0%,55%{transform:translateX(-60%) rotate(18deg)}100%{transform:translateX(320%) rotate(18deg)}}
+@media(max-width:560px){.mdi-coupon{padding:22px 20px 20px;border-radius:22px}.mdi-coupon-perf{margin:6px -20px}}
+@media(prefers-reduced-motion:reduce){.mdi-coupon::after{animation:none;display:none}}

@@ -240,12 +240,12 @@
     const average = projects.length ? Math.round(projects.reduce((total, project) => total + projectProgress(project), 0) / projects.length) : 0;
     $('.momentum-number').innerHTML = `${average}<span>%</span>`;
     $('.momentum-note').textContent = projects.length ? `From project progress and completed linked tasks across ${projects.length} ${projects.length === 1 ? 'project' : 'projects'}.` : 'Add a project to start tracking progress.';
-    const projectProgress = $('#momentumProjects');
-    if (projectProgress) {
-      projectProgress.innerHTML = projects.length
+    const momentumProjects = $('#momentumProjects');
+    if (momentumProjects) {
+      momentumProjects.innerHTML = projects.length
         ? projects.slice(0, 3).map(project => { const progress = projectProgress(project); return `<div class="momentum-project"><span title="${$name(project.title)}">${$name(project.title)}</span><b>${progress}%</b><i><em style="width:${progress}%"></em></i></div>`; }).join('')
         : '<p class="momentum-empty">No projects yet. Create one to see your progress here.</p>';
-      projectProgress.setAttribute('aria-label', projects.length ? `Progress across ${projects.length} projects` : 'No project progress recorded');
+      momentumProjects.setAttribute('aria-label', projects.length ? `Progress across ${projects.length} projects` : 'No project progress recorded');
     }
     const completedTasks = (state.tasks || []).filter(task => task.done).length;
     const taskCount = $('#momentumTasks');
@@ -914,6 +914,12 @@
       }
     }));
 
+    // Arriving from a Founder Connect talent card: prefill the username to invite.
+    const inviteParam = String(new URLSearchParams(location.search).get('invite') || '').replace(/^@+/, '').toLowerCase();
+    if (/^[a-z0-9_]{3,20}$/.test(inviteParam) && $('#teamInviteForm')?.elements.username && !$('#teamInviteForm').elements.username.value) {
+      $('#teamInviteForm').elements.username.value = inviteParam;
+      $('#teamInviteForm').elements.username.focus();
+    }
     $('#teamInviteForm')?.addEventListener('submit', async event => {
       event.preventDefault();
       const form = event.currentTarget;
@@ -1055,7 +1061,7 @@
   // Restore persisted UI state and connect dashboard actions.
   setWorkspaceLabels(); renderTasks(); renderSpaces(); renderDashboardMeeting(); renderLiveWorkspaceSummary(); renderFounderStageControl();
   const requestedView = new URLSearchParams(location.search).get('view');
-  const validViews = new Set(['Inbox', 'My work', 'Projects', 'Research', 'Network', 'Meetings', 'Funding', 'Launch', 'Company HQ', 'Product', 'Research room', 'Meeting room', 'Leadership', 'Settings']);
+  const validViews = new Set(['Inbox', 'Team', 'My work', 'Projects', 'Research', 'Network', 'Meetings', 'Funding', 'Launch', 'Company HQ', 'Product', 'Research room', 'Meeting room', 'Leadership', 'Settings']);
   if (validViews.has(requestedView)) navigate(requestedView);
   window.addEventListener('mdi-workspace-updated', () => {
     state = readState();
