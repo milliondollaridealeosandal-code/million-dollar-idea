@@ -146,6 +146,12 @@ export async function guestEventAction(action, data) {
 export const getMdiEarlyAccessStatus = () => callMdiBackend('getMdiEarlyAccessStatus');
 export const createMdiEarlyAccessOrder = details => callMdiBackend('createMdiEarlyAccessOrder', details);
 export const verifyMdiEarlyAccessPayment = details => callMdiBackend('verifyMdiEarlyAccessPayment', details);
+export const getMdiFundingApplication = () => callMdiBackend('getMdiFundingApplication');
+export const createMdiFundingApplicationOrder = details => callMdiBackend('createMdiFundingApplicationOrder', details);
+export const verifyMdiFundingApplicationPayment = details => callMdiBackend('verifyMdiFundingApplicationPayment', details);
+export const submitMdiFundingApplication = details => callMdiBackend('submitMdiFundingApplication', details);
+export const adminListFundingApplications = () => callMdiBackend('adminListFundingApplications');
+export const adminFundingApplicationAction = details => callMdiBackend('adminFundingApplicationAction', details);
 
 // Loads Razorpay Checkout on demand (no card data ever touches MDI code).
 export function loadRazorpayCheckout() {

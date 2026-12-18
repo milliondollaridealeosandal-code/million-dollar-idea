@@ -24,3 +24,6 @@
   .funding-band .funding-film{max-width:170px;grid-row:2}
   .funding-band,.funding-shell main>.funding-choice-card{margin-inline:2%}
 }
+
+.funding-cta{display:flex;flex-wrap:wrap;align-items:center;gap:16px;margin:22px 0 0}
+.funding-more{color:var(--lime);font:12px/1 ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase}

@@ -16,6 +16,7 @@
   <link rel="stylesheet" href="admin-funding.css">
   <link rel="stylesheet" href="site-theme.css?v=20261024-5">
   <script type="module" src="admin-funding.js"></script>
+  <script type="module" src="admin-funding-paid.js?v=20261218-1"></script>
 </head>
 <body>
   <div class="events-shell">
@@ -30,8 +31,13 @@
         <div><p class="kicker"><i></i> MDI ADMINISTRATION</p><h1>Funding<br><em>applications.</em></h1><p>Review the founder details and supporting information saved with each private funding draft.</p></div>
         <div class="event-stats"><span>PRIVATE DRAFTS</span><strong id="applicationCount">—</strong><small>saved by founders</small></div>
       </section>
+      <section class="admin-board" aria-labelledby="paidAppsTitle">
+        <div class="admin-board-head"><div><h2 id="paidAppsTitle">VC introduction applications (₹500)</h2><p id="paidStatus" role="status">Loading paid applications…</p></div><button class="close-admin" id="refreshPaid" type="button">Refresh</button></div>
+        <div class="funding-admin-notice"><strong>Paid applications</strong><span>Set a screening meet for each submitted application, then record the decision. The founder is emailed at each step. Selected: introduce them to matching VC firms. Not selected: their short profile goes to the VC firms in MDI's network (they agreed to this in the form).</span></div>
+        <div id="paidList" class="funding-application-list" aria-live="polite"></div>
+      </section>
       <section class="admin-board">
-        <div class="admin-board-head"><div><h2>Founder applications</h2><p id="adminStatus" role="status">Loading applications…</p></div><button class="close-admin" id="refreshApplications" type="button">Refresh</button></div>
+        <div class="admin-board-head"><div><h2>Founder drafts</h2><p id="adminStatus" role="status">Loading applications…</p></div><button class="close-admin" id="refreshApplications" type="button">Refresh</button></div>
         <div class="funding-admin-notice"><strong>Private funding data</strong><span>This view is restricted to MDI admin accounts. These are saved drafts; the funding page does not yet have a final submission or investor-sharing step.</span></div>
         <div id="applicationList" class="funding-application-list" aria-live="polite"></div>
       </section>

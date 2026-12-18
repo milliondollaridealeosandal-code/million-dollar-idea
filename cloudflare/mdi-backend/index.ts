@@ -458,6 +458,161 @@ async function getMdiEarlyAccessStatus(uid: string) {
   return { status: record.paymentStatus === "paid" ? "paid" : "pending", name: text(record.name, 100), email: text(record.email, 254), paidAt: Number(record.paidAt) || null, discountPercent: record.paymentStatus === "paid" ? Number(record.discountPercent) || 20 : 20 };
 }
 
+// ── Funding applications: ₹500 non-refundable fee → application form → screening meet → MDI decision ──
+// Records live at mdiFundingApplications/{uid}; database rules deny all client access, so only this Worker reads or writes them.
+const FUNDING_FEE_PAISE = 50000;
+const FUNDING_MONEY_RANGES = new Set(["under-5l", "5-10l", "10-25l", "25-50l", "50l-1cr", "1cr-plus"]);
+const FUNDING_SECTORS = new Set(["AI & data", "Software & SaaS", "Finance & fintech", "Healthcare & biotech", "Education & learning", "Consumer & retail", "Climate & energy", "Food & agriculture", "Media & entertainment", "Mobility & logistics", "Manufacturing & hardware", "Real estate & construction", "Professional services", "Other"]);
+const FUNDING_STAGES = new Set(["idea", "mvp", "early-revenue", "growing"]);
+const FUNDING_LINK = "https://milliondollaridea.online/funding-apply.html";
+
+function fundingHttpsUrl(value: unknown) {
+  const raw = text(value, 500);
+  if (!raw) return "";
+  try { const url = new URL(raw); return url.protocol === "https:" ? url.href : ""; } catch { return ""; }
+}
+
+function fundingPublicView(record: any) {
+  if (!record) return { status: "none" };
+  return {
+    status: text(record.status, 40) || "none",
+    founderName: text(record.founderName, 100), email: text(record.email, 254), startupName: text(record.startupName, 120),
+    paidAt: Number(record.paidAt) || null, submittedAt: Number(record.submittedAt) || null,
+    meetAt: Number(record.meetAt) || null, meetLink: text(record.meetLink, 500), decision: text(record.decision, 20) || null,
+    decisionNote: text(record.decisionNote, 1200), application: record.application || null,
+  };
+}
+
+async function createMdiFundingApplicationOrder(uid: string, data: any) {
+  const founderName = text(data.founderName, 100);
+  const email = text(data.email, 254).toLowerCase();
+  const phone = text(data.phone, 24);
+  const startupName = text(data.startupName, 120);
+  if (founderName.length < 2 || !/^\S+@\S+\.\S+$/.test(email) || !/^\+?[0-9 ().-]{8,24}$/.test(phone) || startupName.length < 2) {
+    throw new BackendError(400, "Enter your name, email, phone number and startup name.");
+  }
+  if (data.acceptFee !== true) throw new BackendError(400, "Confirm that the ₹500 application fee is non-refundable.");
+  const recordPath = "mdiFundingApplications/" + uid;
+  const existing = await read(recordPath);
+  if (existing && existing.status && existing.status !== "awaiting_payment") throw new BackendError(409, "You have already paid the application fee. Continue your application.");
+  const now = Date.now();
+  const { keyId } = razorpayApiCredentials();
+  const order = await razorpayApi("/orders", "POST", {
+    amount: FUNDING_FEE_PAISE, currency: "INR", receipt: "mdi-fund-" + uid.slice(0, 20),
+    notes: { mdi_purpose: "funding_application_fee", firebase_uid: uid },
+  });
+  if (!order?.id) throw new BackendError(502, "Razorpay did not return an order for the ₹500 application fee.");
+  await write(recordPath, {
+    uid, founderName, email, phone, startupName, amountPaise: FUNDING_FEE_PAISE, currency: "INR", feeRefundable: false,
+    status: "awaiting_payment", razorpayOrderId: String(order.id), createdAt: Number(existing?.createdAt || now), updatedAt: now,
+  });
+  return { orderId: String(order.id), amount: FUNDING_FEE_PAISE, currency: "INR", keyId, founderName, email };
+}
+
+async function verifyMdiFundingApplicationPayment(uid: string, data: any) {
+  const orderId = text(data.orderId, 100);
+  const paymentId = text(data.paymentId, 100);
+  const signature = text(data.signature, 256).toLowerCase();
+  const recordPath = "mdiFundingApplications/" + uid;
+  const record = await read(recordPath);
+  if (!record || record.uid !== uid || record.razorpayOrderId !== orderId || !paymentId) throw new BackendError(403, "This payment does not match your funding application.");
+  if (record.status !== "awaiting_payment") return fundingPublicView(record);
+  const { keySecret } = razorpayApiCredentials();
+  const expectedSignature = await hmacHex(keySecret, orderId + "|" + paymentId);
+  if (!constantTimeEqual(expectedSignature, signature)) throw new BackendError(400, "Razorpay could not verify this payment.");
+  const payment = await razorpayApi("/payments/" + encodeURIComponent(paymentId), "GET");
+  if (payment.order_id !== orderId || Number(payment.amount) !== FUNDING_FEE_PAISE || payment.currency !== "INR") throw new BackendError(400, "The payment details did not match the ₹500 application order.");
+  if (payment.status !== "captured") throw new BackendError(409, "Payment is still being confirmed. Refresh and retry shortly.");
+  const updated = { ...record, status: "form_pending", razorpayPaymentId: paymentId, paidAt: Date.now(), updatedAt: Date.now() };
+  await write(recordPath, updated);
+  await sendMdiEmail(record.email, "MDI funding: payment received, finish your application", `Hi ${record.founderName},\n\nYour ₹500 MDI funding application fee is confirmed (payment ID ${paymentId}). This fee is non-refundable.\n\nNext step: complete the application form for ${record.startupName}. Once you submit it, we'll email you a date and link for your screening meet.`, FUNDING_LINK, "Finish your application");
+  return fundingPublicView(updated);
+}
+
+async function submitMdiFundingApplication(uid: string, data: any) {
+  const recordPath = "mdiFundingApplications/" + uid;
+  const record = await read(recordPath);
+  if (!record || record.status === "awaiting_payment") throw new BackendError(402, "Pay the ₹500 application fee before submitting the form.");
+  if (record.status !== "form_pending") throw new BackendError(409, "Your application has already been submitted.");
+  const application = {
+    startupName: text(data.startupName, 120),
+    oneLiner: text(data.oneLiner, 160),
+    sector: text(data.sector, 60),
+    stage: text(data.stage, 30),
+    raiseRange: text(data.raiseRange, 20),
+    city: text(data.city, 80),
+    problem: text(data.problem, 800),
+    traction: text(data.traction, 800),
+    team: text(data.team, 800),
+    useOfFunds: text(data.useOfFunds, 800),
+    deckUrl: fundingHttpsUrl(data.deckUrl),
+    websiteUrl: fundingHttpsUrl(data.websiteUrl),
+  };
+  if (application.startupName.length < 2 || application.oneLiner.length < 10) throw new BackendError(400, "Add your startup name and a one-line description (at least 10 characters).");
+  if (!FUNDING_SECTORS.has(application.sector)) throw new BackendError(400, "Choose your startup's sector.");
+  if (!FUNDING_STAGES.has(application.stage)) throw new BackendError(400, "Choose your startup's stage.");
+  if (!FUNDING_MONEY_RANGES.has(application.raiseRange)) throw new BackendError(400, "Choose how much you are raising.");
+  if (application.problem.length < 30 || application.team.length < 20 || application.useOfFunds.length < 20) throw new BackendError(400, "Describe the problem, your team and how you'll use the funds.");
+  if (text(data.deckUrl, 500) && !application.deckUrl) throw new BackendError(400, "The pitch deck link must start with https://.");
+  if (text(data.websiteUrl, 500) && !application.websiteUrl) throw new BackendError(400, "The website link must start with https://.");
+  if (data.consentShare !== true) throw new BackendError(400, "Agree that MDI may share your startup profile with partner VC firms.");
+  const now = Date.now();
+  const updated = { ...record, application, consentShareWithVcs: true, consentAt: now, status: "awaiting_meet", submittedAt: now, updatedAt: now };
+  await write(recordPath, updated);
+  await sendMdiEmail(record.email, "MDI funding: application received", `Hi ${record.founderName},\n\nWe've received the funding application for ${application.startupName}.\n\nWe'll email you a date and video link for your screening meet. After the meet, we'll tell you whether your startup was selected for introductions to VC firms.`, FUNDING_LINK, "View your application");
+  return fundingPublicView(updated);
+}
+
+async function getMdiFundingApplication(uid: string) {
+  return fundingPublicView(await read("mdiFundingApplications/" + uid));
+}
+
+async function adminListFundingApplications(admin: { uid: string; email: string }) {
+  const records = await read("mdiFundingApplications") || {};
+  const applications = Object.entries(records)
+    .map(([id, record]: [string, any]) => ({ id, ...fundingPublicView(record), phone: text(record?.phone, 24), createdAt: Number(record?.createdAt) || 0 }))
+    .filter((item) => item.status !== "awaiting_payment")
+    .sort((a, b) => (b.submittedAt || b.paidAt || 0) - (a.submittedAt || a.paidAt || 0));
+  return { applications, viewer: admin.email };
+}
+
+async function adminFundingApplicationAction(admin: { uid: string; email: string }, data: any) {
+  const applicantUid = requireId(data.applicantUid, "applicant");
+  const operation = text(data.operation, 20);
+  const recordPath = "mdiFundingApplications/" + applicantUid;
+  const record = await read(recordPath);
+  if (!record) throw new BackendError(404, "Funding application not found.");
+  const now = Date.now();
+  if (operation === "schedule_meet") {
+    if (!["awaiting_meet", "meet_scheduled"].includes(record.status)) throw new BackendError(409, "Only submitted applications can be scheduled.");
+    const meetAt = Number(data.meetAt);
+    const meetLink = fundingHttpsUrl(data.meetLink);
+    if (!Number.isFinite(meetAt) || meetAt < now) throw new BackendError(400, "Choose a meet date and time in the future.");
+    if (!meetLink) throw new BackendError(400, "Add an https:// video call link for the meet.");
+    const updated = { ...record, status: "meet_scheduled", meetAt, meetLink, updatedAt: now };
+    await write(recordPath, updated);
+    await writeAdminAudit(admin, "funding_schedule_meet", "funding_application", applicantUid, { meetAt });
+    const when = new Intl.DateTimeFormat("en-IN", { dateStyle: "full", timeStyle: "short", timeZone: "Asia/Kolkata" }).format(new Date(meetAt));
+    await sendMdiEmail(record.email, "MDI funding: your screening meet is scheduled", `Hi ${record.founderName},\n\nYour screening meet for ${record.startupName} is on ${when} (India time).\n\nJoin here: ${meetLink}\n\nBring a short walkthrough of the problem, your traction and what you're raising.`, FUNDING_LINK, "View your application");
+    return fundingPublicView(updated);
+  }
+  if (operation === "decide") {
+    if (record.status !== "meet_scheduled") throw new BackendError(409, "Record a decision only after the meet is scheduled.");
+    const decision = text(data.decision, 20);
+    if (decision !== "selected" && decision !== "not_selected") throw new BackendError(400, "Choose selected or not selected.");
+    const decisionNote = text(data.decisionNote, 1200);
+    const updated = { ...record, status: "decided", decision, decisionNote, decidedAt: now, decidedBy: admin.uid, updatedAt: now };
+    await write(recordPath, updated);
+    await writeAdminAudit(admin, "funding_decision", "funding_application", applicantUid, { decision });
+    const body = decision === "selected"
+      ? `Hi ${record.founderName},\n\nGood news: ${record.startupName} has been selected. We'll introduce your startup to VC firms that match your sector, stage and raise, and we'll keep you posted on every introduction.${decisionNote ? "\n\nNotes from the meet: " + decisionNote : ""}`
+      : `Hi ${record.founderName},\n\nThank you for joining the screening meet. ${record.startupName} was not selected for direct introductions this time.\n\nAs promised when you applied, we'll still share a short profile of your startup with the VC firms in MDI's network, so it stays visible to them.${decisionNote ? "\n\nNotes from the meet: " + decisionNote : ""}`;
+    await sendMdiEmail(record.email, decision === "selected" ? "MDI funding: you've been selected" : "MDI funding: your application result", body, FUNDING_LINK, "View your application");
+    return fundingPublicView(updated);
+  }
+  throw new BackendError(400, "Unknown funding application action.");
+}
+
 async function hmacHex(secret: string, value: string) {
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(value));
@@ -3298,6 +3453,12 @@ async function dispatch(action: string, identity: { uid: string; claims?: Record
     case "createMdiEarlyAccessOrder": return createMdiEarlyAccessOrder(identity.uid, data);
     case "verifyMdiEarlyAccessPayment": return verifyMdiEarlyAccessPayment(identity.uid, data);
     case "getMdiEarlyAccessStatus": return getMdiEarlyAccessStatus(identity.uid);
+    case "createMdiFundingApplicationOrder": return createMdiFundingApplicationOrder(identity.uid, data);
+    case "verifyMdiFundingApplicationPayment": return verifyMdiFundingApplicationPayment(identity.uid, data);
+    case "submitMdiFundingApplication": return submitMdiFundingApplication(identity.uid, data);
+    case "getMdiFundingApplication": return getMdiFundingApplication(identity.uid);
+    case "adminListFundingApplications": return adminListFundingApplications(await requireMdiAdmin(identity));
+    case "adminFundingApplicationAction": return adminFundingApplicationAction(await requireMdiAdmin(identity, true), data);
     case "getMdiBillingStatus": return getMdiBillingStatus(identity.uid);
     case "cancelMdiRazorpaySubscription": return cancelMdiRazorpaySubscription(identity.uid);
     case "createMdiTeam": return createMdiTeam(identity.uid, data);
