@@ -2,11 +2,15 @@
   "routes": [
     {
       "path": "/",
-      "title": "MILLION DOLLAR IDEA | Startup Workspace & Founder Community"
+      "title": "Million Dollar Idea (MDI) | Startup Founder Community in India"
     },
     {
       "path": "/about.html",
       "title": "Meet the Team of Million Dollar Idea (MDI)"
+    },
+    {
+      "path": "/contact.html",
+      "title": "Contact MILLION DOLLAR IDEA | Founder Support"
     },
     {
       "path": "/dashboard.html",
@@ -14,11 +18,15 @@
     },
     {
       "path": "/events.html",
-      "title": "Events | MILLION DOLLAR IDEA"
+      "title": "Startup Events & Founder Meetups in India | MILLION DOLLAR IDEA"
     },
     {
       "path": "/founder-connect.html",
       "title": "Founder Connect | Find Startup Teammates \u2014 MDI"
+    },
+    {
+      "path": "/funding-apply.html",
+      "title": "Apply for VC Introductions | MDI Funding"
     },
     {
       "path": "/funding.html",
@@ -29,12 +37,28 @@
       "title": "Sign in | MILLION DOLLAR IDEA"
     },
     {
+      "path": "/my-tickets.html",
+      "title": "My tickets & refunds | MILLION DOLLAR IDEA"
+    },
+    {
       "path": "/onboarding.html",
       "title": "Set Up Your MDI Profile | MILLION DOLLAR IDEA"
     },
     {
+      "path": "/pre-register.html",
+      "title": "Get 20% Off MDI \u2014 Pre-register for \u20b92 | MILLION DOLLAR IDEA"
+    },
+    {
+      "path": "/privacy.html",
+      "title": "Privacy Policy | MILLION DOLLAR IDEA"
+    },
+    {
       "path": "/profile.html",
       "title": "My Profile | MILLION DOLLAR IDEA"
+    },
+    {
+      "path": "/refunds.html",
+      "title": "Refunds & Cancellations | MILLION DOLLAR IDEA"
     },
     {
       "path": "/resources.html",
@@ -49,8 +73,16 @@
       "title": "The Team of Million Dollar Idea | Meet MDI"
     },
     {
+      "path": "/terms.html",
+      "title": "Terms of Use | MILLION DOLLAR IDEA"
+    },
+    {
+      "path": "/workspace-design.html",
+      "title": "Workspace design preview \u00b7 MDI"
+    },
+    {
       "path": "/workspace.html",
-      "title": "Founder Workspace | MILLION DOLLAR IDEA"
+      "title": "Workspace is opening soon | MILLION DOLLAR IDEA"
     }
   ]
 }

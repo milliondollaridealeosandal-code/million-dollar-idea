@@ -15,6 +15,11 @@ function render(app) {
   const rows = [
     ['Founder', `${esc(app.founderName)} · ${esc(app.email)} · ${esc(app.phone)}`], ['One-liner', esc(a.oneLiner)], ['Sector / stage', `${esc(a.sector)} · ${esc(a.stage)}`],
     ['Raising', esc(RANGES[a.raiseRange] || a.raiseRange)], ['City', esc(a.city)], ['Problem', esc(a.problem)], ['Traction', esc(a.traction)], ['Team', esc(a.team)],
+    ['Solution', esc(a.solution)], ['Target customer', esc(a.customer)], ['Founder fit', esc(a.founderFit)],
+    ['Commitment', esc(a.commitment)], ['Registration', esc(a.companyStatus)], ['Ownership', esc(a.ownership)],
+    ['Market', esc(a.market)], ['Competitors', esc(a.competitors)], ['Business model', esc(a.businessModel)],
+    ['Key metrics', esc(a.metrics)], ['Prior funding', esc(a.priorFunding)], ['Milestones', esc(a.milestones)],
+    ['Product demo', safeLink(a.demoUrl)], ['Founder video', safeLink(a.founderVideoUrl)],
     ['Use of funds', esc(a.useOfFunds)], ['Deck', safeLink(a.deckUrl)], ['Website', safeLink(a.websiteUrl)], ['Paid', when(app.paidAt)], ['Submitted', when(app.submittedAt)], ['Meet', app.meetAt ? `${when(app.meetAt)} · ${safeLink(app.meetLink)}` : '—'],
   ].filter(([, v]) => v && v !== '—');
   const schedule = ['awaiting_meet', 'meet_scheduled'].includes(app.status) ? `

@@ -1,41 +1,83 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0b0d0a">
-  <meta name="robots" content="noindex,nofollow">
-  <title>Workspace is coming soon | MILLION DOLLAR IDEA</title>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#0b0c0a" />
+  <meta name="robots" content="noindex,nofollow" />
+  <title>Workspace is opening soon | MILLION DOLLAR IDEA</title>
+  <meta name="description" content="The MDI team workspace is opening soon: milestones, tasks, pages, team chat and meetings in one private place for your startup team." />
   <link rel="icon" href="/favicon.ico" sizes="48x48" /><link rel="icon" type="image/svg+xml" href="/mdi-icon.svg" /><link rel="icon" type="image/png" sizes="96x96" href="/favicon-96.png" /><link rel="apple-touch-icon" href="/apple-touch-icon.png" /><link rel="manifest" href="/site.webmanifest" />
   <!-- The workspace is switched off for now. The full app is kept in workspace-app/ and its data stays on the Pi. -->
-  <style>
-    :root{color-scheme:dark}
-    *{box-sizing:border-box}
-    body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:radial-gradient(circle at 30% 20%,rgba(185,255,59,.08),transparent 45%),#0b0d0a;color:#dce1d5;font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Arial,sans-serif}
-    main{width:min(560px,100%)}
-    .brand{display:inline-flex;align-items:center;gap:10px;color:#dce1d5;text-decoration:none;font-weight:700;font-size:12px;letter-spacing:.06em;line-height:1.1}
-    .brand b{color:#b9ff3b}
-    .brand img{width:28px;height:28px}
-    .code{margin:48px 0 6px;color:#b9ff3b;font:600 13px/1 ui-monospace,"DM Mono",Menlo,monospace;letter-spacing:.14em}
-    h1{margin:0 0 14px;font-size:clamp(34px,7vw,52px);line-height:1.04;letter-spacing:-.03em;color:#f2f5ee}
-    p{margin:0 0 28px;color:#b8c0b0;max-width:46ch}
-    nav{display:flex;flex-wrap:wrap;gap:10px}
-    nav a{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border:1px solid rgba(255,255,255,.16);border-radius:999px;color:#dce1d5;text-decoration:none;font-weight:600;font-size:14px}
-    nav a.primary{background:#b9ff3b;border-color:#b9ff3b;color:#11120f}
-    nav a:hover{border-color:#b9ff3b}
-    nav a:focus-visible,.brand:focus-visible{outline:2px solid #b9ff3b;outline-offset:3px}
-  </style>
+  <link rel="stylesheet" href="/styles.css?v=20261202-3" />
+  <link rel="stylesheet" href="/site-theme.css?v=20261220-4" />
+  <link rel="stylesheet" href="/system-pages.css?v=20261220-1" />
+  <script type="module" src="/mdi-access.js?v=20261123-3"></script>
 </head>
 <body>
-  <main>
-    <a class="brand" href="/"><img src="/mdi-logo.svg" alt="" width="28" height="28"><span>MILLION<br><b>DOLLAR IDEA</b></span></a>
-    <p class="code">WORKSPACE</p>
-    <h1>The workspace is coming soon.</h1>
-    <p>We’re getting the MDI workspace ready. In the meantime, find teammates on Founder Connect and meet founders at events.</p>
-    <nav aria-label="Where to go next">
-      <a class="primary" href="workspace-design.html">Preview the workspace ↗</a>
-      <a href="/">Home</a>
-      <a href="/founder-connect.html">Founder Connect</a>
-      <a href="/events.html">Events</a>
-    </nav>
-  </main>
+  <div class="page-shell">
+    <header class="site-nav">
+      <div class="nav-pill">
+        <a class="wordmark" href="/index.html" aria-label="MILLION DOLLAR IDEA home"><span class="wordmark-mark" aria-hidden="true"><span></span><span></span><span></span></span><span>MILLION<br /><em>DOLLAR IDEA</em></span></a>
+        <nav class="nav-links" aria-label="Primary navigation" data-mdi-navigation></nav>
+        <div class="nav-right"><a class="auth-nav-link" href="/login.html" data-guest-only>Sign in</a><button class="menu-button" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="siteMenu"><span></span><span></span></button></div>
+      </div>
+      <nav class="site-menu" id="siteMenu" aria-label="Main menu" data-mdi-navigation hidden></nav>
+    </header>
+    <main class="sys-main">
+      <section class="sys-hero" aria-labelledby="sys-title">
+        <div>
+          <p class="sys-eyebrow"><i></i> MDI WORKSPACE · OPENING SOON</p>
+          <h1 id="sys-title">One place for your<br /><em>whole startup team.</em></h1>
+          <p class="sys-lead">Milestones, tasks, pages, team chat and meetings, together in one private workspace. We're finishing it now. Until it opens, find your teammates on Founder Connect and meet founders at MDI events.</p>
+          <div class="sys-actions">
+            <a class="sys-btn primary" href="/workspace-design.html">Preview the workspace ↗</a>
+            <a class="sys-btn" href="/founder-connect.html">Find teammates</a>
+          </div>
+        </div>
+        <figure class="sys-window" aria-label="Illustrative preview of the MDI workspace with sample data">
+          <div class="sys-window-bar"><span><b>●</b> WORKSPACE PREVIEW</span><span>SAMPLE DATA</span></div>
+          <div class="sys-window-body">
+            <div class="sys-project"><div><small>PROJECT / 01</small><strong>Northstar launch</strong></div><span class="sys-pill">ON TRACK</span></div>
+            <div class="sys-progress" aria-hidden="true"><span></span></div>
+            <div class="sys-cols">
+              <div class="sys-panel"><h3>THIS WEEK</h3>
+                <div class="sys-task done"><i></i><span>Run 12 customer interviews</span><em>Research</em></div>
+                <div class="sys-task done"><i></i><span>Write the problem brief</span><em>Pages</em></div>
+                <div class="sys-task"><i></i><span>Ship the MVP sign-up flow</span><em>Build</em></div>
+                <div class="sys-task"><i></i><span>Prepare the pitch deck</span><em>Funding</em></div>
+              </div>
+              <div class="sys-panel sys-meet"><h3>NEXT MEETING</h3><b>24</b><strong>Weekly founder sync</strong><small>4:30 PM · video call link</small></div>
+            </div>
+          </div>
+          <figcaption class="sys-window-note">ILLUSTRATIVE SAMPLE · NOT A REAL TEAM</figcaption>
+        </figure>
+      </section>
+
+      <section class="sys-section" aria-labelledby="sys-features">
+        <div class="sys-section-head"><h2 id="sys-features">Built for how <em>small teams work.</em></h2><p>Everything your team needs to plan, decide and ship, without juggling five apps and a group chat.</p></div>
+        <div class="sys-grid">
+          <article class="sys-feature"><span>01 / OVERVIEW</span><h3>See progress at a glance</h3><p>Milestones, a progress ring and what's due next. Tick a task and the whole team sees it move.</p></article>
+          <article class="sys-feature"><span>02 / TASKS</span><h3>Know who owns what</h3><p>A shared board with owners and due dates. Move work from To do to In progress to Done.</p></article>
+          <article class="sys-feature"><span>03 / PAGES</span><h3>Write it down together</h3><p>Product briefs, research notes and plans live next to the work, not lost in a group chat.</p></article>
+          <article class="sys-feature"><span>04 / TEAM CHAT</span><h3>Talk where the work is</h3><p>Share wins, ask questions and decide things in one thread your whole team can see.</p></article>
+          <article class="sys-feature"><span>05 / MEETINGS</span><h3>Meetings with context</h3><p>Agendas, notes and video call links sit alongside the tasks they lead to.</p></article>
+          <article class="sys-feature"><span>06 / PRIVATE</span><h3>Only your team</h3><p>Your workspace is private. Access is checked by the database and our backend, not only the web page.</p></article>
+        </div>
+      </section>
+
+      <section class="sys-section" aria-labelledby="sys-now">
+        <div class="sys-section-head"><h2 id="sys-now">What you can do <em>right now.</em></h2><p>MDI is already open for founders. Start with any of these while the workspace gets ready.</p></div>
+        <div class="sys-grid four">
+          <a class="sys-card" href="/founder-connect.html"><span>FOUNDER CONNECT</span><h3>Find your team</h3><p>List your startup or join one. Every listing is checked by MDI.</p></a>
+          <a class="sys-card" href="/events.html"><span>EVENTS</span><h3>Meet founders</h3><p>Networking nights, workshops, demo days and investor sessions.</p></a>
+          <a class="sys-card" href="/funding-apply.html"><span>MDI FUNDING</span><h3>Apply for VC introductions</h3><p>One application, a screening meet, and introductions if you're selected.</p></a>
+          <a class="sys-card" href="/resources.html"><span>RESOURCES</span><h3>Founder toolkit</h3><p>Practical guides, PDFs and tools to move from idea to next step.</p></a>
+        </div>
+      </section>
+      <footer class="sys-footer"><span>MDI · BUILD WITH INTENT</span><nav aria-label="Policies"><a href="/terms.html">Terms</a><a href="/privacy.html">Privacy</a><a href="/refunds.html">Refunds</a><a href="/contact.html">Contact</a><a href="https://www.instagram.com/milliondollaridea.co/" target="_blank" rel="noopener noreferrer">Instagram ↗</a></nav></footer>
+    </main>
+  </div>
+  <script type="module" src="/script.js"></script>
 </body>
 </html>

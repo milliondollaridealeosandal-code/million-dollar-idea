@@ -678,3 +678,54 @@ html[data-local-preview="true"] body[data-local-preview="true"] .events-toolbar 
 
 /* Contrast: home hero footnote and footer text were #656c63 at 9px (3.6:1). */
 .hero-footnote, .site-footer { color: #a3ac9c; font-size: 11px; }
+
+/* ── Wide screens: fill the screen instead of a fixed ~1,440px column (2026-12-20) ──
+   Below 1,560px nothing changes. Above it, every page shell, the nav and the
+   full-bleed bands share one gutter so content spans the screen evenly. */
+@media (min-width: 1560px) {
+  :root {
+    --mdi-gutter: clamp(44px, 3vw, 84px);
+    --mdi-wide: min(2280px, calc(100vw - 2 * var(--mdi-gutter)));
+    --mdi-nav-width: var(--mdi-wide);
+  }
+  .page-shell,
+  .fc-wrap,
+  .events-shell {
+    width: 100%;
+    max-width: calc(var(--mdi-wide) + 2 * var(--mdi-gutter));
+    padding-right: var(--mdi-gutter);
+    padding-left: var(--mdi-gutter);
+  }
+  .principles {
+    margin-right: calc(-1 * var(--mdi-gutter));
+    margin-left: calc(-1 * var(--mdi-gutter));
+    padding-right: calc(5vw + var(--mdi-gutter));
+    padding-left: calc(5vw + var(--mdi-gutter));
+  }
+  html body.auth-page .auth-header,
+  html body.auth-page .auth-layout { width: var(--mdi-wide); max-width: none; }
+  html body.auth-page .auth-layout { padding-top: 40px; }
+  body:has(> .resources-site-nav) > main,
+  .resources-footer { width: var(--mdi-wide); }
+  .resources-site-nav .nav-pill { width: var(--mdi-wide); }
+  body > .shell { width: var(--mdi-wide); }
+  .fc-journey-card { width: 100%; }
+  .home-plan-cta .ws-cta { max-width: none; }
+  .events-shell .pre-main { max-width: min(1680px, 100%); }
+  .events-shell .legal-main { max-width: 1480px; }
+  .events-shell .legal-layout { grid-template-columns: 260px minmax(0, 1fr); gap: 72px; }
+  .events-shell .legal-body { max-width: 900px; font-size: 17px; }
+  .events-shell .legal-lead { font-size: 20px; }
+}
+
+/* Laptops (1200–1559px): a little more room for the policy and pre-register pages. */
+@media (min-width: 1200px) and (max-width: 1559px) {
+  .events-shell .pre-main { max-width: 1240px; }
+  .events-shell .legal-main { max-width: 1240px; }
+  .events-shell .legal-layout { grid-template-columns: 230px minmax(0, 1fr); gap: 56px; }
+  .events-shell .legal-body { max-width: 820px; }
+}
+
+/* Headings wrap into even lines instead of leaving one word alone on the last line. */
+h1, h2, h3 { text-wrap: balance; }
+p { text-wrap: pretty; }

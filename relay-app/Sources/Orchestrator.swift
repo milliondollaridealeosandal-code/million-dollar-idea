@@ -273,6 +273,9 @@ final class Orchestrator {
 
     private func execute(threadId: String, runId: String) async {
         guard let run = currentRun(threadId, runId), let p = run.config else { return }
+        if let build = p.localBuild, let folder = run.workingFolder {
+            return await executeLocalBuild(threadId: threadId, runId: runId, config: build, folder: URL(fileURLWithPath: folder))
+        }
 
         var plan: [PlanStep]
         var note: String?
@@ -285,11 +288,11 @@ final class Orchestrator {
         if stopping.contains(runId) { return finish(threadId: threadId, runId: runId) }
 
         // Make sure every step uses an agent that's ready on this Mac.
-        let runnable = p.readyAgents.filter { !$0.hasPrefix("handoff:") }
+        let runnable = p.readyAgents.filter(HandoffPolicy.autoRoutable)   // never a key-only, custom or desktop-app agent
         var swapped: [String] = []
         plan = plan.map { step in
             if p.readyAgents.contains(step.agent) { return step }
-            guard let substitute = runnable.first ?? p.readyAgents.first else { return step }
+            guard let substitute = runnable.first else { return step }
             swapped.append("\(AgentRegistry.displayName(step.agent)) → \(AgentRegistry.displayName(substitute))")
             return PlanStep(agent: substitute, role: step.role, instruction: step.instruction, needs: step.needs)
         }
@@ -389,7 +392,7 @@ final class Orchestrator {
 
         // Claude Code and Codex get Relay's delegate tool so they can hand parts of their step to other agents.
         var delegation: DelegationInfo?
-        let others = p.readyAgents.filter { $0 != step.agent }
+        let others = p.readyAgents.filter { $0 != step.agent && HandoffPolicy.autoRoutable($0) }
         if step.delegatedBy == nil, p.allowDelegation ?? true, delegationPort != 0, !others.isEmpty,
            Orchestrator.delegatingAgents.contains(runAs), let relayPath = Bundle.main.executablePath {
             let token = UUID().uuidString + UUID().uuidString
@@ -622,7 +625,7 @@ final class Orchestrator {
               let parent = run.steps.first(where: { $0.id == ctx.stepId }) else {
             return ["ok": false, "error": "This step can't hand off work any more (it finished or was stopped)."]
         }
-        let others = p.readyAgents.filter { $0 != parent.agent }
+        let others = p.readyAgents.filter { $0 != parent.agent && HandoffPolicy.autoRoutable($0) }
         switch request["op"] as? String {
         case "agents":
             return ["ok": true, "agents": others.map { ["id": $0, "name": AgentRegistry.displayName($0), "about": registry.about($0)] }]
@@ -673,6 +676,41 @@ final class Orchestrator {
         default:
             return ["ok": false, "error": "Unknown request."]
         }
+    }
+
+    /// One step: propose typed edits, then Relay validates, stages, applies, verifies and tests them (LocalBuild.swift).
+    /// Main actor throughout: every thread mutation, and the final finish(), happen on the main thread like the rest of Relay.
+    @MainActor
+    private func executeLocalBuild(threadId: String, runId: String, config: LocalBuildConfig, folder: URL) async {
+        var step = Step(agent: "local-build", role: "Local Build", instruction: config.request)
+        step.status = "running"; step.startedAt = now(); step.needs = ["files"]
+        let stepId = step.id
+        mutate(threadId, runId) { run in
+            run.steps = [step]; run.status = "running"; run.planSource = "local-build"
+            run.planNote = config.proposer == "fixture" || config.testPlan != nil ? "Self-test: no model was used." : "The selected agent proposes edits only; Relay applies them."
+        }
+        let job = LocalBuild.Job()
+        adapters[stepId] = job
+        let staging = store.root.appendingPathComponent("localbuild/\(runId)", isDirectory: true)
+        let result = await LocalBuild.perform(root: folder, config: config, stagingDir: staging, registry: registry, job: job) { [weak self] label in
+            self?.mutate(threadId, runId, save: false) { run in
+                if let i = run.steps.firstIndex(where: { $0.id == stepId }) { run.steps[i].tools.append(ToolEvent(kind: "tool", label: label, at: now())) }
+            }
+        }
+        mutate(threadId, runId) { run in
+            guard let i = run.steps.firstIndex(where: { $0.id == stepId }) else { return }
+            run.steps[i].status = result.ok ? "done" : "failed"
+            run.steps[i].output = result.output
+            run.steps[i].outcome = result.outcome
+            run.steps[i].outcomeReason = result.reason
+            run.steps[i].error = result.ok ? nil : result.reason
+            run.steps[i].files = result.files.isEmpty ? nil : result.files
+            run.steps[i].usage = result.usage
+            run.steps[i].model = result.model
+            run.steps[i].finishedAt = now()
+            if !result.ok { run.status = "failed"; run.error = result.reason }
+        }
+        finish(threadId: threadId, runId: runId)
     }
 
     private func finish(threadId: String, runId: String) {
@@ -731,7 +769,7 @@ final class Orchestrator {
     }
 
     private func makePlan(_ p: StartRunParams, threadId: String, runId: String) async -> ([PlanStep], String?, String) {
-        let runnable = p.readyAgents.filter { !$0.hasPrefix("handoff:") }
+        let runnable = p.readyAgents.filter(HandoffPolicy.autoRoutable)   // never a key-only, custom or desktop-app agent
         let plannerId: String? = {
             if let chosen = p.planner, chosen != "auto", chosen != "none", runnable.contains(chosen) { return chosen }
             if p.planner == "none" { return nil }

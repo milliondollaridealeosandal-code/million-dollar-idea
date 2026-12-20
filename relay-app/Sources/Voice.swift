@@ -65,12 +65,16 @@ final class VoiceEngine: NSObject, AVSpeechSynthesizerDelegate {
 
     // MARK: Listening
 
-    func start(locale: String?) async throws {
+    /// requireOnDevice: refuse to listen rather than send audio to Apple's servers (Cooper's offline mode).
+    func start(locale: String?, requireOnDevice: Bool = false) async throws {
         if listening { return }
         if isSpeaking || speaker.isSpeaking { stopSpeaking() }   // the user started talking: stop the reply
         try await requestPermissions()
         guard let r = SFSpeechRecognizer(locale: locale.map(Locale.init(identifier:)) ?? Locale.current) ?? SFSpeechRecognizer(), r.isAvailable else {
             throw BridgeError("Speech recognition isn't available for this language right now.")
+        }
+        if requireOnDevice && !r.supportsOnDeviceRecognition {
+            throw BridgeError("On-device speech recognition isn't available for \(r.locale.identifier) on this Mac, so offline Cooper won't listen. (It never falls back to network speech.)")
         }
         recognizer = r
         let req = SFSpeechAudioBufferRecognitionRequest()

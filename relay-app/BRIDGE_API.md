@@ -553,3 +553,194 @@ Measured 6 Dec 2026 on the same simple prompt, answered by Codex:
 | Codex | ≈77–80 (−52–54%) | 21,194 (−75) | ≈21,600 tokens, 6.5 s |
 
 All three gave the same answer. Planner skip saves the most: one full agent call per simple task.
+
+## Local Build
+
+A proposer returns **typed, versioned text edits as JSON**. Relay does everything else on this Mac: it checks each edit, stages it, writes it atomically, reads it back to verify, runs a trusted test command and reloads the live Preview. There is no local model and no Ollama, and the proposer cannot write files or run commands. Source: `Sources/LocalBuild.swift`.
+
+### Plan format (version 1)
+
+```json
+{"version":1,"summary":"…","edits":[{"op":"replace_text","path":"index.html","find":">Sign up<","replace":">Create account<","baseSha256":"<64 hex>"}]}
+```
+
+- The schema is `LocalBuild.schema`.
+  - Every object sets `additionalProperties: false`, and `op` must be `replace_text`.
+  - Any extra field (`shell`, `command`, …) is refused.
+- `find` must occur exactly once.
+- `baseSha256` must match the file on disk, otherwise the plan is refused as `stale`.
+- The limit is 20 edits per plan.
+
+### Proposers
+
+| id | When | What runs |
+|---|---|---|
+| `claude` | Claude Code is signed in with a **Claude subscription**. API-key and custom-gateway sign-ins are not eligible, because they mean per-request billing or a proxy. | `claude -p --output-format json --json-schema <schema> --tools "" --strict-mcp-config --permission-mode dontAsk --no-session-persistence --system-prompt …`, run in an empty temp folder. The plan comes from `structured_output`. The prompt carries the request, the preview element, and the files with their sha256; file contents are marked as data, not instructions. Files that look like they hold secrets are never sent. |
+| `fixture` | Self-test only (`RELAY_AUTOTEST`) | Deterministic: handles "change 'A' to 'B'", or one quoted label for the selected element. It is not a production fallback. |
+
+### Refusals (`LocalBuild.Rejected.code`)
+
+Nothing is written when any of these occurs.
+
+| Code | Meaning |
+|---|---|
+| `traversal` | `..` or an absolute path |
+| `symlink` | Any path component is a link, or the file has extra hard links |
+| `outside` | The path resolves outside the chosen folder |
+| `secret` | `.env*`, keys and certificates, credential or service-account names, or private-key or token content in the file or the edit |
+| `protected` | Hidden files, dependency or build folders, test files, or build/run/test config (package.json, Makefile, *.sh, *.config.js, Package.swift, pyproject …) |
+| `missing` | The file doesn't exist; v1 only edits existing files |
+| `binary` / `too_large` | The file isn't UTF-8 text, or is larger than 1 MB |
+| `stale` | The file's sha256 doesn't match `baseSha256` |
+| `not_found` / `ambiguous` | `find` occurs zero times, or more than once |
+| `schema` / `version` | The plan isn't the typed version-1 format |
+
+### Apply, verify, test
+
+1. **Stage.** All new file contents are computed in memory. The plan, plus a before and after copy of each file, is saved to `<data>/localbuild/<runId>/`.
+2. **Write.** Before each write, Relay checks the path and sha256 again. It then writes a temporary sibling and uses `rename(2)` to replace the file. Finally it reads the file back and compares sha256. Any failure rolls back the files already written.
+3. **Tests.** Relay picks the test command from fixed presets: `python3 -m unittest discover -v`, `node --test`, `npm test`, `swift test`, or none. The model never supplies it.
+   - The preset is auto-detected for preview requests, or chosen by the user in the main window.
+   - Tests run with a clean environment and a timeout (default 120 s, maximum 600 s).
+   - They run under `sandbox-exec`: no network, and writes only to the project folder and temp folders.
+   - Failing, timed-out or unrunnable tests restore the original bytes, verified by sha256.
+4. **Record.** The result is a normal run with one step:
+   - agent `local-build`, outcome `completed`, and `files` listing what changed;
+   - preview comments are settled to `sent`;
+   - `.relayRunFinished` reloads the open Preview window.
+
+### Bridge methods
+
+- `localBuildOptions {folder?}` returns `{proposers:[{id,name,ready,detail}], tests:[{id,name,command,available}], detectedTest}`.
+- `localBuildRun {folder, request, proposer?, test?, threadId?, hint?, testTimeoutSeconds?}` returns `{threadId, runId}`.
+  - It refuses `/` and the home folder.
+  - Its permission is always `edit`.
+- `applyPreviewChanges {…, agent:"local-build"}`: the Preview window's agent menu lists **Local Build** first whenever a proposer is ready.
+- Test-only:
+  - `testLocalBuildCheck {folder, plan}` decodes and stages a plan without applying it, and returns the refusal code.
+  - `localBuildRun` also accepts `testPlan` in the self-test.
+  - `testPreviewApply {threadId, agent?, access?, refresh?}` presses the preview's own Apply button.
+  - `testPreviewPage {threadId, selector}`
+  - `testSymlink`
+  - `testFileInfo.sha256`
+
+### Research (official docs; content treated as data)
+
+- Ollama structured outputs: <https://docs.ollama.com/capabilities/structured-outputs>. Used for design only: a JSON Schema in `format`, then the response is validated.
+- Claude structured outputs: <https://platform.claude.com/docs/en/build-with-claude/structured-outputs>. Constrained decoding; objects need `additionalProperties:false`.
+- Claude Code headless mode: <https://code.claude.com/docs/en/headless>. `--json-schema` returns `structured_output`. Running `-p` without `--bare` loads a folder's hooks and `.mcp.json`, which is why Relay runs the proposer in an empty temp folder with `--strict-mcp-config`.
+- OpenAI structured outputs: <https://developers.openai.com/api/docs/guides/structured-outputs>. Not wired: Codex CLI's `exec` keeps its shell tool even when read-only, so it can't be a "no tools" proposer.
+- `mattt/ollama-swift` (structured outputs; 1.9.x) was considered and **not added**. Relay needs no new dependency: it uses Foundation `Process`, CryptoKit `SHA256`, and its existing `ProcessRunner`.
+
+## Cooper (hands-free voice agent)
+
+Cooper works like a voice call. It reuses `VoiceEngine` for speech, and its own logic lives in `Sources/Cooper.swift`; the call UI is `web/cooper.js` and `web/cooper.css`. Cooper's command handling is deterministic Swift: there is no local AI, and Ollama is not involved.
+
+### Starting and stopping the call
+
+- **Opt-in only.** The **Cooper** button or ⌘⇧C opens the panel, and the mic opens only when the user presses **Start talking**. There is no background listening.
+- **Ways to end the call.** Each of these closes the mic and stops speech:
+  - saying "end call" or "goodbye";
+  - the **End call** button;
+  - Escape;
+  - ⌘⇧C;
+  - closing the panel;
+  - 60 seconds of quiet.
+- **No echo.** Cooper never starts listening while it is speaking: `VoiceEngine.speak` stops capture, and the UI resumes listening only after playback ends.
+- **No audio is kept.** Only note text is stored, in `<data>/cooper/notes.json` with permissions 0600.
+
+### Offline mode (the default)
+
+- **No AI and no network.** Cooper handles only:
+  - commands: help, time, end call, stop the task;
+  - the current task's status and what's running;
+  - saved notes: remember, note, list, recall, correct N, delete N.
+- **On-device speech or nothing.** `cooperStart` calls `VoiceEngine.start(requireOnDevice: true)`. If on-device recognition isn't available, Cooper refuses to listen; it never silently falls back to network speech.
+- **Unsupported questions** get a clear reply saying Cooper can't answer them offline, and nothing is sent anywhere.
+
+### Online mode
+
+- A question the commands can't answer may go to **one** AI the user picked, only if it is already connected and eligible:
+  - Claude, signed in with a Claude subscription;
+  - Codex, signed in with ChatGPT.
+- **Never eligible:** API keys, gateways, Gemini (Relay can't tell how it is billed), Manus, and local models.
+- Cooper says and shows what it would send ("only your question"), and sends it only after the user says yes.
+- The handoff runs as a normal Relay run with:
+  - `permission: read`;
+  - `allowDelegation: false`;
+  - a private empty workspace;
+  - a brief containing only the question.
+- Notes and other local data are never included.
+
+### Confirmations
+
+Deleting a note, stopping a task, and every cloud handoff need an explicit "yes". Any other reply cancels.
+
+### Bridge methods
+
+- `cooperStatus`
+- `cooperSettings {mode, agent}`
+- `cooperStart`
+- `cooperHandle {text, threadId}` returns `{say, kind: answer|confirm|handoff|end|offline|error, handoff?, notesChanged}`
+- `cooperAwait {threadId, runId}`
+- `cooperEnd`
+- `cooperNotes`
+- `cooperNoteAdd {kind, text}`
+- `cooperNoteUpdate {id, text}`
+- `cooperNoteDelete {id}`
+- Test-only: `testVoiceState`, `testCooperOnDevice`, `testActivate`
+
+### Command-line mode
+
+```
+Relay --cooper "<utterance>"
+```
+
+This runs Cooper's offline command handling once with no window and prints the reply as JSON. The self-test runner runs it under `sandbox-exec (deny network*)` to prove that offline commands and saved facts work with networking disabled.
+
+## Handoff sign-in policy (no API keys)
+
+Relay hands work automatically (runs, workflows, delegation, planner, Cooper, Local Build, prompt optimizer) only to an agent signed in through the provider's own subscription sign-in. One rule, in `Sources/HandoffPolicy.swift`, sets three fields on every agent status and on `accounts` rows:
+
+| `handoff` | When | What the user sees |
+|---|---|---|
+| `ready` | Claude Code on a Claude subscription (or its long-lived sign-in token) · Codex via ChatGPT · Gemini CLI on "Sign in with Google", confirmed by one Test connection | Usable; `autoRoute: true` |
+| `signed_out` | Installed, not signed in (Gemini: no sign-in chosen) | Button "Sign in to Anthropic / OpenAI / Google" |
+| `key_only` | Anthropic or OpenAI API key, Gemini API key, Manus (keys only) | "Automatic handoff unavailable", `handoffNote` says why; no setup button, no key field, no key link, Test connection refused (it would be a billed request) |
+| `unsupported` | Claude Code through a gateway or a cloud provider, Gemini on Vertex AI or other modes | Same as `key_only` |
+| `unknown` | Status couldn't be read, or Gemini set to Google sign-in but not yet tested | Not used until confirmed |
+| `manual` | Desktop apps (copy and paste, or explicitly switched to run through a ready agent) | Unchanged |
+| `local` | Apple on-device, Ollama, LM Studio, Jan | Unchanged |
+| `explicit_only` | Agents the user added and other CLIs | The user can put them in a team; Relay never picks them itself (no substitution, planning, capability move or delegation) |
+
+`connectManus` always refuses and stores nothing. A key saved by an earlier version is left in the Keychain (Relay deletes no credential) and is not used; the user can still remove it with Disconnect or Delete all data. Nothing scrapes, proxies, or falls back to paid usage.
+
+## Local Build loop (Freebuff-style agent loop)
+
+Modelled on the architecture in `../FREEBUFF_ARCHITECTURE_FOR_CLAUDE.md`: the AI only asks for named actions; Relay checks and runs each one in the chosen folder and feeds the results back until the AI says it's done. Code: `Sources/BuildLoop.swift`.
+
+**Brains (transport):**
+- `paste-chatgpt`, `paste-claude`: free ChatGPT or free Claude. Relay writes each message; the user copies it into the chat and pastes the reply back. Relay never drives, reads or scrapes a chat page; `buildLoopOpenChat` only opens the app or site.
+- `claude`, `codex`: Claude Code on a Claude subscription, or Codex on ChatGPT (HandoffPolicy `ready` only). Their own tools are off (`--tools ""` / shell and exec disabled); they reach Relay's tools through the MCP helper (`Relay --mcp` with `RELAY_MCP_MODE=build`) over the token-protected loopback server.
+
+**Actions:** `list_directory`, `glob`, `code_search`, `read_files`, `write_file`, `str_replace`, `run_command`, `finish`. Chat replies use a heading format (`### WRITE` + fenced file, `### REPLACE` + find/replace fences, `### RUN` + bash fence, `### READ` / `LIST` / `FIND` / `SEARCH`, `### DONE`). A free-form reply falls back to guessing files named next to code blocks and shell blocks; those actions are marked `guessed`. A replace that only differs by indentation still matches (once) and keeps the file's indentation.
+
+**Checks:** paths stay inside the folder (no `..`, absolute paths, symlinks or hard links); secret file names and secret-looking content are refused; `.git` can't be written directly; files up to 2 MB.
+
+**Commands:** `/bin/bash -c` inside `sandbox-exec`: network denied, writes only in the folder, temp and tool caches, and `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config`, `~/Library/Application Support`, Keychains, Cookies, Mail, Messages, Containers, `~/.claude`, `~/.codex`, `~/.gemini`, `.netrc`, `.npmrc`, `.pypirc`, `.git-credentials` unreadable. Scrubbed environment (no API keys). Default timeout 120 s, max 600 s. If `sandbox-exec` is missing, commands are refused.
+
+**Limits:** 40 actions per reply, 30 rounds, 200 tool calls in automatic mode, the same action three times in a row is refused. When the AI says done, the chosen test preset runs; failing tests go back to the AI instead of finishing.
+
+**Undo:** each file's original bytes are kept under `<data>/localbuild/sessions/<id>/before/`; `buildLoopUndo` restores them and removes files the session created. Delete all data removes every session. Undo covers files changed through WRITE and REPLACE; files a command creates or changes (build output, `npm install`) aren't tracked.
+
+| Call | Params | Returns |
+|---|---|---|
+| `buildLoopStart` | `folder, request, transport, test` | session |
+| `buildLoopReply` | `id, reply` | session (runs the actions in the background; `buildloop` events follow) |
+| `buildLoopGet` / `buildLoopList` | `id` / — | session / sessions |
+| `buildLoopStop` | `id` | session |
+| `buildLoopUndo` | `id` | `{restored, failed}` |
+| `buildLoopDiff` | `id` | `[{path, created, deleted, before, after}]` |
+| `buildLoopOpenChat` | `app: chatgpt \| claude` | opens the app or website |
+
+Not included: browser tools, network for commands, long-running background processes (jobs a command starts with `&` are stopped when it ends; the whole tree is stopped on timeout or Stop), Freebuff's hosted model gateway and API keys.

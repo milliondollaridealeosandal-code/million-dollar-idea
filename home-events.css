@@ -169,3 +169,6 @@ a.home-ev-card:hover,a.home-ev-card:focus-visible{border-color:rgba(185,255,59,.
   .home-sticky-secondary{display:flex;align-items:center;justify-content:center;min-height:48px;padding:0 18px;border:1px solid rgba(226,233,220,.22);border-radius:12px;color:#e6ecdf;font-size:15px;text-decoration:none}
 }
 @media(prefers-reduced-motion:reduce){.home-faq-item summary i,.home-sticky-cta{transition:none}}
+.home-next-event .home-next-links{display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:8px}
+.home-next-event .home-next-links a{display:inline-flex;color:#d9ff9a;font-size:13px;font-weight:600;text-decoration:underline;text-underline-offset:3px;text-decoration-color:rgba(217,255,154,.4)}
+.home-next-event .home-next-links a:hover{text-decoration-color:currentColor}

@@ -174,6 +174,7 @@ struct StartRunParams: Codable {
     var unrestrictedGrants: [String]? = nil   // agents the user explicitly allowed to run where Relay can't limit them
     var claudeModel: String?          // model for Claude Code when the agent has no model of its own (default claude-opus-5-5)
     var optimization: PromptOptimization? = nil   // set when the brief is an optimized version of what the user wrote
+    var localBuild: LocalBuildConfig? = nil   // Local Build: a proposer returns typed edits; Relay validates, applies, tests
     var tokenSaver: Bool? = nil       // skip planning for simple tasks, send long earlier results as excerpts + files, ask for concise output
 }
 
@@ -216,4 +217,7 @@ struct AgentStatus: Codable {
     var runsViaNote: String? = nil    // what's needed when it doesn't
     var account: String? = nil        // the signed-in account Relay works through (email or plan), when the agent reports one
     var provider: String? = nil       // whose account it uses: Anthropic · OpenAI · Google
+    var handoff: String? = nil        // HandoffPolicy state: ready · signed_out · key_only · unsupported · unknown · manual · local · explicit_only
+    var handoffNote: String? = nil    // why automatic handoff is unavailable
+    var autoRoute: Bool? = nil        // Relay may pick this agent on its own (substitution, delegation, planner, Cooper)
 }

@@ -11,6 +11,9 @@
   <link rel="stylesheet" href="glass.css" />
   <link rel="stylesheet" href="workspace.css" />
   <link rel="stylesheet" href="voice.css" />
+  <link rel="stylesheet" href="cooper.css" />
+  <link rel="stylesheet" href="polish.css" />
+  <link rel="stylesheet" href="build.css" />
 </head>
 <body>
   <div class="app-shell">
@@ -24,9 +27,9 @@
 
       <button class="new-task-button" data-action="new-task" aria-label="New task" title="New task (⌘N)"><span class="plus">+</span> New task <kbd>⌘ N</kbd></button>
 
-      <div class="nav-group-label">WORKSPACE</div>
       <nav class="primary-nav" aria-label="Workspace pages">
-        <button class="nav-item active" data-page="work" aria-label="Home" aria-current="page" title="Home"><svg viewBox="0 0 24 24"><path d="M4 5.5h16M4 12h10M4 18.5h16"/><circle cx="18" cy="12" r="2"/></svg><span>Home</span><span class="nav-shortcut">1</span></button>
+        <button class="nav-item active" data-page="work" aria-label="Home" aria-current="page" title="Home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3.5 10 8.5-7 8.5 7v9a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19zM9 20.5V14h6v6.5"/></svg><span>Home</span></button>
+        <button class="nav-item" data-page="build" aria-label="Local Build" title="Local Build"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 7-5 5 5 5m8-10 5 5-5 5m-3-13-2 16"/></svg><span>Local Build</span></button>
         <button class="nav-item" data-page="workflows" aria-label="Workflows" title="Workflows"><svg viewBox="0 0 24 24"><rect x="3.5" y="4" width="6" height="6" rx="1.5"/><rect x="14.5" y="14" width="6" height="6" rx="1.5"/><path d="M9.5 7h3a2 2 0 0 1 2 2v5"/></svg><span>Workflows</span><span class="nav-count" id="workflow-count">0</span></button>
         <button class="nav-item" data-page="settings" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/></svg><span>Settings</span></button>
       </nav>
@@ -56,8 +59,8 @@
           <div class="breadcrumb"><span>Relay</span><svg viewBox="0 0 20 20"><path d="m7 4 6 6-6 6"/></svg><strong id="topbar-page">Home</strong></div>
         </div>
         <div class="topbar-actions">
-          <button class="setup-toggle" id="toggle-task-setup" data-action="toggle-inspector" aria-controls="task-inspector" aria-expanded="false"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/><circle cx="7" cy="5" r="2"/><circle cx="13" cy="10" r="2"/><circle cx="8" cy="15" r="2"/></svg>Task setup</button>
           <span class="preview-pill" id="status-pill"><span></span> Checking agents…</span>
+          <button class="setup-toggle" id="toggle-task-setup" data-action="toggle-inspector" aria-controls="task-inspector" aria-expanded="false"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="4" width="15" height="12" rx="2"/><path d="M12 4v12"/></svg>Task setup</button>
           <button class="icon-button" data-action="help" aria-label="How Relay works"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.1-2.4 3.8M12 17.2v.1"/></svg></button>
           <button class="avatar-button" data-page="settings" id="top-avatar">?</button>
         </div>
@@ -77,14 +80,14 @@
             <div class="conversation-stage" id="conversation-stage">
               <div class="welcome-scene" id="welcome-scene">
                 <div class="welcome-emblem" aria-hidden="true"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="11.2"/><ellipse cx="16" cy="16" rx="5.3" ry="11.2" transform="rotate(44 16 16)"/><circle cx="16" cy="16" r="2"/></svg></div>
-                <h1 id="welcome-title">What would you like to make?</h1>
-                <p>A clear brief becomes a sequence of handoffs. Your agents do the work; you stay in control.</p>
-                <div class="home-route" id="home-route" aria-label="Suggested agent handoff"></div>
-                <div class="starter-prompts">
-                  <button class="starter-card" data-prompt="Research the market for a simple habit-tracking app for college students in India. Compare 5 competitors and prepare a sourced brief." data-prompt-mode="research"><span class="starter-index">A</span><span><strong>Research a market</strong><small>Sources → findings → brief</small></span><svg viewBox="0 0 20 20"><path d="M4 10h12m-5-5 5 5-5 5"/></svg></button>
-                  <button class="starter-card" data-prompt="Turn this idea into an MVP plan: a WhatsApp bot that reminds small shop owners to follow up with customers. Define the scope, the core user flow, and the first build tickets." data-prompt-mode="mvp"><span class="starter-index">B</span><span><strong>Shape an MVP</strong><small>Idea → scope → build plan</small></span><svg viewBox="0 0 20 20"><path d="M4 10h12m-5-5 5 5-5 5"/></svg></button>
-                  <button class="starter-card" data-prompt="Create a two-week launch plan for my product. Cover positioning, the landing page, launch content and a day-by-day schedule." data-prompt-mode="launch"><span class="starter-index">C</span><span><strong>Plan a launch</strong><small>Positioning → campaign → calendar</small></span><svg viewBox="0 0 20 20"><path d="M4 10h12m-5-5 5 5-5 5"/></svg></button>
+                <h1 id="welcome-title">What would you like to build?</h1>
+                <p>Give your AI team a brief and follow each handoff in one thread.</p>
+                <div class="starter-prompts" role="group" aria-label="Example briefs">
+                  <button class="starter-card" data-prompt="Research the market for a simple habit-tracking app for college students in India. Compare 5 competitors and prepare a sourced brief." data-prompt-mode="research"><svg class="starter-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="4.5"/><path d="m12 12 4.5 4.5"/></svg><span><strong>Research a market</strong><small>Competitors and sources</small></span><svg class="starter-arrow" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 15 15 5M7 5h8v8"/></svg></button>
+                  <button class="starter-card" data-prompt="Turn this idea into an MVP plan: a WhatsApp bot that reminds small shop owners to follow up with customers. Define the scope, the core user flow, and the first build tickets." data-prompt-mode="mvp"><svg class="starter-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="m10 3 7 4-7 4-7-4zM3 10l7 4 7-4M3 13l7 4 7-4"/></svg><span><strong>Shape an MVP</strong><small>Scope and build tickets</small></span><svg class="starter-arrow" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 15 15 5M7 5h8v8"/></svg></button>
+                  <button class="starter-card" data-prompt="Create a two-week launch plan for my product. Cover positioning, the landing page, launch content and a day-by-day schedule." data-prompt-mode="launch"><svg class="starter-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="m3 8 13-4v10L3 12zM6 13l1.5 4h2L9 13M5 8v4"/></svg><span><strong>Plan a launch</strong><small>Positioning and calendar</small></span><svg class="starter-arrow" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 15 15 5M7 5h8v8"/></svg></button>
                 </div>
+                <div class="home-route" id="home-route" aria-label="Suggested agent handoff"></div>
               </div>
               <div class="thread-messages" id="thread-messages" aria-live="polite"></div>
             </div>
@@ -92,36 +95,140 @@
             <div class="composer-wrap">
               <section id="optimizer-card" class="optimizer-panel" aria-label="Prompt optimizer" hidden></section>
               <div class="composer-shell">
+                <div class="composer-heading">
+                  <div class="mode-row" role="group" aria-label="Work mode">
+                    <button class="mode-tab active" data-mode="research" aria-pressed="true">Research</button><button class="mode-tab" data-mode="code" aria-pressed="false" tabindex="-1">Coding</button><button class="mode-tab" data-mode="marketing" aria-pressed="false" tabindex="-1">Marketing</button><button class="mode-tab" data-mode="mvp" aria-pressed="false" tabindex="-1">MVP</button><button class="mode-tab" data-mode="launch" aria-pressed="false" tabindex="-1">Launch</button>
+                  </div>
+                  <p class="mode-run-note" id="mode-run-note" role="status" hidden></p>
+                </div>
                 <div class="attachment-chips" id="attachment-chips" hidden></div>
-                <textarea id="task-prompt" rows="2" aria-label="Describe the task" aria-describedby="composer-footnote" placeholder="Describe the outcome you want…"></textarea>
+                <textarea id="task-prompt" rows="2" aria-label="Your brief" aria-describedby="composer-footnote" placeholder="Describe the outcome you want…"></textarea>
                 <div class="composer-footer">
-                  <div class="composer-tools">
-                    <button class="tool-button" data-action="attach-files" id="attach-files" title="Attach images, videos, PDFs, Word documents, text or code" aria-label="Attach files"><svg viewBox="0 0 20 20"><path d="m15.5 9.5-5.8 5.8a3.6 3.6 0 0 1-5.1-5.1l6.2-6.2a2.4 2.4 0 0 1 3.4 3.4l-6.1 6.1a1.2 1.2 0 0 1-1.7-1.7l5.6-5.6"/></svg><span>Attach</span></button>
-                    <button class="tool-button" id="open-voice" title="Voice mode (⌘⇧V)" aria-label="Open voice mode" aria-keyshortcuts="Meta+Shift+V"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7" y="2" width="6" height="10" rx="3"/><path d="M4 9a6 6 0 0 0 12 0M10 15v3m-3 0h6"/></svg></button>
+                  <div class="composer-context" role="group" aria-label="Task context">
                     <button class="tool-button" data-action="pick-project" title="The folder agents work in"><svg viewBox="0 0 20 20"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H8l1.5 1.5h6A1.5 1.5 0 0 1 17 8v6.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 14.5Z"/></svg><span>Folder <b id="project-label">Relay workspace</b></span></button>
                     <button class="tool-button" data-action="pick-permission" title="What agents may do in that folder"><svg viewBox="0 0 20 20"><path d="M10 2.7 16 5v4.5c0 3.4-2.6 6-6 7.7-3.4-1.7-6-4.3-6-7.7V5l6-2.3Z"/></svg><span>Access <b id="permission-label">Read only</b></span></button>
                     <button class="tool-button" data-action="workflow-picker"><svg viewBox="0 0 20 20"><path d="M4 4h4v4H4zM12 12h4v4h-4zM8 6h3a2 2 0 0 1 2 2v4"/></svg><span>Workflow <b id="active-workflow">None</b></span></button>
                   </div>
-                  <div class="optimizer-tools">
-                    <button id="optimize" class="tool-button" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m3 16 9-9 2 2-9 9zM5 2v4M3 4h4m8-3v4m-2-2h4"/></svg>Optimize</button>
-                    <details id="optimizer-menu"><summary aria-label="Choose prompt optimizer" title="Choose prompt optimizer">▾</summary><div class="optimizer-panel optimizer-options"></div></details>
+                  <div class="composer-command-row">
+                    <div class="composer-tools" role="group" aria-label="Brief tools">
+                      <button class="tool-button" data-action="attach-files" id="attach-files" title="Attach images, videos, PDFs, Word documents, text or code" aria-label="Attach files"><svg viewBox="0 0 20 20"><path d="m15.5 9.5-5.8 5.8a3.6 3.6 0 0 1-5.1-5.1l6.2-6.2a2.4 2.4 0 0 1 3.4 3.4l-6.1 6.1a1.2 1.2 0 0 1-1.7-1.7l5.6-5.6"/></svg><span>Attach</span></button>
+                      <button class="tool-button" id="open-voice" title="Voice mode (⌘⇧V)" aria-label="Open voice mode" aria-keyshortcuts="Meta+Shift+V"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7" y="2" width="6" height="10" rx="3"/><path d="M4 9a6 6 0 0 0 12 0M10 15v3m-3 0h6"/></svg></button>
+                      <button type="button" id="open-cooper" aria-controls="cooper" aria-expanded="false" aria-haspopup="dialog" aria-keyshortcuts="Meta+Shift+C" title="Cooper (⌘⇧C)">Cooper</button>
+                    </div>
+                    <div class="composer-actions">
+                      <div class="optimizer-tools">
+                        <button id="optimize" class="tool-button" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m3 16 9-9 2 2-9 9zM5 2v4M3 4h4m8-3v4m-2-2h4"/></svg>Optimize</button>
+                        <details id="optimizer-menu"><summary aria-label="Choose prompt optimizer" title="Choose prompt optimizer">▾</summary><div class="optimizer-panel optimizer-options"></div></details>
+                      </div>
+                      <button class="run-button" id="run-task"><span id="run-label">Run</span><svg viewBox="0 0 20 20"><path d="M4 10h12m-5-5 5 5-5 5"/></svg><kbd>↵</kbd></button>
+                    </div>
                   </div>
-                  <button class="run-button" id="run-task"><span id="run-label">Run</span><svg viewBox="0 0 20 20"><path d="M4 10h12m-5-5 5 5-5 5"/></svg><kbd>↵</kbd></button>
                 </div>
               </div>
-              <div class="composer-footnote" id="composer-footnote"><span>⌁</span> Runs on your Mac with your own agents and sign-ins. Relay never sees your logins.</div>
+              <div class="composer-footnote" id="composer-footnote"><span><kbd>Enter</kbd> to run</span><span><kbd>Shift + Enter</kbd> for a new line</span></div>
             </div>
           </div>
 
           <button class="setup-scrim" data-action="close-inspector" aria-label="Close task setup" tabindex="-1" hidden></button>
           <aside class="inspector" id="task-inspector" aria-label="Task setup">
-            <section class="inspector-section mode-section"><div class="section-label">Mode</div><div class="mode-row" role="tablist" aria-label="Work mode">
-<button class="mode-tab active" data-mode="research" role="tab" aria-selected="true">Research</button><button class="mode-tab" data-mode="code" role="tab" aria-selected="false">Coding</button><button class="mode-tab" data-mode="marketing" role="tab" aria-selected="false">Marketing</button><button class="mode-tab" data-mode="mvp" role="tab" aria-selected="false">MVP</button><button class="mode-tab" data-mode="launch" role="tab" aria-selected="false">Launch</button></div><p class="section-note mode-run-note" id="mode-run-note"></p><div id="route-summary" hidden></div></section>
+            <div class="inspector-heading"><h2>Task setup</h2></div>
             <section class="inspector-section"><div class="inspector-section-head"><h2>Working folder</h2><button class="text-link" data-action="pick-project">Change</button></div><div id="working-folder"></div></section>
-            <section class="inspector-section"><div class="inspector-section-head"><h2>AI agents <span id="agent-selected-count">0</span></h2><button class="text-link" data-page="connections">+ Add</button></div><p class="section-note">Your team, with a role for each agent.</p><div class="agent-route-list" id="agent-route-list"></div></section>
+            <section class="inspector-section"><div class="inspector-section-head"><h2>AI agents <span id="agent-selected-count">0</span></h2><button class="text-link" data-page="connections">+ Add</button></div><div class="agent-route-list" id="agent-route-list"></div></section>
             <section class="inspector-section"><div class="inspector-section-head"><h2>System</h2><span class="metric-live" id="metrics-status">On this Mac</span></div><div id="system-metrics"></div></section>
             <section class="inspector-section"><div class="inspector-section-head"><h2>AI usage</h2><span class="scope-label">This thread</span></div><div class="run-facts" id="run-facts"></div><div id="ai-usage"></div><p class="usage-disclaimer">As reported by each agent for this thread, including planning and earlier attempts. Subscription balances aren't exposed by these tools.</p></section>
           </aside>
+        </div>
+      </section>
+
+      <section class="view" id="view-build" aria-labelledby="build-title">
+        <div class="page-container build-page">
+          <header class="page-header build-page-header">
+            <div><h1 id="build-title">Local Build</h1><p>Turn a code request into verified changes in your project.</p></div>
+            <span class="build-machine"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="12" rx="2"/><path d="M8 20h8m-4-3.5V20"/></svg> Builds on this Mac</span>
+          </header>
+          <form id="build-form">
+            <section class="build-project build-panel" aria-labelledby="build-project-title">
+              <div class="build-project-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3.5 7a2 2 0 0 1 2-2H9l2 2h7.5a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="m10 12-2 2 2 2m4-4 2 2-2 2"/></svg></div>
+              <div class="build-project-info">
+                <h2 id="build-project-title">Project folder</h2>
+                <strong id="build-project-name">No project selected</strong>
+                <p id="build-path" role="status">Choose the folder Relay may edit.</p>
+              </div>
+              <div class="build-project-actions">
+                <button type="button" id="build-use-workspace" class="build-text-button" hidden>Use working folder</button>
+                <button type="button" id="build-choose" class="outline-button build-choose-button" aria-describedby="build-path"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6a1 1 0 0 1 1-1h4l2 2h6a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM10 9v4m-2-2h4"/></svg><span id="build-choose-label">Choose folder</span></button>
+              </div>
+            </section>
+
+            <section class="build-editor build-panel" aria-labelledby="build-editor-title">
+              <div class="build-panel-heading"><h2 id="build-editor-title"><label for="build-request">Change request</label></h2><span id="build-request-count" class="build-count">0 / 8,000</span></div>
+              <textarea id="build-request" rows="8" required aria-describedby="build-request-help" placeholder="Describe what you want to change…&#10;&#10;Example: Add email validation to the sign-up form and keep its existing layout."></textarea>
+              <p id="build-request-help" class="build-hint"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 9v4m0-6v.2"/></svg> Include relevant files and the expected behavior.</p>
+            </section>
+
+            <section class="build-config build-panel" aria-labelledby="build-config-title">
+              <div class="build-panel-heading"><h2 id="build-config-title">Build settings</h2></div>
+              <div class="build-setting">
+                <div class="build-field-heading"><label for="build-proposer">Coding agent</label><span class="build-provider-state" id="build-provider-state" role="status" data-state="checking"><i aria-hidden="true"></i><span id="build-provider-label">Checking</span></span></div>
+                <div class="build-select">
+                  <svg class="build-select-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="m7 5-5 5 5 5m6-10 5 5-5 5M11.5 3l-3 14"/></svg>
+                  <select id="build-proposer" aria-describedby="build-detail" disabled></select>
+                  <svg class="build-chevron" viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4"/></svg>
+                </div>
+                <p id="build-detail" class="build-hint" role="status">Checking eligible AI accounts…</p>
+                <div class="build-account-actions">
+                  <button type="button" class="build-text-button" data-action="open-accounts">Connect AI accounts</button>
+                  <button type="button" class="build-text-button build-refresh-button" id="build-refresh" title="Check sign-in again"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M15.5 8A6 6 0 1 0 16 11.5M16 4v4h-4"/></svg>Refresh</button>
+                </div>
+              </div>
+              <div class="build-setting build-test-setting">
+                <div class="build-field-heading"><label for="build-test">Verification test</label><span id="build-test-detection" class="build-detection" hidden>Detected</span></div>
+                <div class="build-select">
+                  <svg class="build-select-icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="4" width="15" height="12" rx="2"/><path d="m6 7 3 3-3 3m5 0h3"/></svg>
+                  <select id="build-test" aria-describedby="build-test-detail" disabled></select>
+                  <svg class="build-chevron" viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4"/></svg>
+                </div>
+                <div class="build-test-command" id="build-test-command" hidden><span aria-hidden="true">$</span><code id="build-command-text"></code></div>
+                <p id="build-test-detail" class="build-hint">Relay checks the project for a supported test command.</p>
+              </div>
+            </section>
+
+            <section class="build-process" aria-labelledby="build-process-title">
+              <h2 id="build-process-title">How your build runs</h2>
+              <ol class="build-process-steps">
+                <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 7-5 5 5 5m8-10 5 5-5 5m-3-13-2 16"/></svg><div><strong>AI asks for actions</strong></div></li>
+                <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4v5c0 4-3 7-8 9-5-2-8-5-8-9V7z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg><div><strong>Relay checks and runs them</strong><span>(commands in a sandbox: no internet, writes only in this folder)</span></div></li>
+                <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 11.5 3 3 5-5"/></svg><div><strong>Results go back until it's done;</strong> <span>Undo restores everything</span></div></li>
+              </ol>
+            </section>
+            <div class="build-runbar">
+              <div class="build-run-state"><span id="build-readiness" role="status">Choose a project folder to begin.</span><p id="build-error" role="alert"></p></div>
+              <button type="submit" class="primary-action" id="build-run" disabled><span id="build-run-label">Start build</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12m-5-5 5 5-5 5"/></svg></button>
+            </div>
+          </form>
+          <section class="build-panel build-loop" id="build-session" aria-label="Build session" hidden>
+            <header class="build-loop-header" role="status"><strong class="build-badge" data-session-status></strong><span data-session-context></span></header>
+            <div data-paste-steps hidden>
+              <div class="build-loop-step">
+                <label for="build-message">1. Send this message to the chat</label>
+                <textarea id="build-message" rows="5" readonly></textarea>
+                <div class="build-loop-actions"><button class="outline-button" id="build-copy">Copy message</button><button class="outline-button" id="build-open-chat"></button></div>
+              </div>
+              <div class="build-loop-step">
+                <label for="build-reply">2. Bring the reply back to Relay</label>
+                <textarea id="build-reply" rows="4" placeholder="Paste the chat's whole reply here"></textarea>
+                <button class="primary-action" id="build-send" disabled>Run these actions</button>
+              </div>
+            </div>
+            <p data-loop-running hidden>Relay is running the actions…</p>
+            <p data-loop-result hidden></p>
+            <h3>Activity</h3><div id="build-log"></div>
+            <h3>Changed files</h3><div data-loop-files></div>
+            <button class="outline-button" id="build-diff">Show changes</button><div data-loop-diff></div>
+            <p data-loop-error role="alert"></p>
+            <div class="build-loop-actions"><button class="outline-button" id="build-stop">Stop</button><button class="outline-button" id="build-undo">Undo all changes</button><button class="outline-button" id="build-new">New build</button></div>
+          </section>
+          <section class="build-panel build-loop" aria-label="Recent builds"><h2>Recent builds</h2><div id="build-sessions"></div></section>
         </div>
       </section>
 
@@ -166,5 +273,6 @@
   <script src="markdown.js"></script>
   <script src="app.js"></script>
   <script src="voice.js"></script>
+  <script src="cooper.js"></script>
 </body>
 </html>

@@ -970,7 +970,7 @@ final class AgentRegistry {
             s.efforts = s.id == "claude" ? ClaudeCodeAdapter.efforts : s.id == "codex" ? CodexAdapter.efforts : nil
             return s
         }
-        let annotated = AgentRegistry.annotateVia(result)
+        let annotated = AgentRegistry.annotateVia(HandoffPolicy.apply(result))
         await MainActor.run { self.lastStatuses = annotated; self.lastCheckedAt = checked }
         return annotated
     }
@@ -995,7 +995,8 @@ final class AgentRegistry {
                 s.runsViaNote = ready("claude") ? "Runs automatically with Claude Code on your Claude account" : "Connect Claude Code (it uses your Claude account) to run this automatically"
             case "handoff:manus":
                 s.runsVia = "manus"; s.runsViaReady = ready("manus")
-                s.runsViaNote = ready("manus") ? "Runs automatically through the Manus API on your Manus account" : "Connect Manus with an API key to run this automatically"
+                s.runsViaReady = false
+                s.runsViaNote = "Automatic handoff unavailable: Manus only offers API-key access. Use the Manus app by hand."
             case "handoff:cardboard":
                 let cb = Executables.find("cb") ?? Executables.find("cardboard")
                 let driver = ready("claude") ? "claude" : ready("codex") ? "codex" : nil
@@ -1105,6 +1106,7 @@ final class AgentRegistry {
         case "ollama": return "Ollama"
         case "apple": return "Apple on-device"
         case "manus": return "Manus"
+        case "local-build": return "Local Build"
         default: return apps.first { $0.id == id }?.name ?? extraName(id) ?? id
         }
     }

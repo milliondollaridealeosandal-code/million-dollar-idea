@@ -12,3 +12,7 @@ service-account*.json
 .DS_Store
 __pycache__/
 *.py[cod]
+
+# Local reference footage (third-party or personal; never commit)
+video-research/references/_files/
+reels/_references/

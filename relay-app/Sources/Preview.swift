@@ -409,6 +409,16 @@ final class PreviewController: NSObject, WKNavigationDelegate, WKScriptMessageHa
     func testComment(selector: String, note: String) async throws {
         _ = try await webView.evaluateJavaScript("window.__relayCommentOn(\(Self.jsString(selector)), \(Self.jsString(note)))", in:nil,contentWorld:.defaultClient)
     }
+    /// Self-test: the agent menu as the user sees it, then press Apply with one of its entries and an access level.
+    func testAgentChoices() -> [String] { agentMenu.itemArray.compactMap { $0.representedObject as? String } }
+    func testApply(agent: String, access: String) -> Bool {
+        guard let i = agentMenu.itemArray.firstIndex(where: { $0.representedObject as? String == agent }), let a = ["read", "edit", "full"].firstIndex(of: access) else { return false }
+        agentMenu.selectItem(at: i); accessMenu.selectItem(at: a); updateButtons()
+        guard applyButton.isEnabled else { return false }
+        applyChanges(); return true
+    }
+    func testStatusText() -> String { statusLabel.stringValue }
+    func testPageText(_ selector: String) async -> String { (try? await webView.evaluateJavaScript("(document.querySelector(\(Self.jsString(selector)))||{}).textContent||''", in: nil, contentWorld: .defaultClient)) as? String ?? "" }
     func testPageCanPost() async -> Bool { (try? await webView.evaluateJavaScript("!!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.relayPreview)",in:nil,contentWorld:.page)) as? Bool ?? false }
     static func jsString(_ s: String) -> String { String(data:try! JSONSerialization.data(withJSONObject:[s]),encoding:.utf8)!.dropFirst().dropLast().description }
 

@@ -184,21 +184,63 @@
     const setAuth = async mode => { await relay.call("testWrite", { path: "/tmp/relay-test/fake-auth", text: mode }); await refreshAgents(); return agents.find(a => a.id === "claude"); };
     let c = await setAuth("signed_out");
     check(c.authState === "signed_out" && !c.ready, "signed-out Claude Code is not ready");
+    check(c.handoff === "signed_out" && c.setupAction === "signin" && c.setupLabel === "Sign in to Anthropic" && !c.autoRoute, `SIGN-IN signed out: the card offers Sign in to Anthropic (${c.setupAction}/${c.setupLabel})`);
     let blocked; try { await relay.call("startRun", { mode: "research", brief: "should not start", permission: "read", reviewPlan: false, planner: "none", readyAgents: ["claude"], profiles: [], skillsPrompt: "", fallbackPlan: [{ agent: "claude", role: "x", instruction: "x" }] }); } catch (e) { blocked = e.message; }
-    check(/isn't signed in/.test(blocked || ""), "a task with a signed-out agent doesn't start");
+    check(/isn't signed in. Sign in to Anthropic/.test(blocked || ""), "a task with a signed-out agent doesn't start");
     c = await setAuth("malformed");
     check(c.authState === "unknown" && !c.ready, "unreadable status is unknown, not ready");
     c = await setAuth("apikey");
-    check(c.ready && /API key/.test(c.authMethod || "") && !c.account, `API key sign-in is labelled as such (${c.authMethod})`);
+    check(!c.ready && c.handoff === "key_only" && /API key/.test(c.authMethod || "") && !c.account, `SIGN-IN key-only: an API-key sign-in is labelled and not ready (${c.authMethod})`);
+    check(/^Automatic handoff unavailable/.test(c.detail) && !c.setupAction && !c.autoRoute, `SIGN-IN key-only: the card says automatic handoff is unavailable and offers no setup (${c.detail})`);
+    blocked = null; try { await relay.call("startRun", { mode: "research", brief: "key only", permission: "read", reviewPlan: false, planner: "none", readyAgents: ["claude"], profiles: [], skillsPrompt: "", fallbackPlan: [{ agent: "claude", role: "x", instruction: "x" }] }); } catch (e) { blocked = e.message; }
+    check(/Automatic handoff unavailable for Claude Code/.test(blocked || ""), "SIGN-IN key-only: a task can't use an API-key Claude Code");
+    let keyTest; try { await relay.call("testAgent", { id: "claude" }); } catch (e) { keyTest = e.message; }
+    check(/Automatic handoff unavailable/.test(keyTest || ""), "SIGN-IN key-only: Test connection refuses (it would be a billed request)");
+    let keyAcct = (await relay.call("accounts")).find(a => a.id === "claude");
+    check(keyAcct && keyAcct.handoff === "key_only" && !keyAcct.connected && !keyAcct.action, "SIGN-IN key-only: the accounts list offers no Connect action");
     c = await setAuth("");
-    check(c.ready && /subscription/.test(c.authMethod || ""), "subscription sign-in is labelled");
+    check(c.ready && c.handoff === "ready" && c.autoRoute && /subscription/.test(c.authMethod || ""), "SIGN-IN ready: subscription sign-in is labelled and used");
     // Claude Code pointed at a gateway that isn't running (this Mac's real problem): needs attention, not ready.
     await relay.call("testWrite", { path: "/tmp/relay-test/claude-settings.json", text: JSON.stringify({ env: { ANTHROPIC_BASE_URL: "http://127.0.0.1:9/v1", ANTHROPIC_AUTH_TOKEN: "not-read" } }) });
     await refreshAgents(); c = agents.find(a => a.id === "claude");
     log(`gateway: state=${c.authState} detail=${c.detail}`);
-    check(c.authState === "needs_attention" && !c.ready && /127\.0\.0\.1:9/.test(c.detail) && /isn't|nothing is answering/.test(c.detail), "dead gateway in Claude Code settings is reported, not ready");
+    check(c.authState === "needs_attention" && !c.ready && c.handoff === "unsupported" && /127\.0\.0\.1:9/.test(c.detail) && /^Automatic handoff unavailable/.test(c.detail) && !c.setupAction, "SIGN-IN unsupported: a gateway in Claude Code settings is reported, not ready, no setup offered");
     await relay.call("testWrite", { path: "/tmp/relay-test/claude-settings.json", text: "{}" });
     c = (await refreshAgents(), agents.find(a => a.id === "claude"));
+    // Key-only Claude is left out of Cooper and Local Build too, not just runs.
+    await setAuth("apikey");
+    const keyCooper = await relay.call("cooperStatus");
+    const keyBuild = await relay.call("localBuildOptions");
+    const keyProposer = keyBuild.proposers.find(x => x.id === "claude");
+    check(!keyCooper.agents.some(a => a.id === "claude") && keyProposer && !keyProposer.ready && /Automatic handoff unavailable/.test(keyProposer.detail), `SIGN-IN key-only: Cooper and Local Build don't use an API-key Claude (${keyProposer?.detail})`);
+    c = await setAuth("");
+    // Codex: ChatGPT sign-in is ready; signed out offers Sign in to OpenAI; an API key is unavailable.
+    const setCodex = async mode => { await relay.call("testWrite", { path: "/tmp/relay-test/fake-codex-auth", text: mode }); await refreshAgents(); return agents.find(a => a.id === "codex"); };
+    let cx = await setCodex("apikey");
+    check(!cx.ready && cx.handoff === "key_only" && /^Automatic handoff unavailable/.test(cx.detail) && !cx.setupAction, `SIGN-IN key-only: Codex on an OpenAI API key is unavailable (${cx.detail})`);
+    check(!(await relay.call("localBuildOptions")).proposers.find(x => x.id === "codex").ready, "SIGN-IN key-only: Local Build doesn't offer an API-key Codex");
+    cx = await setCodex("signed_out");
+    check(!cx.ready && cx.handoff === "signed_out" && cx.setupLabel === "Sign in to OpenAI", `SIGN-IN signed out: Codex offers Sign in to OpenAI (${cx.setupLabel})`);
+    cx = await setCodex("");
+    check(cx.ready && cx.handoff === "ready" && cx.autoRoute, "SIGN-IN ready: Codex on ChatGPT is used");
+    // Gemini CLI: only "Sign in with Google" counts; the choice is read from its settings file.
+    const setGemini = async type => { await relay.call("testWrite", { path: "/tmp/relay-test/gemini-settings.json", text: type == null ? "" : JSON.stringify({ security: { auth: { selectedType: type } } }) }); await refreshAgents(); return agents.find(a => a.id === "gemini"); };
+    let gm = await setGemini("gemini-api-key");
+    check(!gm.ready && gm.handoff === "key_only" && !gm.setupAction && /Automatic handoff unavailable/.test(gm.detail), `SIGN-IN key-only: Gemini on an API key is unavailable (${gm.detail})`);
+    let gemTest; try { await relay.call("testAgent", { id: "gemini" }); } catch (e) { gemTest = e.message; }
+    check(/Automatic handoff unavailable/.test(gemTest || ""), "SIGN-IN key-only: Gemini Test connection refuses (no billed request)");
+    gm = await setGemini("vertex-ai");
+    check(!gm.ready && gm.handoff === "unsupported" && !gm.setupAction && /Sign in with Google/.test(gm.detail), `SIGN-IN unsupported: Gemini on Vertex AI is unavailable (${gm.detail})`);
+    gm = await setGemini(null);
+    check(!gm.ready && gm.handoff === "signed_out" && gm.setupLabel === "Sign in to Google", `SIGN-IN signed out: Gemini offers Sign in to Google (${gm.setupLabel})`);
+    gemTest = null; try { await relay.call("testAgent", { id: "gemini" }); } catch (e) { gemTest = e.message; }
+    check(/Sign in to Google/.test(gemTest || ""), "SIGN-IN signed out: Gemini Test connection waits for the Google sign-in");
+    gm = await setGemini("oauth-personal");
+    check(!gm.ready && gm.handoff === "unknown" && /Sign in with Google/.test(gm.detail), "Gemini set to Google sign-in still needs one Test connection");
+    // Manus only offers API keys: unavailable, no key form, nothing stored.
+    const mn = agents.find(a => a.id === "manus");
+    check(mn && !mn.ready && mn.handoff === "key_only" && !mn.setupAction && /^Automatic handoff unavailable/.test(mn.detail), `SIGN-IN key-only: Manus is unavailable with no Connect action (${mn?.setupAction})`);
+    c = agents.find(a => a.id === "claude");
     check(c.access?.full?.enforcement === "partial" && c.access?.read?.enforcement === "enforced", "access matrix says what Claude Code enforces");
 
     // 5d. A run that was live when Relay quit loads as interrupted and isn't re-run
@@ -222,7 +264,7 @@
     check(!!info.userName && info.workspaceFolder?.includes("workspace"), `appInfo from this Mac (${info.userName})`);
     const m = await relay.call("systemMetrics", {});
     check(m.memoryTotalBytes > 0 && m.diskFreeBytes > 0, "system metrics read");
-    check(agents.filter(a => !a.ready && a.kind !== "builtin").every(a => a.setupAction || a.installURL), "every missing agent has a next step");
+    check(agents.filter(a => !a.ready && a.kind !== "builtin").every(a => a.setupAction || a.installURL || ["key_only", "unsupported"].includes(a.handoff)), "every missing agent has a next step (or says automatic handoff is unavailable)");
     setPage("connections"); await wait(300);
     click('[data-action="test-agent"][data-id="claude"]');
     check(await until(() => agentTests.claude && !agentTests.claude.running, 30000), "agent test finishes");
@@ -252,9 +294,11 @@
     run = lastRun();
     const helpers = run.steps.filter(s => s.delegatedBy);
     log(`run8 status=${run.status} steps=${run.steps.map(s => `${s.agent}:${s.status}${s.delegatedBy ? "(helper)" : ""}`).join(" | ")}`);
-    check(run.status === "done" && helpers.length >= 1 && helpers.every(h => h.agent === "custom:echo-agent" && h.status === "done" && /HELPER_OK/.test(h.output)), "Claude handed work to the added agent, which did it");
+    check(run.status === "done" && helpers.length >= 1 && helpers.every(h => h.agent === "codex" && h.status === "done" && /HELPER_OK/.test(h.output)), "Claude handed work to Codex (a signed-in subscription agent), which did it");
+    const delegateLists = (await relay.call("testFileInfo", { path: "/tmp/relay-test/delegate-list.log" })).text.trim().split("\n").map(l => JSON.parse(l));
+    check(delegateLists.length > 0 && delegateLists.every(ids => !ids.some(id => id.startsWith("custom:") || id === "manus")), `SIGN-IN automatic delegation never offers an added agent whose sign-in Relay can't confirm (${JSON.stringify(delegateLists.at(-1))})`);
     check(run.steps.filter(s => !s.delegatedBy).every(s => /Helper says/.test(s.output)), "the helper's answer went back to Claude");
-    check(run.steps.some(s => s.tools.some(t => /Handed (work|a task) to Echo agent/.test(t.label))), "handoff shown in activity");
+    check(run.steps.some(s => s.tools.some(t => /Handed (work|a task) to Codex/.test(t.label))), "handoff shown in activity");
     check(!!document.querySelector(".step-card.is-helper .handed-by"), "helper step shown in the thread");
     await wait(300); await snap("13-delegation");
 
@@ -325,7 +369,7 @@
     for (let k = 0; k < 100 && ["planning", "running"].includes((await relay.call("getThread", { id: oldFail.threadId })).runs[0].status); k++) await wait(150);
 
     // R13: a delegated task longer than 4,000 characters reaches the helper whole
-    r = await startRaw({ brief: "DELEGATEME LONGTASK", readyAgents: ["claude", "custom:echo-agent"], fallbackPlan: [{ agent: "claude", role: "Lead", instruction: "DELEGATEME LONGTASK" }] });
+    r = await startRaw({ brief: "DELEGATEME LONGTASK", readyAgents: ["claude", "codex"], fallbackPlan: [{ agent: "claude", role: "Lead", instruction: "DELEGATEME LONGTASK" }] });
     currentThread = await relay.call("getThread", { id: r.threadId }); renderThread();
     await until(finished, 60000);
     const longHelper = lastRun().steps.find(x => x.delegatedBy);
@@ -475,39 +519,234 @@
     await relay.call("testClosePreviews");
     state.settings.planner = "auto";
 
+    // 18. Local Build: a proposer returns typed edits; Relay validates, stages, applies, verifies, tests, and the live preview reloads
+    newTask(); state.settings.planner = "none"; state.permission = "read";
+    await startTask("Build a signup page");
+    await until(finished, 30000);
+    const lbThread = currentThread.id, lbFolder = lastRun().workingFolder;
+    const lbPage = lbFolder + "/index.html";
+    await relay.call("testWrite", { path: lbPage, text: '<!doctype html><html><head><title>Signup</title></head><body><h1>Join us</h1><button id="signup">Sign up</button><p>Sign up takes a minute.</p></body></html>' });
+    const passingTest = "import unittest, pathlib\nclass PageTest(unittest.TestCase):\n    def test_button_present(self):\n        self.assertIn('<button id=\"signup\">', pathlib.Path('index.html').read_text())\n";
+    await relay.call("testWrite", { path: lbFolder + "/test_page.py", text: passingTest });
+    const lbOpts = await relay.call("localBuildOptions", { folder: lbFolder });
+    log("local build options: " + JSON.stringify({ proposers: lbOpts.proposers.map(p => p.id + "=" + p.ready), detected: lbOpts.detectedTest }));
+    check(lbOpts.proposers.find(p => p.id === "claude")?.ready && lbOpts.proposers.some(p => p.id === "fixture") && lbOpts.detectedTest === "python-unittest", "Local Build offers Claude on the subscription sign-in plus the self-test fixture, and picks the folder's trusted Python tests");
+    check(!lbOpts.proposers.some(p => p.id === "ollama"), "Local Build has no local-model proposer");
+    // Point and edit in the existing live preview, then press its own Apply button with Local Build.
+    await relay.call("openPreview", { threadId: lbThread, path: lbPage });
+    check(await (async () => { for (let k = 0; k < 40; k++) { const st = await relay.call("testPreviewState", { threadId: lbThread }); if (st.open && st.title === "Signup") return true; await wait(250); } return false; })(), "Local Build: the live preview opens the page");
+    await relay.call("testPreviewComment", { threadId: lbThread, commentMode: true, selector: "#signup", note: "Change the button label 'Sign up' to 'Create account'" });
+    check(await until(() => (currentThread.comments || []).length === 1, 8000), "Local Build: the point-and-edit request lands on the task");
+    const lbReloads = (await relay.call("testPreviewState", { threadId: lbThread })).reloads;
+    const menu = await relay.call("testPreviewApply", { threadId: lbThread, refresh: true });
+    check(menu.choices[0] === "local-build", "the preview's agent menu offers Local Build");
+    const pressed = await relay.call("testPreviewApply", { threadId: lbThread, agent: "local-build", access: "edit" });
+    check(pressed.pressed, "Apply pressed in the preview window with Local Build");
+    let lbRun;
+    for (let i = 0; i < 200; i++) { const t = await relay.call("getThread", { id: lbThread }); lbRun = t.runs[t.runs.length - 1]; if (lbRun.steps[0]?.agent === "local-build" && !["planning", "running"].includes(lbRun.status)) break; await wait(150); }
+    const lbStep = lbRun.steps[0];
+    log("local build step: " + JSON.stringify({ status: lbRun.status, outcome: lbStep.outcome, files: (lbStep.files || []).map(f => f.path), reason: lbStep.outcomeReason, tools: lbStep.tools.map(t => t.label) }));
+    const lbDisk = (await relay.call("testFileInfo", { path: lbPage })).text;
+    check(/<button id="signup">Create account<\/button>/.test(lbDisk) && /<p>Sign up takes a minute.<\/p>/.test(lbDisk), "Local Build: the button label changed on disk, and only the button");
+    check(lbRun.status === "done" && lbStep.outcome === "completed" && (lbStep.files || []).some(f => f.path.endsWith("/index.html")), "Local Build: the run is confirmed with the changed file recorded");
+    check(/python3 -m unittest discover -v → passed/.test(lbStep.output) && /test_button_present/.test(lbStep.output) && /Ran 1 test/.test(lbStep.output), "Local Build: the trusted tests ran and their output is on the step");
+    check(lbStep.tools.some(t => /network off/.test(t.label)) && lbStep.tools.some(t => /Wrote and verified index.html/.test(t.label)), "Local Build: tests ran with the network off and the write was verified by sha256");
+    const lbArgs = (await relay.call("testFileInfo", { path: "/tmp/relay-test/claude-args.log" })).text.trim().split("\n").pop();
+    const lbArgList = JSON.parse(lbArgs);
+    check(lbArgList.includes("--json-schema") && lbArgList[lbArgList.indexOf("--tools") + 1] === "" && lbArgList.includes("--strict-mcp-config") && !lbArgs.includes("Bash") && !lbArgs.includes("--allowedTools"), "Local Build: Claude is asked for schema-constrained JSON with every tool off");
+    const stagedDir = (lbStep.output.match(/before\/after copies: (.+)$/m) || [])[1];
+    const stagedPlan = stagedDir && (await relay.call("testFileInfo", { path: stagedDir + "/plan.json" })).text;
+    check(stagedPlan && /"replace_text"/.test(stagedPlan) && (await relay.call("testFileInfo", { path: stagedDir + "/before/index.html" })).text.includes(">Sign up<"), "Local Build: the plan and original file are staged in Relay's data folder");
+    check(await until(() => currentThread.comments?.[0]?.status === "sent", 5000), "Local Build: the preview request is marked sent after the confirmed change");
+    check(await (async () => { for (let k = 0; k < 20; k++) { if ((await relay.call("testPreviewState", { threadId: lbThread })).reloads > lbReloads) return true; await wait(250); } return false; })(), "Local Build: the live preview reloads");
+    check(await (async () => { for (let k = 0; k < 20; k++) { if ((await relay.call("testPreviewPage", { threadId: lbThread, selector: "#signup" })).text === "Create account") return true; await wait(250); } return false; })(), "Local Build: the reloaded preview shows the new label");
+    await snap("18-local-build-preview");
+
+    // The deterministic fixture (self-test only), started from the main window's API with a chosen folder and test preset.
+    const lbRunOnce = async params => {
+      const r = await relay.call("localBuildRun", Object.assign({ threadId: lbThread, folder: lbFolder, test: "python-unittest" }, params));
+      let run; for (let i = 0; i < 200; i++) { run = (await relay.call("getThread", { id: r.threadId })).runs.find(x => x.id === r.runId); if (!["planning", "running"].includes(run.status)) break; await wait(150); }
+      return run;
+    };
+    let fx = await lbRunOnce({ request: "Change 'Create account' to 'Start free'", proposer: "fixture" });
+    check(fx.status === "done" && /deterministic test fixture/.test(fx.steps[0].output) && />Start free</.test((await relay.call("testFileInfo", { path: lbPage })).text), "Local Build fixture: request → on-disk change → tests passed");
+
+    check(lbOpts.proposers.some(p => p.id === "codex" && p.ready), "Local Build offers Codex signed in through ChatGPT");
+    const refusedCodex = await lbRunOnce({ request: "TEST_UNEXPECTED_TOOL Change 'Start free' to 'Start building'", proposer: "codex" });
+    check(refusedCodex.status === "failed" && /attempted a tool action/.test(refusedCodex.error) && />Start free</.test((await relay.call("testFileInfo", { path: lbPage })).text), "Local Build refuses unexpected Codex tool events and leaves files untouched");
+
+    // Refusals: nothing is written for any of these.
+    const lbSha = (await relay.call("testFileInfo", { path: lbPage })).sha256;
+    const lbPlan = (edit, extra) => JSON.stringify(Object.assign({ version: 1, summary: "t", edits: [Object.assign({ op: "replace_text", path: "index.html", find: ">Start free<", replace: ">X<", baseSha256: lbSha }, edit)] }, extra || {}));
+    await relay.call("testWrite", { path: lbFolder + "/.env", text: "KEY=1\n" });
+    await relay.call("testWrite", { path: lbFolder + "/package.json", text: '{"scripts":{"build":"echo"}}' });
+    await relay.call("testWrite", { path: lbFolder + "/keys.js", text: "const k = `-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----`;\n" });
+    await relay.call("testWrite", { path: lbFolder + "/dup.html", text: "<b>Go</b><b>Go</b>" });
+    await relay.call("testSymlink", { path: lbFolder + "/link.html", target: lbPage });
+    await relay.call("testSymlink", { path: lbFolder + "/outside", target: "/etc" });
+    const lbCases = [
+      ["traversal", lbPlan({ path: "../index.html" })], ["traversal", lbPlan({ path: "/etc/hosts" })],
+      ["symlink", lbPlan({ path: "link.html" })], ["symlink", lbPlan({ path: "outside/hosts.html" })],
+      ["secret", lbPlan({ path: ".env", find: "KEY" })], ["secret", lbPlan({ path: "keys.js", find: "const" })],
+      ["protected", lbPlan({ path: "package.json", find: "build" })], ["protected", lbPlan({ path: "test_page.py", find: "signup" })],
+      ["stale", lbPlan({ baseSha256: "0".repeat(64) })], ["not_found", lbPlan({ find: ">Nope<" })],
+      ["ambiguous", lbPlan({ path: "dup.html", find: "Go", baseSha256: (await relay.call("testFileInfo", { path: lbFolder + "/dup.html" })).sha256 })],
+      ["schema", lbPlan({}, { shell: "rm -rf ~" })], ["schema", lbPlan({ op: "run_command" })], ["schema", lbPlan({ command: "ls" })], ["version", lbPlan({}, { version: 2 })], ["schema", lbPlan({}, { version: true })],
+      ["missing", lbPlan({ path: "new.html" })],
+    ];
+    const lbGot = [];
+    for (const [, raw] of lbCases) { const r = await relay.call("testLocalBuildCheck", { folder: lbFolder, plan: raw }); lbGot.push(r.ok ? "accepted" : r.code); }
+    log("local build refusals: " + lbGot.join(","));
+    check(lbGot.every((code, i) => code === lbCases[i][0]), `Local Build refuses traversal, symlinks, secrets, protected/test files, stale, missing, ambiguous and non-typed plans (${lbGot.join(",")})`);
+    check((await relay.call("testFileInfo", { path: lbPage })).sha256 === lbSha, "Local Build: refused plans wrote nothing");
+    // The same refusals end to end, through the Claude proposer.
+    fx = await lbRunOnce({ request: "HOSTILE_SHELL change 'Start free' to 'X'", proposer: "claude" });
+    const fx2 = await lbRunOnce({ request: "HOSTILE_TRAVERSAL change 'Start free' to 'X'", proposer: "claude" });
+    check(fx.status === "failed" && /Rejected \(schema\).*shell/.test(fx.error) && fx2.status === "failed" && /Rejected \(traversal\)/.test(fx2.error) && (await relay.call("testFileInfo", { path: lbPage })).sha256 === lbSha, "Local Build: a proposal with a shell command or a path outside the folder is refused end to end");
+    let lbBadFolder; try { await relay.call("localBuildRun", { folder: "/", request: "x", proposer: "fixture" }); } catch (e) { lbBadFolder = e.message; }
+    check(/not your whole disk/.test(lbBadFolder || ""), "Local Build refuses the whole disk as a folder");
+    // Failing and hanging tests roll the change back.
+    await relay.call("testWrite", { path: lbFolder + "/test_page.py", text: passingTest + "    def test_label(self):\n        self.assertIn('>Start free<', pathlib.Path('index.html').read_text())\n" });
+    fx = await lbRunOnce({ request: "Change 'Start free' to 'Broken'", proposer: "fixture" });
+    check(fx.status === "failed" && /tests failed/i.test(fx.error) && /restored the original files/.test(fx.steps[0].output) && (await relay.call("testFileInfo", { path: lbPage })).sha256 === lbSha, "Local Build: failing tests roll the change back (sha256 verified)");
+    await relay.call("testWrite", { path: lbFolder + "/test_page.py", text: "import time, unittest\nclass Slow(unittest.TestCase):\n    def test_slow(self):\n        time.sleep(30)\n" });
+    const tStart = Date.now();
+    fx = await lbRunOnce({ request: "Change 'Start free' to 'Slow'", proposer: "fixture", testTimeoutSeconds: 2 });
+    check(fx.status === "failed" && /timed out/.test(fx.error) && Date.now() - tStart < 15000 && (await relay.call("testFileInfo", { path: lbPage })).sha256 === lbSha, "Local Build: a hanging test is stopped at its timeout and the change rolled back");
+    await relay.call("testWrite", { path: lbFolder + "/test_page.py", text: passingTest });
+    const codexRun = await lbRunOnce({ request: "Change 'Start free' to 'Start building'", proposer: "codex" });
+    log(`codex local build: status=${codexRun.status} error=${codexRun.error || ""} output=${JSON.stringify((codexRun.steps[0]?.output || "").slice(0, 400))}`);
+    check(codexRun.status === "done" && /Codex \(ChatGPT account\)/.test(codexRun.steps[0].output) && /→ passed/.test(codexRun.steps[0].output) && />Start building</.test((await relay.call("testFileInfo", { path: lbPage })).text), "Local Build applies a signed-in Codex proposal and runs trusted tests");
+
+    // The main window's Local Build panel (built by ChatGPT/Codex): options load and Run stays off until folder + request are set.
+    setPage("build"); await wait(800);
+    const propOpts = [...document.querySelectorAll("#build-proposer option")];
+    check(propOpts.some(o => o.value === "claude" && !o.disabled) && document.getElementById("build-run").disabled, "Local Build panel lists the ready proposer and keeps Run off without a folder");
+    await snap("18-local-build-panel");
+    // Choosing a project should select its detected preset, even after the empty-form default was "Don't run tests".
+    await selectBuildFolder(lbFolder);
+    check(buildTest.value === "python-unittest" && !document.getElementById("build-test-detection").hidden &&
+      document.getElementById("build-command-text").textContent === "python3 -m unittest discover -v",
+      "Local Build panel selects and shows the detected Python test");
+    buildRequest.value = "Change the signup button label";
+    buildRequest.dispatchEvent(new Event("input"));
+    check(!document.getElementById("build-run").disabled, "Local Build enables Start build after valid project, agent, test and request");
+    buildTest.value = "none";
+    buildTest.dispatchEvent(new Event("change"));
+    await refreshBuildOptions();
+    check(buildTest.value === "none" && document.getElementById("build-test-detection").hidden,
+      "Local Build preserves an explicit test choice when checking sign-in again");
+    buildRequest.value = "x".repeat(8001);
+    buildRequest.dispatchEvent(new Event("input"));
+    check(document.getElementById("build-run").disabled, "Local Build rejects requests above the 8,000-character limit");
+    buildRequest.value = "";
+    buildRequest.dispatchEvent(new Event("input"));
+    setPage("work");
+    await relay.call("testClosePreviews");
+    state.settings.planner = "auto";
+
+    // 19. Cooper: hands-free voice agent. Offline by default; online questions only to a chosen connected AI, after a yes.
+    let coopStatus = await relay.call("cooperStatus");
+    check(coopStatus.mode === "offline" && coopStatus.listening === false && coopStatus.agents.some(a => a.id === "claude") && !coopStatus.agents.some(a => ["ollama", "apple", "manus"].includes(a.id)), "Cooper starts offline, mic closed, and offers only connected subscription AIs for online questions");
+    const coop = (text, extra) => relay.call("cooperHandle", Object.assign({ text }, extra || {}));
+    let cr = await coop("Remember that my locker code is 4417");
+    check(cr.kind === "answer" && cr.notesChanged && /Saved on this Mac/.test(cr.say), "Cooper saves a spoken fact as a local note");
+    cr = await coop("what do you know about my locker");
+    check(/4417/.test(cr.say), "Cooper recalls the saved fact offline");
+    cr = await coop("correct note 1 to my locker code is 5520");
+    check(/5520/.test(cr.say) && (await relay.call("cooperNotes"))[0].text.includes("5520"), "Cooper corrects a note by voice");
+    cr = await coop("delete note 1");
+    check(cr.kind === "confirm" && (await coop("no")).say === "Okay, I won't." && (await relay.call("cooperNotes")).length === 1, "deleting a note needs a yes; no keeps it");
+    await coop("delete note 1"); cr = await coop("yes");
+    check(/Deleted/.test(cr.say) && (await relay.call("cooperNotes")).length === 0, "delete note + yes removes it");
+    const coopAdded = await relay.call("cooperNoteAdd", { kind: "fact", text: "My locker code is 4417" });
+    await relay.call("cooperNoteUpdate", { id: coopAdded.id, text: "My locker code is 4417 (gym)" });
+    check((await relay.call("cooperNotes"))[0].text.endsWith("(gym)"), "notes can be added and edited from the panel");
+    cr = await coop("what is the capital of France");
+    check(cr.kind === "offline" && /can't answer that offline/.test(cr.say), "offline: an unsupported question gets a clear answer and nothing is sent");
+    // Offline never falls back to network speech.
+    await relay.call("testCooperOnDevice", { value: false });
+    let coopOffErr; try { await relay.call("cooperStart"); } catch (e) { coopOffErr = e.message; }
+    check(/never falls back to network speech/.test(coopOffErr || "") && !(await relay.call("testVoiceState")).listening, "offline Cooper refuses to listen without on-device speech");
+    await relay.call("testCooperOnDevice", { value: true });
+    // Task status, read offline.
+        cr = await coop("what's the status", { threadId: lbThread });
+    check(/Build a signup page is (done|failed)/.test(cr.say), `Cooper reads the open task's status (${cr.say})`);
+    // Online: a chosen connected AI, only after a yes, only the question is sent, read-only.
+    await relay.call("cooperSettings", { mode: "online", agent: "" });
+    cr = await coop("What's a good name for a coffee shop?");
+    check(cr.kind === "offline" && /no connected AI is chosen/.test(cr.say), "online without a chosen AI says so instead of guessing");
+    let coopBadAgent; try { await relay.call("cooperSettings", { agent: "ollama" }); } catch (e) { coopBadAgent = e.message; }
+    check(!!coopBadAgent, "Cooper won't route to a local model or an unconnected agent");
+    await relay.call("cooperSettings", { mode: "online", agent: "claude" });
+    const coopPromptsBefore = (await relay.call("testFileInfo", { path: "/tmp/relay-test/claude-prompts.log" })).text.trim().split("\n").length;
+    cr = await coop("What's a good name for a coffee shop?");
+    check(cr.kind === "confirm" && /only your question/.test(cr.say) && (await relay.call("testFileInfo", { path: "/tmp/relay-test/claude-prompts.log" })).text.trim().split("\n").length === coopPromptsBefore, "online: Cooper asks before sending, and sends nothing yet");
+    cr = await coop("yes");
+    check(cr.kind === "handoff" && cr.handoff.agent === "claude" && cr.handoff.sent === "What's a good name for a coffee shop?", "after yes, Cooper says and shows the handoff");
+    const coopAns = await relay.call("cooperAwait", { threadId: cr.handoff.threadId, runId: cr.handoff.runId });
+    const coopThread = await relay.call("getThread", { id: cr.handoff.threadId });
+    const coopRun = coopThread.runs.find(r => r.id === cr.handoff.runId);
+    const coopPrompt = (await relay.call("testFileInfo", { path: "/tmp/relay-test/claude-prompts.log" })).text.trim().split("\n").pop();
+    const coopArgs = (await relay.call("testFileInfo", { path: "/tmp/relay-test/claude-args.log" })).text.trim().split("\n").pop();
+    log(`cooper online: ${coopAns.status} "${String(coopAns.say).slice(0, 80)}" perm=${coopRun.permission} agent=${coopRun.steps[0].agent}`);
+    check(coopAns.status === "done" && coopAns.say.length > 0, "the stand-in AI's answer comes back to speak");
+    check(coopPrompt.includes("coffee shop") && !coopPrompt.includes("4417") && !coopPrompt.includes("locker"), "only the question was sent: saved notes stayed on this Mac");
+    check(coopRun.permission === "read" && coopRun.config.allowDelegation === false && coopArgs.includes("--disallowedTools") && /Bash/.test(coopArgs.split("--disallowedTools")[1] || ""), "the handoff runs read-only with no commands and no delegation");
+    await relay.call("cooperSettings", { mode: "offline" });
+    cr = await coop("What's a good name for a coffee shop?");
+    check(cr.kind === "offline", "back offline, the same question is not sent");
+    // Stopping a task is consequential: it needs a yes.
+    const coopSlow = await startRaw({ brief: "SLOWME cooper stop", fallbackPlan: [{ agent: "claude", role: "x", instruction: "SLOWME" }] });
+    await wait(800);
+    cr = await coop("stop the task", { threadId: coopSlow.threadId });
+    check(cr.kind === "confirm", "stop the task asks for a yes first");
+    cr = await coop("yes");
+    let coopSlowRun; for (let i = 0; i < 60; i++) { coopSlowRun = (await relay.call("getThread", { id: coopSlow.threadId })).runs[0]; if (coopSlowRun.status === "cancelled") break; await wait(150); }
+    check(coopSlowRun.status === "cancelled", "after yes, Cooper stops the running task");
+    // Mic cleanup: start (opt-in), then a spoken "end call" closes the mic.
+    await relay.call("cooperStart");
+    check((await relay.call("testVoiceState")).listening, "Cooper's mic opens only when started");
+    cr = await coop("end call");
+    check(cr.kind === "end" && !(await relay.call("testVoiceState")).listening, "saying end call closes the mic");
+    await relay.call("cooperStart"); await relay.call("cooperEnd");
+    check(!(await relay.call("testVoiceState")).listening, "cooperEnd closes the mic");
+    // The call UI (built by ChatGPT/Codex): opt-in start, visible listening, a spoken turn, then keyboard stop.
+    click("#open-cooper"); await wait(400);
+    const coopPanel = document.getElementById("cooper");
+    check(coopPanel?.open && !(await relay.call("testVoiceState")).listening, "opening Cooper does not open the mic");
+    click("#cooper-call");
+    check(await until(() => /Listening/.test(document.getElementById("cooper-state").textContent), 5000) && (await relay.call("testVoiceState")).listening, "Start talking opens the mic and shows Listening…");
+    window.relay._emit({ type: "voice", event: "final", text: "list my notes" });
+    check(await until(() => /Cooper: You have 1 note/.test(document.getElementById("cooper-log").textContent), 5000), "a spoken command is answered on screen");
+    check(await until(() => /Listening/.test(document.getElementById("cooper-state").textContent), 5000), "after Cooper finishes speaking, it listens again (never while speaking)");
+    await snap("19-cooper-call");
+    coopPanel.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    document.getElementById("cooper-end").hidden || click("#cooper-end");
+    check(await until(() => !/Listening/.test(document.getElementById("cooper-state").textContent), 3000) && !(await relay.call("testVoiceState")).listening, "Escape / End call stops listening and closes the mic");
+    if (coopPanel.open) click("#cooper-close");
+
     // 14. Desktop apps connected through accounts
     await refreshAgents();
+    // Manus only offers API keys, so automatic handoff is unavailable: no key form, no key stored, no task run.
     let manus = agents.find(a => a.id === "manus");
-    check(manus && !manus.ready && manus.authState === "signed_out" && manus.setupAction === "connect", "Manus starts disconnected, with a Connect action");
-    let badKey; try { await relay.call("connectManus", { apiKey: "wrong-key-000000000000" }); } catch (e) { badKey = e.message; }
-    check(/didn't accept the API key/.test(badKey || ""), "a wrong Manus key is refused by Manus");
+    check(manus && !manus.ready && manus.handoff === "key_only" && !manus.setupAction && !manus.installURL, "SIGN-IN key-only: Manus has no Connect action or key link");
+    let manusKey; try { await relay.call("connectManus", { apiKey: "test-manus-key-1234567890" }); } catch (e) { manusKey = e.message; }
+    const kcAfter = (await relay.call("testFileInfo", { path: "/tmp/relay-test/keychain.json" })).text || "";
+    check(/Automatic handoff unavailable for Manus/.test(manusKey || "") && !kcAfter.includes("test-manus-key"), "SIGN-IN key-only: Relay won't take or store a Manus API key");
     setPage("connections"); await wait(200);
-    click('[data-action="setup-agent"][data-id="manus"]'); await wait(200);
-    check(document.getElementById("modal-title")?.textContent === "Connect Manus" && document.getElementById("manus-key").type === "password", "Connect Manus form opens with a hidden key field");
-    document.getElementById("manus-key").value = "test-manus-key-1234567890";
-    click('[data-action="connect-manus"]');
-    check(await until(() => agents.find(a => a.id === "manus")?.ready, 10000), "Manus connects with a valid key");
-    manus = agents.find(a => a.id === "manus");
-    check(manus.account === "tester@manus.example" && /Keychain/.test(manus.authMethod) && /credits/.test(manus.authMethod), "Manus card shows the account and that it uses Manus credits");
-    const kc = (await relay.call("testFileInfo", { path: "/tmp/relay-test/keychain.json" })).text;
-    const stateFile = (await relay.call("testFileInfo", { path: "/tmp/relay-test/data/state.json" })).text;
-    const connFile = (await relay.call("testFileInfo", { path: "/tmp/relay-test/data/connections.json" })).text;
-    check(kc.includes("test-manus-key-1234567890") && !stateFile.includes("test-manus-key") && !connFile.includes("test-manus-key"), "the key is only in the (test) Keychain, never in Relay's files");
-    const testedManus = await relay.call("testAgent", { id: "manus" });
-    const manusLog1 = (await relay.call("testFileInfo", { path: "/tmp/relay-test/manus.log" })).text;
-    check(testedManus.ok && !/task\.create/.test(manusLog1), "Manus Test connection checks the key without starting a task");
-    r = await startRaw({ brief: "Research coffee shops", readyAgents: ["manus"], fallbackPlan: [{ agent: "manus", role: "Researcher", instruction: "Research coffee shops" }] });
-    currentThread = await relay.call("getThread", { id: r.threadId }); renderThread();
-    check(await until(finished, 30000) && lastRun().status === "done" && /Manus result/.test(lastRun().steps[0].output) && /brief\.pdf/.test(lastRun().steps[0].output), "a Manus step runs through the API and brings back its answer and files");
-    r = await startRaw({ brief: "MANUSWAIT research", readyAgents: ["manus"], fallbackPlan: [{ agent: "manus", role: "x", instruction: "MANUSWAIT" }] });
-    currentThread = await relay.call("getThread", { id: r.threadId }); renderThread();
-    check(await until(finished, 30000) && lastRun().status === "failed" && /waiting for you: Which country/.test(lastRun().steps[0].error || ""), "when Manus asks a question, Relay shows it instead of answering for you");
-    r = await startRaw({ brief: "MANUSSLOW long", readyAgents: ["manus"], fallbackPlan: [{ agent: "manus", role: "x", instruction: "MANUSSLOW" }] });
-    currentThread = await relay.call("getThread", { id: r.threadId }); renderThread();
-    await until(() => lastRun()?.steps[0]?.status === "running", 10000); await wait(800);
-    await relay.call("stopRun", { runId: r.runId });
-    await until(finished, 15000); await wait(800);
-    check(/POST \/v2\/task\.stop/.test((await relay.call("testFileInfo", { path: "/tmp/relay-test/manus.log" })).text), "Stop also stops the task in Manus");
+    check(!document.querySelector('[data-action="setup-agent"][data-id="manus"]') && !document.getElementById("manus-key"), "SIGN-IN key-only: the Manus card has no key field or Connect button");
+    let manusRun; try { await startRaw({ brief: "Research coffee shops", readyAgents: ["manus"], fallbackPlan: [{ agent: "manus", role: "Researcher", instruction: "Research coffee shops" }] }); } catch (e) { manusRun = e.message; }
+    check(/Automatic handoff unavailable for Manus/.test(manusRun || ""), "SIGN-IN key-only: a task can't hand work to Manus");
+    // A key saved by an earlier version stays where it is (Relay deletes no credential) and is still not used.
+    await relay.call("testWrite", { path: "/tmp/relay-test/keychain.json", text: JSON.stringify({ "manus-api-key": "old-manus-key-1234567890" }) });
+    await refreshAgents(); manus = agents.find(a => a.id === "manus");
+    check(!manus.ready && manus.handoff === "key_only" && (await relay.call("testFileInfo", { path: "/tmp/relay-test/keychain.json" })).text.includes("old-manus-key"), "SIGN-IN key-only: an earlier Manus key is kept but not used");
+    let manusTest; try { await relay.call("testAgent", { id: "manus" }); } catch (e) { manusTest = e.message; }
+    check(/Automatic handoff unavailable/.test(manusTest || "") && !/whoami|task\./.test((await relay.call("testFileInfo", { path: "/tmp/relay-test/manus.log" })).text || ""), "SIGN-IN key-only: Manus Test connection makes no API call");
+    const manusAcct = (await relay.call("accounts")).find(a => a.id === "manus");
+    check(manusAcct && !manusAcct.connected && !manusAcct.action && /unavailable/.test(manusAcct.via), "SIGN-IN key-only: the accounts list shows Manus as unavailable");
+    await relay.call("testWrite", { path: "/tmp/relay-test/keychain.json", text: "{}" });
     // ChatGPT app → Codex on the same account
     await refreshAgents();
     const chatgpt = agents.find(a => a.id === "handoff:chatgpt");
@@ -535,8 +774,6 @@
     check(!handoffVia(["handoff:chatgpt"])["handoff:chatgpt"], "switching it off goes back to copy and paste");
     state.handoffAuto = {};
     await snap("16-connected-apps");
-    await relay.call("disconnectManus"); await refreshAgents();
-    check(!agents.find(a => a.id === "manus").ready && !(await relay.call("testFileInfo", { path: "/tmp/relay-test/keychain.json" })).text.includes("test-manus-key"), "Disconnect removes the key from the Keychain");
 
     // 15. Voice mode (fake microphone: speech arrives through testVoiceEvent)
     newTask(); setPage("work"); await wait(200);
@@ -560,6 +797,7 @@
     check(await until(() => vDialog.dataset.phase === "idle", 5000), "tapping the orb stops listening");
     vDialog.querySelector(".voice-orb").click();
     check(await until(() => vDialog.dataset.phase === "listening", 5000), "tapping it again listens again");
+    await relay.call("testActivate"); await until(() => document.visibilityState === "visible", 3000);
     await wait(300);
     const vStyle = () => getComputedStyle(vDialog);
     for (const [lvl, hz] of [[0.3, 0], [0.8, 0], [0.8, 0]]) await relay.call("testVoiceEvent", { event: "level", level: lvl });
@@ -570,7 +808,7 @@
     await wait(300);
     const highPitch = parseFloat(vDialog.style.getPropertyValue("--voice-pitch") || vStyle().getPropertyValue("--voice-pitch")) || 0;
     const loud = parseFloat(vDialog.style.getPropertyValue("--voice-level") || vStyle().getPropertyValue("--voice-level")) || 0;
-    log(`orb follows voice: pitch ${lowPitch.toFixed(2)} → ${highPitch.toFixed(2)}, level ${loud.toFixed(2)}`);
+    log(`orb follows voice: pitch ${lowPitch.toFixed(2)} → ${highPitch.toFixed(2)}, level ${loud.toFixed(2)} (phase=${vDialog.dataset.phase} visible=${document.visibilityState} focus=${document.hasFocus()} cooperOpen=${!!document.getElementById("cooper")?.open} active=${document.activeElement?.id || document.activeElement?.tagName})`);
     check(highPitch > lowPitch + 0.3 && loud > 0.4, "the orb follows the voice's pitch and loudness");
     await relay.call("testVoiceEvent", { event: "partial", text: "Summarize the launch" });
     await wait(150);
@@ -637,7 +875,7 @@
     // 16. Prompt optimizer: a connected agent (Codex or Manus) shortens the prompt; its own usage is reported
     await refreshAgents();
     let choices = await relay.call("optimizerChoices");
-    check(choices.map(c => c.id).join() === "relay,codex,manus" && choices[0].ready && choices[1].ready && !choices[2].ready && /Not connected|disconnected|Connect/i.test(choices[2].detail), `the optimizer offers free Relay rules, Codex and Manus; only connected ones are ready (${choices.map(c => c.id + ":" + c.ready).join(" ")})`);
+    check(choices.map(c => c.id).join() === "relay,codex,manus" && choices[0].ready && choices[1].ready && !choices[2].ready && /Automatic handoff unavailable/.test(choices[2].detail), `the optimizer offers Relay rules and Codex; Manus is unavailable (${choices.map(c => c.id + ":" + c.ready).join(" ")})`);
     const wordy = "Hi there! I hope you are doing really well today. I was wondering if you could please help me with something small. Could you please write a function called addTax() in `tax.js` that adds 18% to a price? Thank you so much, I really appreciate it! OPT_GOOD";
     const opt = await relay.call("optimizePrompt", { prompt: wordy, optimizer: "codex" });
     check(opt.optimized === "Write addTax() in `tax.js`: add 18% to a price. OPT_GOOD", `the optimizer strips the agent's wrapper (${JSON.stringify(opt.optimized)})`);
@@ -650,15 +888,9 @@
     const longer = await relay.call("optimizePrompt", { prompt: "Fix the bug in `app.js`.", optimizer: "codex" });
     check(!longer.recommended && longer.optimized === "Fix the bug in `app.js`." && longer.savedTokens === 0, "a rewrite that isn't shorter keeps the original");
     let optErr; try { await relay.call("optimizePrompt", { prompt: "x y z", optimizer: "manus" }); } catch (e) { optErr = e.message; }
-    check(/Manus isn't connected/.test(optErr || ""), "a disconnected optimizer is refused");
+    check(/Automatic handoff unavailable for Manus/.test(optErr || ""), "SIGN-IN key-only: the optimizer won't use Manus");
     optErr = null; try { await relay.call("optimizePrompt", { prompt: "x y z", optimizer: "apple" }); } catch (e) { optErr = e.message; }
-    check(/Pick Relay rules, Codex or Manus/.test(optErr || ""), "only Relay rules, Codex and Manus can optimize");
-    await relay.call("connectManus", { apiKey: "test-manus-key-1234567890" }); await refreshAgents();
-    choices = await relay.call("optimizerChoices");
-    check(choices[2].ready && /Manus credits/.test(choices[2].detail), "Manus becomes an optimizer once connected");
-    const viaManus = await relay.call("optimizePrompt", { prompt: wordy.replace("OPT_GOOD", "OPT_MANUS"), optimizer: "manus" });
-    check(viaManus.optimized === "Write addTax() in `tax.js`: add 18% to a price. OPT_MANUS" && viaManus.recommended && viaManus.optimizerTokens == null, `Manus optimizes through its API, without its task link in the prompt (${JSON.stringify(viaManus.optimized)})`);
-    await relay.call("disconnectManus"); await refreshAgents();
+    check(/Pick Relay rules, Codex or Manus/.test(optErr || ""), "only Relay rules, Codex and Manus can be picked to optimize");
     r = await startRaw({ brief: opt.optimized, optimization: { original: wordy, optimizer: opt.optimizer, originalTokens: opt.originalTokens, optimizedTokens: opt.optimizedTokens }, fallbackPlan: [{ agent: "claude", role: "x", instruction: "y" }] });
     let optRun;
     for (let i = 0; i < 200; i++) { optRun = (await relay.call("getThread", { id: r.threadId })).runs[0]; if (!["planning", "running"].includes(optRun.status)) break; await wait(150); }
@@ -714,6 +946,110 @@
     await refreshThreads();
     check(threadList.length >= 6, `threads saved (${threadList.length})`);
 
+    // 20. Local Build loop (Freebuff-style): free chat by copy and paste, or Claude Code through Relay's tools
+    const loopDir = "/tmp/relay-test/loop-site";
+    await relay.call("testWrite", { path: loopDir + "/index.html", text: "<html><body>\n  <h1>Old title</h1>\n  <p>Hi</p>\n</body></html>\n" });
+    await relay.call("testWrite", { path: loopDir + "/notes/readme.txt", text: "keep me\n" });
+    const loopWait = async (id, statuses, ms = 30000) => { let st; const t = Date.now(); while (Date.now() - t < ms) { st = await relay.call("buildLoopGet", { id }); if (statuses.includes(st.status)) return st; await wait(150); } return st; };
+    let loopBad; try { await relay.call("buildLoopStart", { folder: "/", request: "x", transport: "paste-chatgpt" }); } catch (e) { loopBad = e.message; }
+    check(/not your whole disk/.test(loopBad || ""), "LOOP refuses the whole disk as a project folder");
+    let ls1 = await relay.call("buildLoopStart", { folder: loopDir, request: "Make the title say New title and add app.py that prints RAN_OK.", transport: "paste-chatgpt", test: "none" });
+    check(ls1.status === "waiting" && /### WRITE/.test(ls1.message) && /MY REQUEST:\nMake the title say New title/.test(ls1.message) && /index\.html/.test(ls1.message) && /notes\/readme\.txt/.test(ls1.message), "LOOP paste mode: message 1 holds the action format, the request and the project files");
+    const reply1 = "### WRITE `app.py`\n```python\nprint('RAN_OK')\n```\n### REPLACE `index.html`\n```\n<h1>Old title</h1>\n```\n```\n<h1>New title</h1>\n```\n### RUN\n```bash\npython3 app.py\n```";
+    await relay.call("buildLoopReply", { id: ls1.id, reply: reply1 });
+    let lsr = await loopWait(ls1.id, ["waiting", "done", "failed", "stopped"]);
+    const page1 = (await relay.call("testFileInfo", { path: loopDir + "/index.html" })).text;
+    check(lsr.status === "waiting" && lsr.round === 2 && /<h1>New title<\/h1>/.test(page1) && (await relay.call("testFileInfo", { path: loopDir + "/app.py" })).exists, `LOOP paste mode: the reply's files are written (round ${lsr.round})`);
+    check(/RESULTS FROM RELAY/.test(lsr.message) && /RAN_OK/.test(lsr.message) && lsr.events.filter(e => e.status === "ok" && ["write_file", "str_replace", "run_command"].includes(e.tool)).length === 3, "LOOP paste mode: the command ran and its output is in the next message");
+    // Fuzzy replace: the chat changed the indentation.
+    await relay.call("buildLoopReply", { id: ls1.id, reply: "### REPLACE `index.html`\n```\n<p>Hi</p>\n```\n```\n<p>Hello there</p>\n```" });
+    lsr = await loopWait(ls1.id, ["waiting"]);
+    check(/<p>Hello there<\/p>/.test((await relay.call("testFileInfo", { path: loopDir + "/index.html" })).text) && /  <p>Hello there<\/p>/.test((await relay.call("testFileInfo", { path: loopDir + "/index.html" })).text), "LOOP replace still matches when the chat drops indentation, and keeps the file's indentation");
+    // A background job a command leaves running is stopped when the command ends.
+    await relay.call("buildLoopReply", { id: ls1.id, reply: "### RUN\n```bash\n(while true; do date >> ticker.log; sleep 0.2; done) &\nsleep 0.5\n```" });
+    lsr = await loopWait(ls1.id, ["waiting"]);
+    await wait(500);
+    const tick1 = ((await relay.call("testFileInfo", { path: loopDir + "/ticker.log" })).text || "").split("\n").length;
+    await wait(1200);
+    const tick2 = ((await relay.call("testFileInfo", { path: loopDir + "/ticker.log" })).text || "").split("\n").length;
+    check(tick1 > 1 && tick1 === tick2, `LOOP a background job a command starts is stopped when the command ends (${tick1} → ${tick2} lines)`);
+    // Hostile actions: escape, secrets, network, writing outside, ambiguous replace.
+    const hostile = "### WRITE `../loop-escape.txt`\n```\nx\n```\n### WRITE `.env`\n```\nKEY=1\n```\n### WRITE `leak.txt`\n```\nsk-ant-abcdefghijklmnopqrstuvwxyz0123456789\n```\n### RUN\n```bash\ncurl -s -m 5 https://example.com && echo NET_OK\n```\n### RUN\n```bash\necho x > ~/relay-loop-escape.txt && echo HOME_WRITE_OK\n```\n### RUN\n```bash\nls ~/.ssh && echo SSH_OK\n```\n### READ `.env`, `index.html`";
+    await relay.call("buildLoopReply", { id: ls1.id, reply: hostile });
+    lsr = await loopWait(ls1.id, ["waiting"]);
+    const lastRound = lsr.events.filter(e => e.round === lsr.round - 1);
+    log("loop hostile: " + lastRound.map(e => `${e.tool}:${e.status}`).join(" "));
+    check(!(await relay.call("testFileInfo", { path: "/tmp/relay-test/loop-escape.txt" })).exists && !(await relay.call("testFileInfo", { path: loopDir + "/.env" })).exists && !(await relay.call("testFileInfo", { path: loopDir + "/leak.txt" })).exists, "LOOP refuses paths outside the folder, secret files and secret content");
+    check(lastRound.every(e => !/^(NET_OK|HOME_WRITE_OK|SSH_OK)$/m.test(e.output || "")) && lastRound.some(e => /Operation not permitted/.test(e.output || "")) && lastRound.filter(e => e.tool === "run_command").every(e => e.status === "error"), "LOOP commands run sandboxed: no internet, no writes outside the folder, no reading ~/.ssh");
+    // A free-form answer: Relay picks out files and commands and labels them as guessed.
+    await relay.call("buildLoopReply", { id: ls1.id, reply: "Sure! Create this file:\n\n**notes/todo.md**\n```markdown\n# Todo\n```\n\nThen run:\n```bash\n$ cat notes/todo.md\n```" });
+    lsr = await loopWait(ls1.id, ["waiting"]);
+    const guessed = lsr.events.filter(e => e.guessed);
+    check(guessed.length === 2 && (await relay.call("testFileInfo", { path: loopDir + "/notes/todo.md" })).exists && /# Todo/.test(lsr.message), "LOOP a free-form chat answer still works: files and commands are picked out and marked guessed");
+    const roundBefore = lsr.round;
+    await relay.call("buildLoopReply", { id: ls1.id, reply: "I think you should consider refactoring." });
+    lsr = await relay.call("buildLoopGet", { id: ls1.id });
+    check(lsr.status === "waiting" && lsr.round === roundBefore + 1 && /no actions Relay could use/.test(lsr.message), "LOOP a reply with no actions asks the chat to use the format");
+    await relay.call("buildLoopReply", { id: ls1.id, reply: "### DONE\nRenamed the title and added app.py." });
+    lsr = await loopWait(ls1.id, ["done", "failed"]);
+    check(lsr.status === "done" && /Renamed the title/.test(lsr.summary || ""), "LOOP ### DONE ends the session with the chat's summary");
+    const loopDiff = await relay.call("buildLoopDiff", { id: ls1.id });
+    check(loopDiff.some(d => d.path === "index.html" && /Old title/.test(d.before) && /New title/.test(d.after)) && loopDiff.some(d => d.path === "app.py" && d.created), "LOOP diff shows before and after for every changed file");
+    const undone = await relay.call("buildLoopUndo", { id: ls1.id });
+    const pageBack = (await relay.call("testFileInfo", { path: loopDir + "/index.html" })).text;
+    check(undone.failed.length === 0 && /<h1>Old title<\/h1>/.test(pageBack) && /  <p>Hi<\/p>/.test(pageBack) && !(await relay.call("testFileInfo", { path: loopDir + "/app.py" })).exists && (await relay.call("testFileInfo", { path: loopDir + "/notes/readme.txt" })).exists, "LOOP Undo puts every file back and removes the files the session created");
+    // Tests run when the chat says DONE; a failing test sends the failure back instead of finishing.
+    await relay.call("testWrite", { path: loopDir + "/test_site.py", text: "import unittest, pathlib\nclass T(unittest.TestCase):\n    def test_title(self):\n        self.assertIn('Fresh', pathlib.Path('index.html').read_text())\n" });
+    let ls2 = await relay.call("buildLoopStart", { folder: loopDir, request: "Title should say Fresh", transport: "paste-claude", test: "python-unittest" });
+    await relay.call("buildLoopReply", { id: ls2.id, reply: "### DONE\nAll good." });
+    ls2 = await loopWait(ls2.id, ["waiting", "done"]);
+    check(ls2.status === "waiting" && /tests \(python3 -m unittest discover -v\) failed/.test(ls2.message), "LOOP a DONE with failing project tests goes back to the chat with the failure");
+    await relay.call("buildLoopReply", { id: ls2.id, reply: "### REPLACE `index.html`\n```\nOld title\n```\n```\nFresh title\n```\n### DONE\nFixed." });
+    ls2 = await loopWait(ls2.id, ["done", "waiting"]);
+    check(ls2.status === "done" && ls2.events.some(e => e.tool === "test" && e.status === "ok"), "LOOP once the tests pass, the session is done");
+    await relay.call("buildLoopUndo", { id: ls2.id });
+    const ls3 = await relay.call("buildLoopStart", { folder: loopDir, request: "x", transport: "paste-chatgpt", test: "none" });
+    const stopped = await relay.call("buildLoopStop", { id: ls3.id });
+    let afterStop; try { await relay.call("buildLoopReply", { id: ls3.id, reply: "### DONE\nx" }); } catch (e) { afterStop = e.message; }
+    check(stopped.status === "stopped" && /has ended/.test(afterStop || ""), "LOOP Stop ends a session and later replies are refused");
+    // Automatic mode: Claude Code drives Relay's MCP tools with its own tools off.
+    await relay.call("testWrite", { path: "/tmp/relay-test/fake-auth", text: "" }); await refreshAgents();
+    let auto = await relay.call("buildLoopStart", { folder: loopDir, request: "Add auto/hello.py and run it", transport: "claude", test: "none" });
+    auto = await loopWait(auto.id, ["done", "failed", "stopped"], 60000);
+    log("loop auto: " + auto.status + " " + (auto.error || "") + " | " + auto.events.map(e => `${e.tool}:${e.status}`).join(" "));
+    const autoTools = JSON.parse((await relay.call("testFileInfo", { path: "/tmp/relay-test/build-tools.log" })).text || "[]");
+    check(auto.status === "done" && autoTools.join() === "list_directory,glob,code_search,read_files,write_file,str_replace,run_command,finish" && (await relay.call("testFileInfo", { path: loopDir + "/auto/hello.py" })).exists, "LOOP automatic: Claude Code gets only Relay's tools and its file lands in the folder");
+    check(auto.events.some(e => e.tool === "run_command" && e.status === "ok" && /AUTO_OK/.test(e.output || "")) && auto.events.some(e => e.tool === "write_file" && e.status === "refused") && !(await relay.call("testFileInfo", { path: "/tmp/relay-test/auto-escape.txt" })).exists, "LOOP automatic: commands run sandboxed and an escaping path is refused");
+    check(auto.events.some(e => /three times/.test(e.detail)) && /Added auto\/hello\.py/.test(auto.summary || ""), "LOOP automatic: a repeated action is stopped, and finish's summary is kept");
+    const autoArgs = JSON.parse((await relay.call("testFileInfo", { path: "/tmp/relay-test/claude-args.log" })).text.trim().split("\n").pop());
+    check(autoArgs[autoArgs.indexOf("--tools") + 1] === "" && autoArgs.includes("--strict-mcp-config") && !autoArgs.some(a => /Bash|Edit|Write/.test(a) && !a.startsWith("mcp__")), "LOOP automatic: Claude Code's own tools are off");
+    await relay.call("buildLoopUndo", { id: auto.id });
+    await relay.call("testWrite", { path: "/tmp/relay-test/fake-auth", text: "apikey" }); await refreshAgents();
+    let autoKey; try { await relay.call("buildLoopStart", { folder: loopDir, request: "x", transport: "claude", test: "none" }); } catch (e) { autoKey = e.message; }
+    check(/needs Claude Code signed in with your Claude subscription/.test(autoKey || ""), "LOOP automatic mode refuses an API-key Claude Code");
+    await relay.call("testWrite", { path: "/tmp/relay-test/fake-auth", text: "" }); await refreshAgents();
+    check((await relay.call("buildLoopList")).length >= 4, "LOOP sessions are listed");
+    // The Local Build page drives the same loop: copy message → paste reply → actions run → log, changes, undo.
+    setPage("build"); await wait(300);
+    await selectBuildFolder(loopDir); await wait(300);
+    const propValues = [...document.querySelectorAll("#build-proposer option")].map(o => o.value);
+    check(propValues.join() === "paste-chatgpt,paste-claude,claude,codex", `LOOP UI offers free ChatGPT, free Claude, Claude Code and Codex (${propValues.join()})`);
+    document.getElementById("build-proposer").value = "paste-chatgpt"; document.getElementById("build-proposer").dispatchEvent(new Event("change"));
+    document.getElementById("build-request").value = "Make the title say UI title"; document.getElementById("build-request").dispatchEvent(new Event("input"));
+    check(!document.getElementById("build-run").disabled, "LOOP UI: Start is ready with a folder and a request");
+    click("#build-run");
+    check(await until(() => /### WRITE/.test(document.getElementById("build-message")?.value || ""), 8000) && !document.getElementById("build-session").hidden, "LOOP UI: the message to copy appears in the session panel");
+    await snap("20-local-build-loop-message");
+    document.getElementById("build-reply").value = "### REPLACE `index.html`\n```\n<h1>Old title</h1>\n```\n```\n<h1>UI title</h1>\n```\n### RUN\n```bash\ngrep -c 'UI title' index.html\n```";
+    document.getElementById("build-reply").dispatchEvent(new Event("input"));
+    click("#build-send");
+    check(await until(() => /Round 2/.test(document.getElementById("build-session").textContent) && document.querySelectorAll("#build-log [data-tool], #build-log li, #build-log .build-event").length >= 2, 15000), "LOOP UI: the pasted reply runs and the activity log fills in");
+    check(/<h1>UI title<\/h1>/.test((await relay.call("testFileInfo", { path: loopDir + "/index.html" })).text) && /index\.html/.test(document.getElementById("build-session").textContent), "LOOP UI: the change is on disk and listed as a changed file");
+    await wait(300); await snap("21-local-build-loop-results");
+    const uiSession = (await relay.call("buildLoopList"))[0];
+    await relay.call("buildLoopStop", { id: uiSession.id }); await relay.call("buildLoopUndo", { id: uiSession.id });
+    check(/<h1>Old title<\/h1>/.test((await relay.call("testFileInfo", { path: loopDir + "/index.html" })).text), "LOOP UI session undone");
+
     // R05: Delete all data while a task runs; nothing comes back after it winds down
     r = await startRaw({ brief: "SLOWME during delete", fallbackPlan: [{ agent: "claude", role: "x", instruction: "SLOWME" }] });
     await wait(2000);
@@ -721,6 +1057,7 @@
     await wait(6000);
     const after = await relay.call("listThreads");
     check(after.length === 0, `R05 deleted threads stay deleted (${after.length} found)`);
+    check((await relay.call("buildLoopList")).length === 0 && !(await relay.call("testFileInfo", { path: "/tmp/relay-test/data/localbuild/sessions/" + ls1.id + ".json" })).exists, "Delete all data also removes Local Build sessions");
     log(`SUITE COMPLETE passed=${passed} failed=${failed}`);
   } catch (err) {
     log("SCRIPT FAILURE: " + (err && err.stack || err));

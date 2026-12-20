@@ -19,22 +19,23 @@ final class AgentSetup {
     /// The one next step that gets this agent working, if there is one.
     func action(for a: AgentStatus) -> Action? {
         if a.ready { return nil }
+        // API-key-only or unsupported sign-ins: no setup is offered here (never "Connect API" or a key field).
+        if HandoffPolicy.blocked(a) { return nil }
+        let provider = HandoffPolicy.providers[a.id]
         let brew = Executables.find("brew")
         switch a.id {
         case "claude":
             return a.installed
-                ? Action(kind: "signin", label: "Sign in", command: "\(quoted(a.path ?? "claude")) auth login", url: nil)
+                ? Action(kind: "signin", label: "Sign in to \(provider ?? "Anthropic")", command: "\(quoted(a.path ?? "claude")) auth login --claudeai", url: nil)
                 : Action(kind: "install", label: "Install", command: "curl -fsSL https://claude.ai/install.sh | bash", url: nil)
         case "codex":
-            if a.installed { return Action(kind: "signin", label: "Sign in", command: "\(quoted(a.path ?? "codex")) login", url: nil) }
+            if a.installed { return Action(kind: "signin", label: "Sign in to \(provider ?? "OpenAI")", command: "\(quoted(a.path ?? "codex")) login", url: nil) }
             if let brew { return Action(kind: "install", label: "Install", command: "\(quoted(brew)) install --cask codex && codex login", url: nil) }
             return Action(kind: "install", label: "Install", command: installer("install-codex", Installers.codex), url: nil)
         case "gemini":
             // Gemini CLI has no separate login command: starting it asks to sign in with Google the first time.
-            if a.installed { return Action(kind: "signin", label: "Sign in", command: quoted(a.path ?? "gemini"), url: nil) }
+            if a.installed { return Action(kind: "signin", label: "Sign in to \(provider ?? "Google")", command: quoted(a.path ?? "gemini"), url: nil) }
             return Action(kind: "install", label: "Install", command: installer("install-gemini", Installers.gemini), url: nil)
-        case "manus":
-            return Action(kind: "connect", label: "Connect Manus", command: nil, url: nil)
         case "ollama":
             if a.installed && a.detail.hasPrefix("Running") {
                 let ollama = Executables.find("ollama") ?? "ollama"
@@ -81,6 +82,11 @@ final class AgentSetup {
     /// Sends a tiny prompt and reports whether a real answer came back.
     func test(_ id: String) async throws -> [String: Any] {
         guard !id.hasPrefix("handoff:") else { throw BridgeError("Desktop apps are used by hand, so there's nothing to test.") }
+        // A test request through an API key would be a paid call: refuse it for key-only and unsupported sign-ins.
+        if let s = await registry.detectAll().first(where: { $0.id == id }), !HandoffPolicy.testAllowed(s) {
+            throw BridgeError(HandoffPolicy.blocked(s) ? "Automatic handoff unavailable for \(s.name). \(s.handoffNote ?? "")"
+                              : "Sign in to Google in Gemini CLI first (run gemini and choose “Sign in with Google”), then Test connection.")
+        }
         if id == "manus" {
             // user.me checks the key without starting a task, so testing never spends Manus credits.
             guard let key = ManusAPI.key else { return ["ok": false, "seconds": 0, "error": "Manus isn't connected."] }

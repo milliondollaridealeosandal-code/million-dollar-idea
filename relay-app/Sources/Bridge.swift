@@ -43,6 +43,10 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
     @MainActor lazy var voice = VoiceEngine { [weak self] event in self?.emit(event) }
     /// Self-test: voice mode never opens the real microphone; the test feeds speech events with testVoiceEvent.
     static let fakeVoice = testMode && ProcessInfo.processInfo.environment["RELAY_TEST_VOICE"] == "fake"
+    var fakeListening = false           // self-test: whether the stand-in microphone is "open"
+    var fakeOnDevice = true             // self-test: pretend this Mac has (or lacks) on-device speech
+    @MainActor let cooper = CooperSession()
+    lazy var cooperNotes = CooperNotes(root: store.root)
 
     /// First name for greetings, from the Mac account.
     static var firstName: String {
@@ -51,6 +55,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
     }
 
     private let delegationServer = DelegationServer()
+    private lazy var buildLoops: BuildLoops = MainActor.assumeIsolated { BuildLoops(dataRoot: store.root) }
 
     init(webView: WKWebView) {
         self.webView = webView
@@ -60,10 +65,16 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
         // Loopback server for agent-to-agent handoffs (Claude Code or Codex calling Relay's delegate tool).
         delegationServer.handler = { [weak self] request in
             guard let self else { return ["ok": false, "error": "Relay is closing."] }
+            if request["op"] as? String == "build" { return await self.buildLoops.handleTool(request) }
             return await self.orchestrator.handleDelegation(request)
         }
         delegationServer.start()
         orchestrator.delegationPort = delegationServer.port
+        MainActor.assumeIsolated {
+            buildLoops.delegationPort = delegationServer.port
+            buildLoops.registry = registry
+            buildLoops.emit = { [weak self] event in self?.emit(event) }
+        }
         watchRunsForPreviews()
         orchestrator.uploads = uploads
     }
@@ -99,7 +110,11 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
                 let agents = await self.registry.freshStatuses().filter { $0.ready && $0.canRun && AgentRegistry.capabilities($0.id).contains("files") }
                 // Read the queue after the async detection, so completion cannot be overwritten by an old Applying snapshot.
                 guard let task = self.orchestrator.thread(threadId) else { throw BridgeError("That task no longer exists.") }
-                return PreviewEditorState(comments: task.comments ?? [], agents: agents.map { PreviewAgentChoice(id: $0.id, name: $0.name) }, permission: originalPermission)
+                var choices = agents.map { PreviewAgentChoice(id: $0.id, name: $0.name) }
+                if await LocalBuild.proposers(registry: self.registry).contains(where: { $0.ready }) {
+                    choices.insert(PreviewAgentChoice(id: "local-build", name: "Local Build (checked edits + tests)"), at: 0)
+                }
+                return PreviewEditorState(comments: task.comments ?? [], agents: choices, permission: originalPermission)
             },
             onApply: { [weak self] ids, agent, permission in
                 guard let self else { throw BridgeError("Relay closed.") }
@@ -117,6 +132,21 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
         if let expectedTarget, context.target != expectedTarget { throw BridgeError("Those requests belong to another preview.") }
         if let expectedFolder, context.folder != Orchestrator.canonical(expectedFolder) { throw BridgeError("The preview's pinned folder changed. Reopen it before applying.") }
         guard let recorded = orchestrator.thread(threadId)?.runs.last(where: { $0.workingFolder.map(Orchestrator.canonical) == context.folder }) else { throw BridgeError("The source folder is no longer recorded in this task.") }
+        if agent == "local-build" {
+            // Same pinned task and folder; a proposer returns typed edits and Relay applies them (LocalBuild.swift).
+            let choices = await LocalBuild.proposers(registry: registry)
+            guard let proposer = choices.first(where: { $0.ready && $0.id == "claude" }) ?? choices.first(where: { $0.ready }) else { throw BridgeError("Connect Codex with ChatGPT or Claude Code with an eligible Claude account to use Local Build.") }
+            let latest = try orchestrator.previewChangesContext(threadId, ids: ids)
+            guard latest.target == context.target, latest.folder == context.folder else { throw BridgeError("The selected requests changed. Refresh the queue.") }
+            let picked = (orchestrator.thread(threadId)?.comments ?? []).filter { ids.contains($0.id) }
+            let request = picked.map(\.note).joined(separator: "\n")
+            let hint = picked.count == 1 ? picked[0].element : nil
+            var config = StartRunParams.empty
+            config.threadId = threadId; config.mode = "code"; config.brief = request; config.projectPath = context.folder
+            config.permission = permission; config.planner = "none"; config.readyAgents = ["local-build"]
+            config.localBuild = LocalBuildConfig(request: request, proposer: proposer.id, test: LocalBuild.detectTest(URL(fileURLWithPath: context.folder)), hint: hint)
+            return try orchestrator.start(config, previewCommentIDs: ids)["runId"] as! String
+        }
         let statuses = await registry.freshStatuses()
         guard let choice = statuses.first(where: { $0.id == agent }), choice.ready, choice.canRun, AgentRegistry.capabilities(agent).contains("files") else { throw BridgeError("Choose a connected coding agent that can edit local files.") }
         // Re-resolve after the async status check, before atomically reserving requests in start().
@@ -134,6 +164,53 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
         try RunValidation.check(config, statuses: statuses)
         let result = try orchestrator.start(config, previewCommentIDs: ids)
         return result["runId"] as! String
+    }
+
+    /// Local Build from the main window: one request, one chosen folder, a proposer and a trusted test preset.
+    @MainActor
+    func localBuildRun(_ p: [String: Any]) async throws -> [String: Any] {
+        guard let request = (p["request"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !request.isEmpty, request.count <= 4000 else { throw BridgeError("Describe the change (up to 4,000 characters).") }
+        guard let raw = p["folder"] as? String, !raw.isEmpty else { throw BridgeError("Choose the project folder Local Build may edit.") }
+        let folder = Orchestrator.canonical(raw)
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: folder, isDirectory: &isDir), isDir.boolValue else { throw BridgeError("That folder doesn't exist.") }
+        let home = Orchestrator.canonical(FileManager.default.homeDirectoryForCurrentUser.path)
+        guard folder != "/", folder != home, folder.split(separator: "/").count >= 2 else { throw BridgeError("Choose a project folder, not your whole disk or home folder.") }
+        let proposer = p["proposer"] as? String ?? "claude"
+        guard let choice = await LocalBuild.proposers(registry: registry).first(where: { $0.id == proposer }), choice.ready else { throw BridgeError("That proposer isn't available: Connect Codex with ChatGPT or Claude Code with an eligible Claude account to use Local Build.") }
+        let test = p["test"] as? String ?? LocalBuild.detectTest(URL(fileURLWithPath: folder))
+        guard LocalBuild.presets.contains(where: { $0.id == test }) else { throw BridgeError("Pick one of the listed test commands.") }
+        var config = StartRunParams.empty
+        config.threadId = p["threadId"] as? String; config.mode = "code"; config.brief = request; config.projectPath = folder
+        config.permission = "edit"; config.planner = "none"; config.readyAgents = ["local-build"]
+        config.localBuild = LocalBuildConfig(request: request, proposer: proposer, test: test, hint: p["hint"] as? String,
+                                             testTimeoutSeconds: p["testTimeoutSeconds"] as? Double,
+                                             testPlan: Bridge.testMode ? p["testPlan"] as? String : nil)
+        return try orchestrator.start(config)
+    }
+
+    /// Ends a Cooper call: microphone off, speech stopped, nothing pending.
+    @MainActor
+    func endCooper() {
+        cooper.pending = nil
+        if Bridge.fakeVoice { fakeListening = false; emit(["type": "voice", "event": "state", "state": "idle"]) }
+        else { voice.shutdown() }
+    }
+
+    /// What Cooper may read: the open task and runs in progress (titles and statuses only).
+    @MainActor
+    func cooperContext(_ threadId: String?) -> CooperContext {
+        var ctx = CooperContext()
+        if let id = threadId, let t = orchestrator.thread(id) {
+            ctx.title = t.title
+            if let run = t.runs.last { ctx.status = run.status; ctx.steps = run.steps.filter { $0.delegatedBy == nil }.map { ($0.role, $0.agent, $0.status) } }
+        }
+        let summaries = store.listThreadSummaries().sorted { $0.updatedAt > $1.updatedAt }
+        ctx.recent = summaries.prefix(3).map { ($0.title, $0.status) }
+        for s in summaries where Orchestrator.liveStatuses.contains(s.status) {
+            if let run = orchestrator.thread(s.id)?.runs.last, Orchestrator.liveStatuses.contains(run.status) { ctx.running.append((s.title, run.id)) }
+        }
+        return ctx
     }
 
     func watchRunsForPreviews() {
@@ -166,6 +243,8 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
             if let state = a?.authState { row["authState"] = state }
             if let method = a?.authMethod { row["authMethod"] = method }
             if let at = a?.checkedAt { row["checkedAt"] = at }
+            if let h = a?.handoff { row["handoff"] = h }
+            if let note = a?.handoffNote { row["handoffNote"] = note }
             if let a, let action = setup.action(for: a) { row["action"] = action.kind; row["actionLabel"] = action.label }
             else if provider.agent.hasPrefix("handoff:"), a?.installed == true { row["action"] = "open"; row["actionLabel"] = "Open to sign in" }
             return row
@@ -293,6 +372,9 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
             return ["message": result.message, "installing": result.ids]
         case "connectAccount":
             guard let id = p["id"] as? String, AccountWatch.providers.contains(where: { $0.agent == id }) else { throw BridgeError("Relay can't connect that account.") }
+            if let s = await registry.detectAll().first(where: { $0.id == id }), HandoffPolicy.blocked(s) {
+                throw BridgeError("Automatic handoff unavailable for \(s.name). \(s.handoffNote ?? "")")
+            }
             if id.hasPrefix("handoff:") {
                 try registry.openApp(id)
                 return ["message": "Opened \(AgentRegistry.displayName(id)). Sign in there; Relay hands it work through copy and paste."]
@@ -385,6 +467,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
             return true
         case "deleteAllData":
             setup.cancelTests()
+            buildLoops.deleteAll()
             await orchestrator.deleteAll { self.store.deleteEverything() }
             Keychain.delete(ManusAPI.keychainAccount)
             CustomAgents.shared.deleteAll()
@@ -448,14 +531,8 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
             guard let prompt = p["prompt"] as? String, let optimizer = p["optimizer"] as? String else { throw BridgeError("Missing prompt or optimizer.") }
             return EncodableBox(try await PromptOptimizer.optimize(prompt: prompt, optimizer: optimizer, model: p["model"] as? String, registry: registry))
         case "connectManus":
-            // The user pastes their own key. Relay checks it with Manus (no task, no credits), then keeps it in the Keychain.
-            guard let raw = p["apiKey"] as? String else { throw BridgeError("Paste your Manus API key.") }
-            let key = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard key.count >= 16, key.count <= 400, !key.contains(where: { $0.isWhitespace }) else { throw BridgeError("That doesn't look like a Manus API key.") }
-            let me = try await ManusAPI.whoAmI(key: key)
-            try Keychain.set(key, account: ManusAPI.keychainAccount)
-            ConnectionChecks.shared.setMeta("manus", ["name": me.name ?? "", "email": me.email ?? ""])
-            return ["connected": true, "name": me.name ?? "", "email": me.email ?? ""]
+            // Relay doesn't set up API keys for handoffs. Manus only offers keys, so nothing is accepted or stored here.
+            throw BridgeError("Automatic handoff unavailable for Manus: it only offers API-key access, and Relay doesn't set up API keys. Use the Manus app by hand.")
         case "disconnectManus":
             Keychain.delete(ManusAPI.keychainAccount)
             ConnectionChecks.shared.setMeta("manus", [:])
@@ -464,11 +541,11 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
             if Bridge.fakeVoice { return ["available": true, "micPermission": "granted", "speechPermission": "granted", "onDevice": true, "listening": false, "speaking": false, "locale": "en_US"] }
             return voice.status(locale: p["locale"] as? String)
         case "voiceStart":
-            if Bridge.fakeVoice { emit(["type": "voice", "event": "state", "state": "listening", "onDevice": true]); return true }
+            if Bridge.fakeVoice { fakeListening = true; emit(["type": "voice", "event": "state", "state": "listening", "onDevice": true]); return true }
             try await voice.start(locale: p["locale"] as? String)
             return true
         case "voiceStop":
-            if Bridge.fakeVoice { emit(["type": "voice", "event": "state", "state": "idle"]); return true }
+            if Bridge.fakeVoice { fakeListening = false; emit(["type": "voice", "event": "state", "state": "idle"]); return true }
             voice.stop()
             return true
         case "voiceSpeak":
@@ -490,6 +567,87 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
             if Bridge.fakeVoice { emit(["type": "voice", "event": "state", "state": "idle"]); return true }
             voice.stopSpeaking()
             return true
+        case "cooperStatus":
+            let speech: [String: Any] = Bridge.fakeVoice ? ["onDevice": fakeOnDevice, "available": true] : voice.status(locale: p["locale"] as? String)
+            let eligible = CooperSession.eligible(await registry.freshStatuses())
+            return ["mode": cooper.mode, "agent": cooper.agent ?? "", "agents": eligible.map { ["id": $0.id, "name": $0.name, "account": $0.authMethod ?? ""] },
+                    "onDevice": speech["onDevice"] as? Bool ?? false, "speechAvailable": speech["available"] as? Bool ?? false,
+                    "notes": cooperNotes.all().count, "listening": Bridge.fakeVoice ? fakeListening : voice.listening]
+        case "cooperSettings":
+            if let mode = p["mode"] as? String { guard ["offline", "online"].contains(mode) else { throw BridgeError("Unknown Cooper mode.") }; cooper.mode = mode }
+            if let agent = p["agent"] as? String {
+                let eligible = agent.isEmpty ? [] : CooperSession.eligible(await registry.freshStatuses())
+                guard agent.isEmpty || eligible.contains(where: { $0.id == agent }) else { throw BridgeError("Pick a connected AI signed in with a subscription or ChatGPT.") }
+                cooper.agent = agent.isEmpty ? nil : agent
+            }
+            cooper.pending = nil
+            return ["mode": cooper.mode, "agent": cooper.agent ?? ""]
+        case "cooperStart":
+            // Opt-in only: called when the user presses Cooper's mic button or shortcut. Offline never uses network speech.
+            let offline = cooper.mode == "offline"
+            if Bridge.fakeVoice {
+                if offline && !fakeOnDevice { throw BridgeError("On-device speech recognition isn't available on this Mac, so offline Cooper won't listen. (It never falls back to network speech.)") }
+                fakeListening = true
+                emit(["type": "voice", "event": "state", "state": "listening", "onDevice": fakeOnDevice, "cooper": true]); return true
+            }
+            try await voice.start(locale: p["locale"] as? String, requireOnDevice: offline)
+            return true
+        case "cooperHandle":
+            guard let text = (p["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty, text.count <= 2000 else { throw BridgeError("Nothing was heard.") }
+            let statuses = cooper.mode == "online" ? await registry.freshStatuses() : []
+            let reply = cooper.handle(text, context: cooperContext(p["threadId"] as? String), notes: cooperNotes, statuses: statuses,
+                startHandoff: { [unowned self] question, agent in
+                    var config = StartRunParams.empty
+                    config.threadId = self.cooper.threadId; config.mode = "research"; config.brief = CooperSession.handoffBrief(question)
+                    config.permission = "read"; config.planner = "none"; config.readyAgents = [agent]
+                    config.fallbackPlan = [PlanStep(agent: agent, role: "Cooper's helper", instruction: "Answer the question briefly.")]
+                    config.allowDelegation = false
+                    try RunValidation.check(config, statuses: statuses)
+                    let r = try self.orchestrator.start(config)
+                    return (r["threadId"] as! String, r["runId"] as! String)
+                }, stopRun: { [weak self] id in self?.orchestrator.stop(runId: id) })
+            if reply.kind == "end" { endCooper() }
+            return EncodableBox(reply)
+        case "cooperAwait":
+            guard let threadId = p["threadId"] as? String, let runId = p["runId"] as? String else { throw BridgeError("Missing run.") }
+            for _ in 0..<2400 {
+                if let run = orchestrator.thread(threadId)?.runs.first(where: { $0.id == runId }), !Orchestrator.liveStatuses.contains(run.status) {
+                    let output = run.steps.last(where: { $0.status == "done" })?.output ?? ""
+                    let say = run.status == "done" && !output.isEmpty ? VoiceEngine.speakable(output) : "\(AgentRegistry.displayName(run.steps.first?.agent ?? "The AI")) didn't answer: \(run.error ?? run.status)."
+                    return ["say": say, "status": run.status]
+                }
+                try await Task.sleep(nanoseconds: 250_000_000)
+            }
+            return ["say": "That's taking too long. The answer will be in Relay's task list.", "status": "running"]
+        case "cooperEnd":
+            endCooper()
+            return true
+        case "cooperNotes":
+            return EncodableBox(cooperNotes.all())
+        case "cooperNoteAdd":
+            return EncodableBox(try cooperNotes.add(kind: p["kind"] as? String ?? "note", text: p["text"] as? String ?? ""))
+        case "cooperNoteUpdate":
+            guard let id = p["id"] as? String else { throw BridgeError("Missing note.") }
+            try cooperNotes.update(id: id, text: p["text"] as? String ?? ""); return true
+        case "cooperNoteDelete":
+            guard let id = p["id"] as? String else { throw BridgeError("Missing note.") }
+            try cooperNotes.delete(id: id); return true
+        case "testVoiceState" where Bridge.testMode:
+            return ["listening": Bridge.fakeVoice ? fakeListening : voice.listening, "speaking": voice.isSpeaking]
+        case "testWindowSize" where Bridge.testMode:
+            // Screenshot tour: a fixed window size so every page is captured at the same dimensions.
+            guard let w = p["width"] as? Double, let h = p["height"] as? Double, let window = webView?.window else { throw BridgeError("Missing size.") }
+            let screen = window.screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: w, height: h)
+            window.setFrame(NSRect(x: screen.midX - w / 2, y: screen.midY - h / 2, width: w, height: h), display: true)
+            return true
+        case "testActivate" where Bridge.testMode:
+            // Animation-frame checks need the test window visible, not occluded by other apps.
+            NSApp.activate(ignoringOtherApps: true)
+            webView?.window?.makeKeyAndOrderFront(nil)
+            webView?.window?.orderFrontRegardless()
+            return true
+        case "testCooperOnDevice" where Bridge.testMode:
+            fakeOnDevice = p["value"] as? Bool ?? true; return true
         case "voiceOpenSettings":
             VoiceEngine.openSettings(p["pane"] as? String ?? "microphone")
             return true
@@ -548,6 +706,50 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
         case "applyPreviewChanges":
             guard let threadId = p["threadId"] as? String, let ids = p["ids"] as? [String], let agent = p["agent"] as? String, let permission = p["permission"] as? String else { throw BridgeError("Missing preview change settings.") }
             return ["runId": try await applyPreviewChanges(threadId: threadId, ids: ids, agent: agent, permission: permission)]
+        // Local Build loop (Freebuff-style): free chat by copy and paste, or Claude Code / Codex through Relay's tools.
+        case "buildLoopStart":
+            guard let folder = p["folder"] as? String, let request = p["request"] as? String, let transport = p["transport"] as? String else { throw BridgeError("Choose a folder, an AI and a request.") }
+            return EncodableBox(try await buildLoops.start(folder: folder, request: request, transport: transport, test: p["test"] as? String ?? "none"))
+        case "buildLoopReply":
+            guard let id = p["id"] as? String, let reply = p["reply"] as? String else { throw BridgeError("Paste the chat's reply.") }
+            return EncodableBox(try buildLoops.submit(id: id, reply: reply))
+        case "buildLoopGet":
+            guard let id = p["id"] as? String else { throw BridgeError("Missing session.") }
+            return EncodableBox(try buildLoops.get(id))
+        case "buildLoopList":
+            return EncodableBox(buildLoops.list().prefix(30).map { $0 })
+        case "buildLoopStop":
+            guard let id = p["id"] as? String else { throw BridgeError("Missing session.") }
+            return EncodableBox(try buildLoops.stop(id))
+        case "buildLoopUndo":
+            guard let id = p["id"] as? String else { throw BridgeError("Missing session.") }
+            return try buildLoops.undo(id)
+        case "buildLoopDiff":
+            guard let id = p["id"] as? String else { throw BridgeError("Missing session.") }
+            return try buildLoops.diff(id)
+        case "buildLoopOpenChat":
+            // Opens the free chat the user picked: the desktop app if installed, otherwise its website. Relay never reads it.
+            let app = p["app"] as? String == "claude" ? "claude" : "chatgpt"
+            if Bridge.testMode { return true }   // the self-test never opens real apps or sites
+            if (try? registry.openApp("handoff:\(app)")) == nil {
+                NSWorkspace.shared.open(URL(string: app == "claude" ? "https://claude.ai/new" : "https://chatgpt.com/")!)
+            }
+            return true
+        case "localBuildOptions":
+            let folder = (p["folder"] as? String).map { URL(fileURLWithPath: Orchestrator.canonical($0)) }
+            return ["proposers": (await LocalBuild.proposers(registry: registry)).map { ["id": $0.id, "name": $0.name, "ready": $0.ready, "detail": $0.detail] },
+                    "tests": (LocalBuild.presets.map { ["id": $0.id, "name": $0.name, "command": $0.command.joined(separator: " "),
+                                                                       "available": $0.command.isEmpty || LocalBuild.executable($0.command[0]) != nil] }),
+                    "detectedTest": folder.map(LocalBuild.detectTest) ?? "none"]
+        case "localBuildRun":
+            return try await localBuildRun(p)
+        case "testLocalBuildCheck" where Bridge.testMode:
+            // Self-test: run a raw plan through decode + stage only (never apply) and report the refusal code.
+            guard let folder = p["folder"] as? String, let plan = p["plan"] as? String else { throw BridgeError("Missing folder or plan.") }
+            do {
+                let staged = try LocalBuild.stage(try LocalBuild.decode(json: plan), root: URL(fileURLWithPath: Orchestrator.canonical(folder)))
+                return ["ok": true, "files": staged.map(\.rel)]
+            } catch let r as LocalBuild.Rejected { return ["ok": false, "code": r.code, "detail": r.detail] }
         case "updateComment":
             guard let threadId = p["threadId"] as? String, let id = p["id"] as? String, let note = p["note"] as? String else { throw BridgeError("Missing preview request.") }
             try orchestrator.updateComment(threadId, id, note: note)
@@ -574,6 +776,16 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
             guard let threadId = p["threadId"] as? String, let preview = previews[threadId]?.last else { return ["open": false] }
             return ["open": preview.window.isVisible, "reloads": preview.reloads, "pageCanPost": await preview.testPageCanPost(),
                     "url": preview.webView.url?.absoluteString ?? "", "title": preview.webView.title ?? ""]
+        case "testPreviewApply" where Bridge.testMode:
+            // Presses the preview window's own Apply button with the given menu entry, like the user would.
+            guard let threadId = p["threadId"] as? String, let preview = previews[threadId]?.last else { throw BridgeError("No preview open.") }
+            if p["refresh"] as? Bool == true { preview.refresh(); try? await Task.sleep(nanoseconds: 600_000_000) }
+            let choices = preview.testAgentChoices()
+            guard let agent = p["agent"] as? String else { return ["choices": choices] }
+            return ["choices": choices, "pressed": preview.testApply(agent: agent, access: p["access"] as? String ?? "edit")]
+        case "testPreviewPage" where Bridge.testMode:
+            guard let threadId = p["threadId"] as? String, let preview = previews[threadId]?.last else { throw BridgeError("No preview open.") }
+            return ["text": await preview.testPageText(p["selector"] as? String ?? "body"), "status": preview.testStatusText(), "reloads": preview.reloads]
         case "testClosePreviews" where Bridge.testMode:
             previews.values.flatMap { $0 }.forEach { $0.window.close() }
             return true
@@ -583,14 +795,22 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
             abort()
         case "testWrite" where Bridge.testMode:
             // Self-test only: files under /tmp/relay-test, e.g. to switch the stand-in agent's sign-in state.
-            guard let path = p["path"] as? String, path.hasPrefix("/tmp/relay-test/"), !path.contains("..") else { throw BridgeError("Bad test path.") }
+            guard let path = p["path"] as? String, path.hasPrefix("/tmp/relay-test/") || path.hasPrefix("/private/tmp/relay-test/"), !path.contains("..") else { throw BridgeError("Bad test path.") }
+            try FileManager.default.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
             try (p["text"] as? String ?? "").write(toFile: path, atomically: true, encoding: .utf8)
             return true
         case "testFileInfo" where Bridge.testMode:
             guard let path = p["path"] as? String, path.hasPrefix("/") else { throw BridgeError("Bad test path.") }
             guard let attrs = try? FileManager.default.attributesOfItem(atPath: path) else { return ["exists": false] }
             let text = (attrs[.size] as? Int ?? 0) < 8_000_000 ? (try? String(contentsOfFile: path, encoding: .utf8)) : nil
-            return ["exists": true, "size": attrs[.size] as? Int ?? 0, "mtime": (attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0, "text": text ?? ""]
+            let sha = (attrs[.size] as? Int ?? 0) < 8_000_000 ? (try? Data(contentsOf: URL(fileURLWithPath: path))).map(LocalBuild.sha256) : nil
+            return ["exists": true, "size": attrs[.size] as? Int ?? 0, "mtime": (attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0, "text": text ?? "", "sha256": sha ?? ""]
+        case "testSymlink" where Bridge.testMode:
+            // Self-test only: a symbolic link under /tmp/relay-test, to prove Local Build refuses to follow it.
+            guard let path = p["path"] as? String, let target = p["target"] as? String, path.hasPrefix("/tmp/relay-test/") || path.hasPrefix("/private/tmp/relay-test/"), !path.contains("..") else { throw BridgeError("Bad test path.") }
+            try? FileManager.default.removeItem(atPath: path)
+            try FileManager.default.createSymbolicLink(atPath: path, withDestinationPath: target)
+            return true
         case "testPidAlive" where Bridge.testMode:
             guard let pid = p["pid"] as? Int, pid > 1 else { throw BridgeError("Bad pid.") }
             return kill(pid_t(pid), 0) == 0
@@ -649,7 +869,7 @@ enum AccountWatch {
         Provider(agent: "gemini", provider: "Google", account: "Google account", via: "Gemini CLI · free with a Google account"),
         Provider(agent: "handoff:chatgpt", provider: "OpenAI", account: "ChatGPT app", via: "Desktop app · copy and paste"),
         Provider(agent: "handoff:claude", provider: "Anthropic", account: "Claude app", via: "Desktop app · copy and paste"),
-        Provider(agent: "manus", provider: "Manus", account: "Manus account", via: "Manus API key · uses your Manus credits"),
+        Provider(agent: "manus", provider: "Manus", account: "Manus account", via: "API key only · automatic handoff unavailable"),
     ]
 }
 
@@ -659,6 +879,9 @@ enum RunValidation {
         guard ["read", "edit", "full"].contains(p.permission) else { throw BridgeError("Unknown access level “\(p.permission)”.") }
         for id in Set(p.readyAgents) {
             guard let a = statuses.first(where: { $0.id == id }) else { throw BridgeError("\(AgentRegistry.displayName(id)) isn't on this Mac any more.") }
+            if HandoffPolicy.blocked(a) {
+                throw BridgeError("Automatic handoff unavailable for \(a.name). \(a.handoffNote ?? "") Take it out of the team.")
+            }
             guard a.ready else {
                 let why: String
                 switch a.authState {
@@ -667,7 +890,10 @@ enum RunValidation {
                 case "unknown": why = "couldn't be confirmed as signed in"
                 default: why = "isn't ready"
                 }
-                throw BridgeError("\(a.name) \(why). Connect it in Settings → Connected agents, or take it out of the team.")
+                let provider = HandoffPolicy.providers[a.id]
+                throw BridgeError(a.authState == "signed_out" && provider != nil
+                    ? "\(a.name) isn't signed in. Sign in to \(provider!) in Connected agents, or take it out of the team."
+                    : "\(a.name) \(why). Connect it in Settings → Connected agents, or take it out of the team.")
             }
             if let access = a.access?[p.permission], !access.supported {
                 throw BridgeError("\(a.name) can't work at this access level: \(access.note)")

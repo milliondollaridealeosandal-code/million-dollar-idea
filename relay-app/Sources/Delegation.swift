@@ -6,8 +6,9 @@ struct DelegationInfo {
     let relayPath: String   // this app's executable, started by the agent as an MCP server with --mcp
     let port: UInt16        // DelegationServer's local port
     let token: String       // identifies the step that may delegate; random per step
+    var mode: String = "delegate"   // delegate: hand work to agents · build: Local Build's file/command tools
 
-    var mcpEnv: [String: String] { ["RELAY_DELEGATE_PORT": String(port), "RELAY_DELEGATE_TOKEN": token] }
+    var mcpEnv: [String: String] { ["RELAY_DELEGATE_PORT": String(port), "RELAY_DELEGATE_TOKEN": token, "RELAY_MCP_MODE": mode] }
 
     /// Claude Code `--mcp-config` value.
     var claudeConfigJSON: String {
@@ -124,7 +125,7 @@ enum MCPHelper {
             case "ping":
                 reply(id, result: [:])
             case "tools/list":
-                reply(id, result: ["tools": tools])
+                reply(id, result: ["tools": env["RELAY_MCP_MODE"] == "build" ? buildTools : tools])
             case "tools/call":
                 // Delegated work can take minutes, so answer on another thread and keep reading.
                 group.enter()
@@ -132,7 +133,7 @@ enum MCPHelper {
                     defer { group.leave() }
                     let name = params["name"] as? String ?? ""
                     let args = params["arguments"] as? [String: Any] ?? [:]
-                    let (text, isError) = call(name, args, port: port, token: token)
+                    let (text, isError) = env["RELAY_MCP_MODE"] == "build" ? buildCall(name, args, port: port, token: token) : call(name, args, port: port, token: token)
                     reply(id, result: ["content": [["type": "text", "text": text]], "isError": isError])
                 }
             default:
@@ -154,6 +155,16 @@ enum MCPHelper {
                                         "task": ["type": "string", "description": "Complete instructions for the other agent, including what to hand back"]],
                          "required": ["agent", "task"]]],
     ]
+
+    /// Local Build's tools (the list is the app's own, so the helper and the app always agree).
+    static var buildTools: [[String: Any]] { MainActor.assumeIsolated { BuildLoops.mcpTools } }
+
+    private static func buildCall(_ name: String, _ args: [String: Any], port: UInt16, token: String) -> (String, Bool) {
+        guard port != 0, !token.isEmpty else { return ("Relay isn't reachable from here.", true) }
+        guard let response = exchange(["op": "build", "token": token, "tool": name, "args": args], port: port) else { return ("Relay didn't answer. Is Relay still open?", true) }
+        if response["ok"] as? Bool == true { return (response["text"] as? String ?? "", false) }
+        return (response["error"] as? String ?? "That action failed.", true)
+    }
 
     private static func call(_ name: String, _ args: [String: Any], port: UInt16, token: String) -> (String, Bool) {
         guard port != 0, !token.isEmpty else { return ("Relay isn't reachable from here. This tool only works for agents Relay started.", true) }

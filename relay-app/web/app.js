@@ -8,7 +8,7 @@ const esc = md.escape;
 // ───────────────────────── Built-in content ─────────────────────────
 
 const AGENT_ORDER = ["claude", "codex", "gemini", "ollama", "apple", "handoff:chatgpt", "handoff:claude", "handoff:manus", "handoff:cardboard", "handoff:freebuff"];
-const AGENT_MARKS = { claude: "✳", codex: "◉", gemini: "✦", ollama: "◐", apple: "◆", "handoff:chatgpt": "◎", "handoff:claude": "✳", "handoff:manus": "M", "handoff:cardboard": "▣", "handoff:freebuff": "F" };
+const AGENT_MARKS = { "local-build": "⌘", claude: "✳", codex: "◉", gemini: "✦", ollama: "◐", apple: "◆", "handoff:chatgpt": "◎", "handoff:claude": "✳", "handoff:manus": "M", "handoff:cardboard": "▣", "handoff:freebuff": "F" };
 const DEFAULT_ROLES = { claude: "Senior builder", codex: "Builder", gemini: "Research analyst", ollama: "Drafting assistant", apple: "Quick writer", "handoff:chatgpt": "Second opinion", "handoff:claude": "Second opinion", "handoff:manus": "Research agent", "handoff:cardboard": "Video editor", "handoff:freebuff": "Implementation partner" };
 
 const MODES = {
@@ -109,7 +109,7 @@ function timeAgo(ms) { const s = Math.max(0, (Date.now() - ms) / 1000); if (s < 
 function duration(a, b) { if (!a) return ""; const s = Math.round(((b || Date.now()) - a) / 1000); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`; }
 function shortPath(p) { if (!p) return ""; const home = p.match(/^\/Users\/[^/]+/); return home ? p.replace(home[0], "~") : p; }
 function folderName(p) { return p ? p.split("/").filter(Boolean).pop() : ""; }
-function agentName(id) { return agents.find(a => a.id === id)?.name || (id.startsWith("custom:") ? id.slice(7) : "") || ({ claude: "Claude Code", codex: "Codex", gemini: "Gemini CLI", ollama: "Ollama", apple: "Apple on-device" }[id]) || id.replace("handoff:", ""); }
+function agentName(id) { return agents.find(a => a.id === id)?.name || (id.startsWith("custom:") ? id.slice(7) : "") || ({ "local-build": "Local Build", claude: "Claude Code", codex: "Codex", gemini: "Gemini CLI", ollama: "Ollama", apple: "Apple on-device" }[id]) || id.replace("handoff:", ""); }
 function agentMark(id) { return AGENT_MARKS[id] ?? "•"; }
 function sortAgents(list) {
   const rank = x => { const i = AGENT_ORDER.indexOf(x.id ?? x); return i < 0 ? AGENT_ORDER.length : i; };
@@ -149,38 +149,379 @@ function setPage(next) {
     else n.removeAttribute("aria-current");
   });
   $("toggle-task-setup").hidden = next !== "work";
-  setInspectorOpen(false, false);
-  $("topbar-page").textContent = { work: "Home", workflows: "Workflows", skills: "Skills", connections: "Agents", settings: "Settings" }[next];
+  if (setupViewport.matches) setInspectorOpen(false, false);
+  $("topbar-page").textContent = { work: "Home", build: "Local Build", workflows: "Workflows", skills: "Skills", connections: "Agents", settings: "Settings" }[next];
   if (next === "settings") renderSettings(document.querySelector("[data-settings-tab].active")?.dataset.settingsTab || "profile");
   if (next === "connections") renderAgentsPage();
+  if (next === "build") { refreshBuildOptions(); refreshBuildSessions(); }
 }
+
+let buildFolder = "", buildVersion = 0, buildStarting = false, buildOptionsLoading = false;
+let buildProposers = [], buildTests = [], buildDetectedTest = "", buildPreferredTest = "", buildPreferredProposer = "";
+const buildProposer = $("build-proposer"), buildTest = $("build-test"), buildRequest = $("build-request");
+const buildRequestSegmenter = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
+
+const buildTransports = {
+  "paste-chatgpt": "Free ChatGPT · copy & paste",
+  "paste-claude": "Free Claude · copy & paste",
+  claude: "Claude Code · automatic",
+  codex: "Codex · automatic"
+};
+const pasteBuildDetail = "You copy Relay's message into the chat and paste its reply back. Relay runs the actions in your folder.";
+
+function populateBuildTransports(accounts) {
+  buildProposer.replaceChildren();
+  buildProposers = Object.entries(buildTransports).map(([id, name]) => {
+    const account = accounts.find(p => p.id === id);
+    const paste = id.startsWith("paste-");
+    const ready = paste || !!account?.ready;
+    const detail = paste ? pasteBuildDetail : account?.detail || "Sign in needed";
+    const option = new Option(ready ? name : name + " — sign in needed", id);
+    option.disabled = !ready;
+    option.title = detail;
+    buildProposer.add(option);
+    return { id, ready, detail };
+  });
+  buildProposer.value = buildProposers.find(p => p.ready && p.id === buildPreferredProposer)?.id
+    || (accounts.some(p => p.id === "claude" && p.ready) ? "claude" : "paste-chatgpt");
+}
+
+function setBuildText(id, value) {
+  const element = $(id);
+  if (element.textContent !== value) element.textContent = value;
+}
+
+function updateBuildRun() {
+  const request = buildRequest.value.trim();
+  let count = 0;
+  for (const _ of buildRequestSegmenter ? buildRequestSegmenter.segment(request) : request) count++;
+  const proposer = buildProposers.find(p => p.id === buildProposer.value && p.ready);
+  const test = buildTests.find(t => t.id === buildTest.value && t.available);
+  const workspace = nextFolder();
+  setBuildText("build-project-name", buildFolder ? folderName(buildFolder) || buildFolder : "No project selected");
+  setBuildText("build-path", buildFolder || "Choose the folder Relay may edit.");
+  $("build-path").classList.toggle("has-folder", !!buildFolder);
+  setBuildText("build-choose-label", buildFolder ? "Change folder" : "Choose folder");
+  $("build-use-workspace").hidden = !workspace || workspace === buildFolder;
+  $("build-use-workspace").title = workspace || "";
+  $("build-use-workspace").disabled = buildStarting;
+  $("build-choose").disabled = buildStarting;
+  $("build-refresh").disabled = buildOptionsLoading || buildStarting;
+  buildRequest.readOnly = buildStarting;
+  buildProposer.disabled = buildOptionsLoading || buildStarting || !buildProposers.length;
+  buildTest.disabled = buildOptionsLoading || buildStarting || !buildTests.length;
+
+  setBuildText("build-request-count", `${count.toLocaleString()} / 8,000`);
+  $("build-request-count").classList.toggle("is-over", count > 8000);
+  buildRequest.setAttribute("aria-invalid", String(count > 8000));
+
+  const providerState = buildOptionsLoading ? "checking" : proposer ? "ready" : "unavailable";
+  $("build-provider-state").dataset.state = providerState;
+  setBuildText("build-provider-label", buildOptionsLoading ? "Checking" : proposer ? "Ready" : buildProposers.length ? "Sign-in needed" : "Unavailable");
+  setBuildText("build-detail", buildOptionsLoading ? "Checking eligible AI accounts…" : proposer
+    ? proposer.detail
+    : buildProposers.length ? "Connect an eligible ChatGPT or Claude account, then refresh." : "Could not check AI accounts. Refresh to retry.");
+
+  const hasTest = !!test?.command;
+  $("build-test-command").hidden = !hasTest;
+  setBuildText("build-command-text", test?.command || "");
+  $("build-test-detection").hidden = !buildFolder || !hasTest || test.id !== buildDetectedTest;
+  setBuildText("build-test-detail", buildOptionsLoading ? "Checking supported test commands…"
+    : !buildFolder ? "Choose a project folder to detect its test command."
+    : hasTest ? "Relay uses the selected preset and attempts to restore files if tests fail."
+    : test && buildDetectedTest === "none" ? "No supported test detected. Choose a preset or continue with file verification."
+    : test ? "Tests are skipped. Relay still verifies the written files." : "Choose an available test option.");
+
+
+  const blocked = buildStarting ? "Starting your build…"
+    : !buildFolder ? "Choose a project folder to begin."
+    : !count ? "Describe the change you want to make."
+    : count > 8000 ? "Keep your request within 8,000 characters."
+    : buildOptionsLoading ? "Checking build options…"
+    : !proposer ? buildProposers.length ? "Connect an eligible AI account to continue." : "Refresh to load build options."
+    : !test ? "Choose an available verification option." : "";
+  const readiness = blocked || (hasTest ? "Ready to build with verification tests." : "Ready to build. Tests are skipped.");
+  setBuildText("build-readiness", readiness);
+  $("build-readiness").classList.toggle("is-ready", !blocked);
+  setBuildText("build-run-label", buildStarting ? "Starting…" : "Start build");
+  $("build-run").disabled = !!blocked;
+}
+
+async function refreshBuildOptions() {
+  const version = ++buildVersion;
+  buildOptionsLoading = true;
+  buildProposers = [];
+  buildTests = [];
+  buildProposer.replaceChildren(new Option("Checking accounts…", ""));
+  buildTest.replaceChildren(new Option("Checking tests…", ""));
+  $("build-error").textContent = "";
+  updateBuildRun();
+  try {
+    const { proposers, tests, detectedTest } = await relay.call("localBuildOptions", buildFolder ? { folder: buildFolder } : {});
+    if (version !== buildVersion) return;
+    buildTests = tests;
+    buildDetectedTest = detectedTest;
+    populateBuildTransports(proposers);
+    buildTest.replaceChildren();
+    for (const t of tests) {
+      const option = new Option(t.available ? t.name : t.name + " — unavailable", t.id);
+      option.disabled = !t.available;
+      buildTest.add(option);
+    }
+    const manual = tests.find(t => t.available && t.id === buildPreferredTest);
+    const selected = manual || tests.find(t => t.available && t.id === detectedTest) || tests.find(t => t.available);
+    if (!manual) buildPreferredTest = "";
+    buildTest.selectedIndex = selected ? tests.indexOf(selected) : -1;
+  } catch (err) {
+    if (version !== buildVersion) return;
+    populateBuildTransports([]);
+    buildTest.replaceChildren(new Option("Tests unavailable", ""));
+    $("build-error").textContent = err.message || String(err);
+  } finally {
+    if (version === buildVersion) {
+      buildOptionsLoading = false;
+      updateBuildRun();
+    }
+  }
+}
+
+async function selectBuildFolder(folder) {
+  if (!folder) return;
+  if (buildFolder !== folder) buildPreferredTest = "";
+  buildFolder = folder;
+  await refreshBuildOptions();
+}
+
+$("build-choose").addEventListener("click", async () => {
+  try {
+    await selectBuildFolder(await relay.call("pickFolder"));
+  } catch (err) { $("build-error").textContent = err.message || String(err); }
+});
+$("build-use-workspace").addEventListener("click", () => selectBuildFolder(nextFolder()));
+$("build-refresh").addEventListener("click", refreshBuildOptions);
+buildRequest.addEventListener("input", updateBuildRun);
+buildProposer.addEventListener("change", () => { buildPreferredProposer = buildProposer.value; updateBuildRun(); });
+buildTest.addEventListener("change", () => { buildPreferredTest = buildTest.value; updateBuildRun(); });
+$("build-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  if ($("build-run").disabled) return;
+  buildStarting = true;
+  updateBuildRun();
+  $("build-error").textContent = "";
+  try {
+    const session = await relay.call("buildLoopStart", {
+      folder: buildFolder, request: buildRequest.value.trim(), transport: buildProposer.value, test: buildTest.value
+    });
+    openBuildSession(session);
+    refreshBuildSessions();
+  } catch (err) { $("build-error").textContent = err.message || String(err); }
+  finally { buildStarting = false; updateBuildRun(); }
+});
+
+const buildStatusNames = { waiting: "Waiting for the chat's reply", running: "Working…", done: "Done", stopped: "Stopped", failed: "Failed" };
+const buildToolNames = { list_directory: "List", glob: "Find", code_search: "Search", read_files: "Read", write_file: "Write", str_replace: "Edit", run_command: "Run", finish: "Finish", test: "Tests", undo: "Undo", note: "Note" };
+const sessionPanel = $("build-session");
+const sessionPart = name => sessionPanel.querySelector(`[data-${name}]`);
+let openBuildId = "", currentBuild = null, buildFetchVersion = 0, recentBuildVersion = 0;
+let copyTimer, pendingBuildAction = null;
+
+function renderBuildSession(session) {
+  currentBuild = session;
+  const { transport, status, round, originals, events } = session;
+  const waiting = status === "waiting", running = status === "running";
+  sessionPart("session-status").textContent = buildStatusNames[status] || status;
+  sessionPart("session-context").textContent = `Round ${round} · ${buildTransports[transport]} · ${folderName(session.folder) || session.folder}`;
+  sessionPart("paste-steps").hidden = !(waiting && transport.startsWith("paste-"));
+  const message = $("build-message");
+  if (message.value !== (session.message || "")) message.value = session.message || "";
+  $("build-open-chat").textContent = transport === "paste-claude" ? "Open Claude" : "Open ChatGPT";
+  sessionPart("loop-running").hidden = !running;
+  const result = status === "done" ? session.summary : session.error;
+  sessionPart("loop-result").textContent = result || "";
+  sessionPart("loop-result").hidden = !result;
+  const rows = [];
+  let previousRound;
+  for (const event of events) {
+    if (event.round !== previousRound) rows.push(`<h4>Round ${esc(event.round)}</h4>`);
+    previousRound = event.round;
+    const badge = text => `<span class="build-badge">${esc(text)}</span>`;
+    rows.push(`<div class="build-event"><strong>${esc(buildToolNames[event.tool] || event.tool)}</strong>
+      <span>${esc(event.detail)}</span> ${badge(event.status)} ${event.guessed ? badge("guessed") : ""}
+      ${event.output ? `<details><summary>Output</summary><pre>${esc(event.output)}</pre></details>` : ""}</div>`);
+  }
+  $("build-log").innerHTML = rows.join("") || "No activity yet.";
+  const paths = Object.keys(originals);
+  sessionPart("loop-files").innerHTML = paths.length ? `<ul>${paths.map(path =>
+    `<li>${esc(path)} ${originals[path] === false ? '<span class="build-badge">new</span>' : ""}</li>`).join("")}</ul>` : "No changed files.";
+  $("build-diff").hidden = !paths.length;
+  $("build-stop").hidden = !(waiting || running);
+  $("build-undo").hidden = !paths.length || running || !!session.undone;
+  updateSessionControls();
+}
+
+function updateSessionControls() {
+  $("build-send").disabled = !!pendingBuildAction || !$("build-reply").value.trim();
+  $("build-stop").disabled = $("build-undo").disabled = !!pendingBuildAction;
+}
+
+function resetBuildPanel(id) {
+  openBuildId = id;
+  currentBuild = null;
+  pendingBuildAction = null;
+  ++buildFetchVersion;
+  clearTimeout(copyTimer);
+  $("build-copy").textContent = "Copy message";
+  $("build-reply").value = "";
+  sessionPart("loop-diff").replaceChildren();
+  sessionPart("loop-error").textContent = "";
+  sessionPanel.hidden = true;
+}
+
+function openBuildSession(session) {
+  if (session.id !== openBuildId) resetBuildPanel(session.id);
+  renderBuildSession(session);
+  sessionPanel.hidden = false;
+  sessionPanel.scrollIntoView({ block: "start" });
+  refreshOpenBuild();
+}
+
+async function refreshOpenBuild() {
+  const version = ++buildFetchVersion;
+  try {
+    const session = await relay.call("buildLoopGet", { id: openBuildId });
+    if (version === buildFetchVersion) {
+      if (currentBuild?.updatedAt !== session.updatedAt) sessionPart("loop-diff").replaceChildren();
+      renderBuildSession(session);
+    }
+  } catch (err) {
+    if (version === buildFetchVersion) sessionPart("loop-error").textContent = err.message || String(err);
+  }
+}
+
+let recentBuilds = [];
+async function refreshBuildSessions() {
+  const version = ++recentBuildVersion;
+  try {
+    const sessions = await relay.call("buildLoopList", {});
+    if (version !== recentBuildVersion) return;
+    recentBuilds = sessions;
+    $("build-sessions").innerHTML = sessions.map((s, index) => `<button class="build-recent" data-build-index="${index}">
+      <strong>${esc(s.request.split(/\r?\n/)[0])}</strong>
+      <span>${esc(buildStatusNames[s.status] || s.status)} · ${esc(timeAgo(s.updatedAt))} · ${esc(folderName(s.folder) || s.folder)}</span></button>`).join("") || "No builds yet.";
+  } catch (err) {
+    if (version === recentBuildVersion) $("build-sessions").textContent = err.message || String(err);
+  }
+}
+$("build-sessions").addEventListener("click", event => {
+  const button = event.target.closest("[data-build-index]");
+  if (button) openBuildSession(recentBuilds[Number(button.dataset.buildIndex)]);
+});
+$("build-reply").addEventListener("input", updateSessionControls);
+$("build-new").addEventListener("click", () => {
+  resetBuildPanel("");
+  buildRequest.value = "";
+  updateBuildRun();
+  buildRequest.focus();
+});
+$("build-copy").addEventListener("click", async () => {
+  const id = openBuildId;
+  const message = $("build-message");
+  try {
+    await navigator.clipboard.writeText(message.value);
+  } catch {
+    if (id !== openBuildId) return;
+    message.select();
+    if (!document.execCommand("copy")) {
+      sessionPart("loop-error").textContent = "Copy the selected message manually.";
+      return;
+    }
+  }
+  if (id !== openBuildId) return;
+  $("build-copy").textContent = "Copied";
+  clearTimeout(copyTimer);
+  copyTimer = setTimeout(() => { $("build-copy").textContent = "Copy message"; }, 2000);
+});
+$("build-open-chat").addEventListener("click", async () => {
+  const id = openBuildId;
+  try {
+    await relay.call("buildLoopOpenChat", { app: currentBuild.transport === "paste-claude" ? "claude" : "chatgpt" });
+  } catch (err) {
+    if (id === openBuildId) sessionPart("loop-error").textContent = err.message || String(err);
+  }
+});
+$("build-diff").addEventListener("click", async () => {
+  const session = currentBuild;
+  try {
+    const changes = await relay.call("buildLoopDiff", { id: session.id });
+    if (session.id !== openBuildId || session.updatedAt !== currentBuild?.updatedAt) return;
+    sessionPart("loop-diff").innerHTML = changes.map(file => `<h4>${esc(file.path)} ${file.created ? "(new)" : file.deleted ? "(deleted)" : ""}</h4>
+      <div class="build-comparison"><div>Before<pre>${esc(file.before)}</pre></div><div>After<pre>${esc(file.after)}</pre></div></div>`).join("");
+  } catch (err) {
+    if (session.id === openBuildId) sessionPart("loop-error").textContent = err.message || String(err);
+  }
+});
+
+async function runBuildAction(method) {
+  if (pendingBuildAction) return;
+  if (method === "buildLoopUndo" && !confirm("Put every changed file back as it was before this build? Files this build created are removed.")) return;
+  const action = { id: openBuildId };
+  pendingBuildAction = action;
+  updateSessionControls();
+  sessionPart("loop-error").textContent = "";
+  try {
+    const params = { id: action.id };
+    if (method === "buildLoopReply") params.reply = $("build-reply").value;
+    const result = await relay.call(method, params);
+    if (pendingBuildAction !== action) return;
+    if (method === "buildLoopReply" && $("build-reply").value === params.reply) $("build-reply").value = "";
+    if (method === "buildLoopUndo") {
+      sessionPart("loop-diff").replaceChildren();
+      if (result.failed?.length) sessionPart("loop-error").textContent = "Could not restore: " + result.failed.join(", ");
+    } else if (result.updatedAt >= currentBuild.updatedAt) {
+      renderBuildSession(result);
+    }
+    await refreshOpenBuild();
+  } catch (err) {
+    if (pendingBuildAction === action) sessionPart("loop-error").textContent = err.message || String(err);
+  } finally {
+    if (pendingBuildAction === action) {
+      pendingBuildAction = null;
+      updateSessionControls();
+    }
+  }
+}
+$("build-send").addEventListener("click", () => runBuildAction("buildLoopReply"));
+$("build-stop").addEventListener("click", () => runBuildAction("buildLoopStop"));
+$("build-undo").addEventListener("click", () => runBuildAction("buildLoopUndo"));
 
 function setMode(next) {
   if (!MODES[next]) return;
   mode = next;
-  document.querySelectorAll(".mode-tab").forEach(t => { const on = t.dataset.mode === next; t.classList.toggle("active", on); t.setAttribute("aria-selected", String(on)); t.tabIndex = on ? 0 : -1; });
+  document.querySelectorAll(".mode-tab").forEach(t => { const on = t.dataset.mode === next; t.classList.toggle("active", on); t.setAttribute("aria-pressed", String(on)); t.tabIndex = on ? 0 : -1; });
   if (!currentThread) $("task-prompt").placeholder = MODES[next].placeholder;
   renderRoute();
 }
 
-// Task setup stays reachable on narrow windows, with keyboard and screen-reader state kept in sync.
+// Wide windows show an inline panel. Compact windows open it over the conversation.
+const setupViewport = window.matchMedia("(max-width: 1080px)");
+const setupPanel = $("task-inspector");
+let wideSetupOpen = true;
 function setInspectorOpen(open, moveFocus = true) {
-  const narrow = window.matchMedia("(max-width: 820px)").matches;
-  const show = narrow && !!open;
-  $("view-work").classList.toggle("setup-open", show);
-  $("toggle-task-setup").setAttribute("aria-expanded", String(show));
-  $("task-inspector").inert = narrow && !show;
-  $("task-inspector").setAttribute("aria-hidden", String(narrow && !show));
-  const scrim = document.querySelector(".setup-scrim");
-  if (scrim) scrim.hidden = !show;
-  if (moveFocus && narrow) {
-    if (show) $("task-inspector").querySelector("button")?.focus();
-    else $("toggle-task-setup").focus();
-  }
+  const narrow = setupViewport.matches;
+  if (!narrow) wideSetupOpen = open;
+  const restoreFocus = !open && setupPanel.contains(document.activeElement);
+  $("view-work").classList.toggle("setup-open", open);
+  $("toggle-task-setup").setAttribute("aria-expanded", String(open));
+  setupPanel.hidden = !open;
+  document.querySelector(".setup-scrim").hidden = !open || !narrow;
+  document.querySelector(".conversation-column").inert = open && narrow;
+  if (open && narrow && moveFocus) setupPanel.querySelector("button")?.focus();
+  if (!open && (moveFocus || restoreFocus) && page === "work") $("toggle-task-setup").focus();
+  resizeBrief();
 }
-const setupViewport = window.matchMedia("(max-width: 820px)");
-setupViewport.addEventListener("change", () => setInspectorOpen(false, false));
-setInspectorOpen(false, false);
+function syncInspector() { setInspectorOpen(!setupViewport.matches && wideSetupOpen, false); }
+setupViewport.addEventListener("change", syncInspector);
+syncInspector();
 document.addEventListener("keydown", e => {
   const tab = e.target.closest?.(".mode-tab");
   if (tab && ["ArrowRight", "ArrowLeft", "Home", "End"].includes(e.key)) {
@@ -188,7 +529,7 @@ document.addEventListener("keydown", e => {
     const next = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : (i + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
     e.preventDefault(); setMode(tabs[next].dataset.mode); tabs[next].focus();
   }
-  if (e.key === "Escape" && $("view-work").classList.contains("setup-open") && $("modal-backdrop").hidden) { e.preventDefault(); setInspectorOpen(false); }
+  if (e.key === "Escape" && setupViewport.matches && !setupPanel.hidden && $("modal-backdrop").hidden) { e.preventDefault(); setInspectorOpen(false); }
 });
 
 function renderHomeRoute() {
@@ -205,7 +546,7 @@ function renderHomeRoute() {
   const steps = resolveSteps(flow?.steps || MODES[mode].fallback, route);
   const usesPlanner = !flow && state.settings.planner !== "none";
   const caption = flow ? esc(flow.title) : usesPlanner ? "Suggested handoff" : "Default handoff";
-  const description = flow ? `${steps.length} steps · saved workflow` : usesPlanner ? "Your brief shapes the final route" : "Based on your mode and selected agents";
+  const description = flow ? `${steps.length} steps · saved workflow` : usesPlanner ? "Relay adapts this route to your brief" : "Based on your mode and selected agents";
   box.innerHTML = `<div class="home-route-caption"><span>${caption}</span><small>${description}</small></div><ol class="home-route-chain">${steps.slice(0, 4).map(s => `<li><span class="handoff-mark" aria-hidden="true">${agentMark(s.agent)}</span><span><strong>${esc(s.role)}</strong><small>${esc(agentName(s.agent))}</small></span></li>`).join("")}</ol>${steps.length > 4 ? `<span class="home-route-more">+ ${steps.length - 4} more steps in this workflow</span>` : ""}`;
 }
 
@@ -217,7 +558,7 @@ function renderProfile() {
   $("profile-name").textContent = name || "Set up your profile";
   $("profile-avatar").textContent = initial;
   $("top-avatar").textContent = initial;
-  $("welcome-title").textContent = name ? `What would you like to make, ${name}?` : "What would you like to make?";
+  $("welcome-title").textContent = name ? `What would you like to build, ${name}?` : "What would you like to build?";
 }
 
 function renderStatus() {
@@ -236,22 +577,6 @@ function renderRoute() {
   const route = routeAgents();
   const flow = allWorkflows().find(w => w.id === state.activeWorkflow);
   $("active-workflow").textContent = flow ? flow.title : "None";
-  $("run-label").textContent = currentThread ? "Follow up" : state.settings.reviewPlan ? "Plan" : "Run";
-  const steps = flow ? resolveSteps(flow.steps, route) : null;
-  const summary = $("route-summary");
-  if (!route.length) {
-    summary.innerHTML = `<div class="route-empty">No agents are ready. <button class="text-link" data-page="connections">Set one up</button></div>`;
-  } else if (steps) {
-    summary.innerHTML = steps.map((s, i) => `${i ? '<div class="route-connector"></div>' : ""}<div class="route-summary-line"><span class="route-circle">${String(i + 1).padStart(2, "0")}</span><span><strong>${esc(s.role)}</strong><small>${esc(agentName(s.agent))}</small></span><span class="built-in-tag">STEP</span></div>`).join("");
-  } else {
-    const planner = state.settings.planner;
-    const plannerName = planner === "none" ? "Default route" : planner === "auto" ? agentName(route.find(id => !id.startsWith("handoff:")) || route[0]) : agentName(planner);
-    const fallback = resolveSteps(MODES[mode].fallback, route);
-    summary.innerHTML = `<div class="route-summary-line"><span class="route-circle">01</span><span><strong>Plan</strong><small>${planner === "none" ? "Use this mode's default route" : `${esc(plannerName)} plans the steps`}</small></span><span class="built-in-tag">AUTO</span></div><div class="route-connector"></div>` +
-      `<div class="route-summary-line"><span class="route-circle muted">02</span><span><strong>Agents do the work</strong><small>${esc(fallback.map(s => agentName(s.agent)).filter((v, i, a) => a.indexOf(v) === i).join(" → ") || "—")}</small></span><span class="route-dash">—</span></div><div class="route-connector"></div>` +
-      `<div class="route-summary-line"><span class="route-circle muted">03</span><span><strong>${state.settings.reviewPlan ? "You approve, then it runs" : "Results in one thread"}</strong><small>Every handoff stays reviewable</small></span><span class="route-dash">—</span></div>`;
-  }
-
   const list = $("agent-route-list");
   const ready = readyAgents().filter(a => a.canRun || route.includes(a.id));
   const hiddenApps = readyAgents().filter(a => !a.canRun && !route.includes(a.id)).length;
@@ -262,7 +587,7 @@ function renderRoute() {
       <span class="agent-mark" data-agent="${a.id}">${agentMark(a.id)}</span>
       <span class="agent-meta"><strong>${esc(a.name)}</strong><small>${esc(roleFor(a.id))}</small><span class="agent-availability ${runningStep?.agent === a.id ? "is-working" : ""}">${runningStep?.agent === a.id ? runningStep.status === "waiting" ? "Waiting for handoff" : "Working" : a.canRun ? "Ready on this Mac" : "Manual handoff"}</span></span>
       <button class="agent-tick" data-action="toggle-agent" data-id="${esc(a.id)}" aria-label="${on ? "Remove" : "Add"} ${esc(a.name)}" aria-pressed="${on}">${icon("check")}</button>
-      <button class="role-edit" data-action="edit-role" data-id="${esc(a.id)}">Edit role ↗</button>
+      <button class="role-edit" data-action="edit-role" data-id="${esc(a.id)}" aria-label="Edit ${esc(a.name)} role">Edit role ↗</button>
     </div>`;
   }).join("") : `<p class="usage-empty">Relay hasn't found a ready agent. Open Agents to see what to install.</p>`) +
     (hiddenApps ? `<button class="text-link add-apps" data-page="connections">+ Add a desktop app to the route (${hiddenApps} available)</button>` : "");
@@ -302,7 +627,7 @@ async function refreshMetrics() {
 function renderAIUsage() {
   const steps = currentThread?.runs.flatMap(r => r.steps) || [];
   const extra = currentThread?.runs.flatMap(r => r.extraUsage || []) || [];
-  const ids = [...new Set([...routeAgents(), ...steps.map(s => s.agent), ...extra.map(e => e.agent)])];
+  const ids = [...new Set([...steps.map(s => s.agent), ...extra.map(e => e.agent)])];
   $("ai-usage").innerHTML = ids.length ? ids.map(id => {
     const own = steps.filter(s => s.agent === id);
     const ownExtra = extra.filter(e => e.agent === id);
@@ -323,13 +648,23 @@ function renderRunFacts() {
   updateSendButton();
   const run = currentRun();
   const modeNote = $("mode-run-note");
-  if (modeNote) modeNote.textContent = run && run.mode !== mode ? `${["planning", "running", "awaiting_approval"].includes(run.status) ? "Current" : "Last"} run: ${MODES[run.mode]?.label || run.mode}. Next run: ${MODES[mode].label}.` : "";
-  const rows = run ? [["Task", STATUS_TEXT[run.status] || run.status], ["Steps", (() => { const main = run.steps.filter(s => !s.delegatedBy); const ok = main.filter(s => s.status === "done" && (s.outcome ?? "completed") === "completed").length; const unconfirmed = main.filter(s => s.status === "done" && s.outcome && s.outcome !== "completed").length; return `${ok} / ${main.length} completed${unconfirmed ? ` · ${unconfirmed} not confirmed` : ""}`; })()], ["Duration", duration(run.startedAt, run.finishedAt)]] : [["This thread", "No runs yet"]];
+  const noteText = run && run.mode !== mode ? `${["planning", "running", "awaiting_approval"].includes(run.status) ? "Current" : "Last"} run: ${MODES[run.mode]?.label || run.mode}. Next run: ${MODES[mode].label}.` : "";
+  if (modeNote.textContent !== noteText) modeNote.textContent = noteText;
+  modeNote.hidden = !noteText;
+  const rows = run ? [["Task", STATUS_TEXT[run.status] || run.status], ["Steps", (() => { const main = run.steps.filter(s => !s.delegatedBy); const ok = main.filter(s => s.status === "done" && (s.outcome ?? "completed") === "completed").length; const unconfirmed = main.filter(s => s.status === "done" && s.outcome && s.outcome !== "completed").length; return `${ok} / ${main.length} completed${unconfirmed ? ` · ${unconfirmed} not confirmed` : ""}`; })()], ["Duration", duration(run.startedAt, run.finishedAt)]] : [];
   $("run-facts").innerHTML = rows.map(([k, v]) => `<div class="fact-row"><span>${k}</span><span>${esc(v)}</span></div>`).join("");
   renderFolder(); renderAIUsage();
 }
 
+function resizeBrief() {
+  const input = $("task-prompt");
+  if (!input.clientWidth) return;
+  input.style.height = "auto";
+  input.style.height = `${input.scrollHeight}px`;
+}
+
 function renderComposer() {
+  resizeBrief();
   $("project-label").textContent = nextFolder() ? folderName(nextFolder()) : "Relay workspace";
   $("permission-label").textContent = PERMISSIONS[state.permission].label;
   $("task-prompt").placeholder = currentThread ? "Ask a follow-up, or describe the next step…" : MODES[mode].placeholder;
@@ -475,25 +810,27 @@ function renderSkills() {
   renderRecent();
 }
 
+function handoffUnavailable(a) { return a.handoff === "key_only" || a.handoff === "unsupported"; }
 function agentCard(a) {
-  const state_ = !a.canRun ? a.installed ? a.runsViaReady && handoffAuto(a.id) ? "Automatic" : "Manual handoff" : "Not installed" : a.ready ? "Ready" : !a.installed ? "Not installed" : a.authState === "signed_out" ? "Sign in needed" : a.authState === "unknown" ? "Not verified" : "Needs attention";
+  const unavailable = handoffUnavailable(a);
+  const state_ = unavailable ? "Handoff unavailable" : !a.canRun ? a.installed ? a.runsViaReady && handoffAuto(a.id) ? "Automatic" : "Manual handoff" : "Not installed" : a.ready ? "Ready" : !a.installed ? "Not installed" : a.authState === "signed_out" ? "Sign in needed" : a.authState === "unknown" ? "Not verified" : "Needs attention";
   const inRoute = routeAgents().includes(a.id);
   const hint = a.installHint ? `<div class="install-hint"><code>${esc(a.installHint)}</code><button class="plain-icon" data-action="copy-text" data-text="${esc(a.installHint)}" aria-label="Copy install command">${icon("copy")}</button></div>` : "";
-  const next = a.ready ? `<button class="provider-connect ${inRoute ? "on" : ""}" data-action="toggle-agent" data-id="${esc(a.id)}" aria-pressed="${inRoute}">${inRoute ? "In your team ✓" : "Add to team"}</button>` : a.setupAction ? `<button class="provider-connect action-next" data-action="setup-agent" data-id="${esc(a.id)}">${esc(a.setupLabel || "Set up")}</button>` : a.installURL ? `<button class="provider-connect action-next" data-action="open-url" data-url="${esc(a.installURL)}">How to connect</button>` : "";
+  const next = unavailable ? "" : a.ready ? `<button class="provider-connect ${inRoute ? "on" : ""}" data-action="toggle-agent" data-id="${esc(a.id)}" aria-pressed="${inRoute}">${inRoute ? "In your team ✓" : "Add to team"}</button>` : a.setupAction ? `<button class="provider-connect action-next" data-action="setup-agent" data-id="${esc(a.id)}">${esc(a.setupLabel || "Set up")}</button>` : a.installURL ? `<button class="provider-connect action-next" data-action="open-url" data-url="${esc(a.installURL)}">How to connect</button>` : "";
   const more = [
     a.ready && !a.canRun ? `<button class="provider-connect" data-action="open-app" data-app="${esc(a.id)}">Open app</button>` : "",
     a.canRun && a.installed && a.access?.[state.permission]?.enforcement === "none" ? `<button class="provider-connect ${(state.grants || []).includes(a.id) ? "on" : ""}" data-action="toggle-grant" data-id="${esc(a.id)}" title="Relay can't limit this agent at the current access level">${(state.grants || []).includes(a.id) ? "Allowed without limits ✓" : "Allow without limits"}</button>` : "",
     !a.canRun && a.runsVia && a.runsViaReady ? `<button class="provider-connect ${handoffAuto(a.id) ? "on" : ""}" data-action="toggle-handoff-auto" data-id="${esc(a.id)}">${handoffAuto(a.id) ? "Automatic ✓" : "Copy and paste"}</button>` : "",
     a.id === "manus" && a.ready ? `<button class="provider-connect" data-action="disconnect-manus">Disconnect</button>` : "",
     a.custom ? `<button class="provider-connect" data-action="edit-custom-agent" data-id="${esc(a.id)}">Edit agent</button>` : "",
-    a.installed && a.canRun && a.authState !== "signed_out" ? `<button class="provider-connect" data-action="test-agent" data-id="${esc(a.id)}" ${agentTests[a.id]?.running ? "disabled" : ""}>${agentTests[a.id]?.running ? "Testing…" : "Test connection"}</button>` : "",
+    !unavailable && a.installed && a.canRun && a.authState !== "signed_out" ? `<button class="provider-connect" data-action="test-agent" data-id="${esc(a.id)}" ${agentTests[a.id]?.running ? "disabled" : ""}>${agentTests[a.id]?.running ? "Testing…" : "Test connection"}</button>` : "",
   ].filter(Boolean).join("");
   const test = agentTests[a.id];
   const testLine = test && !test.running ? `<p class="agent-test ${test.ok ? "ok" : "bad"}" role="status">${test.ok ? `Answered in ${Number(test.seconds).toFixed(1)}s${test.model ? ` · ${esc(test.model)}` : ""}` : esc(test.error || "No answer.")}</p>` : "";
   const detail = `${a.runsViaNote ? `<p class="agent-via ${a.runsViaReady ? "ok" : ""}">${esc(a.runsViaReady && !handoffAuto(a.id) ? "Copy and paste (you switched automatic off)" : a.runsViaNote)}</p>` : ""}${a.checkedAt ? `<p class="agent-checked">Checked ${esc(timeAgo(a.checkedAt))}</p>` : ""}${a.version ? `<p>Version ${esc(a.version)}</p>` : ""}${a.path && a.canRun ? `<p class="agent-path">${esc(shortPath(a.path))}</p>` : ""}${hint}`;
-  return `<article class="provider-card ${a.ready ? "is-ready" : ""}" data-provider-id="${esc(a.id)}"><div class="provider-card-top"><span class="provider-logo" data-agent="${esc(a.id)}">${agentMark(a.id)}</span><span class="provider-title"><strong>${esc(a.name)}</strong><small>${esc(a.maker)} · ${a.canRun ? a.kind === "api" ? "Cloud agent" : a.kind === "local-server" || a.kind === "builtin" ? "Local model" : "Command-line agent" : "Desktop app"}</small></span><span class="provider-state state-${a.ready ? "ready" : a.installed ? "setup" : "missing"}">${state_}</span></div>
+  return `<article class="provider-card ${a.ready ? "is-ready" : ""}" data-provider-id="${esc(a.id)}"><div class="provider-card-top"><span class="provider-logo" data-agent="${esc(a.id)}">${agentMark(a.id)}</span><span class="provider-title"><strong>${esc(a.name)}</strong><small>${esc(a.maker)} · ${a.canRun ? a.kind === "api" ? "Cloud agent" : a.kind === "local-server" || a.kind === "builtin" ? "Local model" : "Command-line agent" : "Desktop app"}</small></span><span class="provider-state state-${unavailable ? "setup" : a.ready ? "ready" : a.installed ? "setup" : "missing"}">${state_}</span></div>
     <p class="provider-description">${esc(a.detail)}</p>${a.account ? `<p class="agent-account">${esc(a.account)}</p>` : ""}${testLine}
-    <div class="provider-card-bottom"><span class="provider-capability">${a.canRun ? a.kind === "api" ? "Works in its cloud" : "Runs directly" : a.runsViaReady && handoffAuto(a.id) ? "Connected automatically" : "Copy and paste"}</span><span class="provider-buttons">${next}</span></div>
+    <div class="provider-card-bottom"><span class="provider-capability">${unavailable ? "Automatic handoff unavailable" : a.canRun ? a.kind === "api" ? "Works in its cloud" : "Runs directly" : a.runsViaReady && handoffAuto(a.id) ? "Connected automatically" : "Copy and paste"}</span><span class="provider-buttons">${next}</span></div>
     ${detail || more ? `<details class="agent-advanced"><summary>Connection details & actions</summary>${detail}<div class="provider-secondary-actions">${more}</div></details>` : ""}</article>`;
 }
 
@@ -639,7 +976,7 @@ function showHelp() {
   openModal({ title: "How Relay works", subtitle: "One brief, a team of agents, all on your Mac.",
     body: `<p><strong>1 · Plan.</strong> A planner agent splits your brief into steps, or you pick a workflow. Turn on “review the plan first” in Settings to approve each plan.</p>
       <p><strong>2 · Run.</strong> Each step goes to one agent: Claude Code, Codex, Gemini CLI, Ollama or Apple's on-device model. They run under your own sign-ins, and every step sees the earlier results.</p>
-      <p><strong>3 · Hand off.</strong> For ChatGPT, Claude desktop, Manus or Cardboard, Relay copies the brief and opens the app, then waits for you to paste the answer back.</p>
+      <p><strong>3 · Hand off.</strong> For ChatGPT, Claude desktop or Cardboard, Relay copies the brief and opens the app, then waits for you to paste the answer back. Manus is API-key only, so automatic handoff is unavailable. Use the Manus app by hand.</p>
       <p><strong>Folders and access.</strong> Agents work in the folder you choose (or a private Relay folder), at the access level you set: read only, edit files, or full.</p>
       <p><strong>Shortcuts.</strong> ↵ run · ⇧↵ new line · ⌘N new task · ⌘1–5 switch pages.</p>`,
     actions: `<button class="primary" data-action="close-modal">Got it</button>` });
@@ -748,6 +1085,7 @@ async function runTask() {
     clearOptimizerCard();
     acceptedOptimization = null;
     input.value = "";
+    resizeBrief();
     pendingUploads = []; renderAttachments();
     if (!currentThread || currentThread.id !== threadId) currentThread = await relay.call("getThread", { id: threadId });
     renderThread(); scrollToBottom(); refreshThreads();
@@ -756,7 +1094,7 @@ async function runTask() {
 }
 
 // ───────────────────────── Desktop apps through accounts ─────────────────────────
-// ChatGPT and Claude app steps can run with Codex / Claude Code on the same account, Manus through its API,
+// ChatGPT and Claude app steps can run with Codex / Claude Code on the same account, and
 // Cardboard through its own agent tools. On by default where available; the app's card switches it off.
 function handoffAuto(id) { return (state.handoffAuto || {})[id] !== false; }
 function handoffVia(route) {
@@ -767,15 +1105,6 @@ function handoffVia(route) {
   }
   return out;
 }
-function manusForm() {
-  openModal({ title: "Connect Manus", subtitle: "Manus tasks then run from Relay through Manus's official API, on your Manus account.",
-    body: `<ol class="setup-steps"><li>Open <button class="link-button" data-action="open-url" data-url="https://manus.im/app#settings/developers">Manus → Settings → Developers</button> and choose <strong>Create API Key</strong>.</li><li>Copy the key (Manus shows it once) and paste it here.</li></ol>
-      <label class="field-label" for="manus-key">Manus API key<input id="manus-key" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your key" /></label>
-      <p class="field-help">Relay checks the key with Manus (no task is started), then keeps it only in your Mac's Keychain. Tasks Relay runs in Manus use your Manus credits. Disconnect any time; revoke the key in Manus to cut it off completely.</p>
-      <p class="field-help" id="manus-status" role="status"></p>`,
-    actions: `<button data-action="close-modal">Cancel</button><button class="primary" data-action="connect-manus">Connect</button>` });
-}
-
 // ───────────────────────── Attached files ─────────────────────────
 // Files go to Relay's own uploads folder (a copy; the original is never touched) and are sent with the next message.
 
@@ -901,9 +1230,14 @@ const actions = {
   "open-thread": t => openThread(t.dataset.id),
   "toggle-agent": t => {
     const id = t.dataset.id;
+    const hadFocus = t === document.activeElement;
     const current = routeAgents();
     state.selectedAgents = current.includes(id) ? current.filter(x => x !== id) : [...current, id];
     persist(); renderRoute(); if (page === "connections") renderAgentsPage();
+    if (hadFocus) {
+      const toggle = $("agent-route-list").querySelector(`[data-action="toggle-agent"][data-id="${CSS.escape(id)}"]`);
+      (toggle || setupPanel.querySelector('[data-page="connections"]'))?.focus();
+    }
   },
   "edit-role": t => editRole(t.dataset.id),
   "open-agent-settings": () => { setPage("settings"); renderSettings("agents"); },
@@ -994,7 +1328,6 @@ const actions = {
     catch (err) { toast(err.message || String(err)); }
   },
   "setup-agent": async t => {
-    if (t.dataset.id === "manus") return manusForm();
     t.disabled = true;
     try { const r = await relay.call("setupAgent", { id: t.dataset.id }); toast(r.message); }
     catch (err) { toast(err.message || String(err)); }
@@ -1002,7 +1335,7 @@ const actions = {
   },
   "test-agent": async t => {
     const id = t.dataset.id;
-    if (!confirm(id === "manus" ? "Test Manus? Relay checks your API key with Manus. No task is started and no credits are used." : `Test ${agentName(id)}? Relay sends one small real request ("Reply with exactly: Relay check OK"). It counts toward your ${agentName(id)} plan or API usage.`)) return;
+    if (!confirm(`Test ${agentName(id)}? Relay sends one small real request ("Reply with exactly: Relay check OK") through your ${agentName(id)} sign-in. It counts toward your plan's usage.`)) return;
     agentTests[id] = { running: true }; renderAgentsPage();
     try { agentTests[id] = await relay.call("testAgent", { id }); }
     catch (err) { agentTests[id] = { ok: false, seconds: 0, error: err.message || String(err) }; }
@@ -1048,17 +1381,6 @@ const actions = {
   "save-onboarding": () => { const v = $("onboarding-name").value.trim(); if (!v) { toast("Enter a name to continue."); return; } state.name = v; state.onboardingDone = true; persist(); renderProfile(); closeModal(); openAccounts(); },
   "open-accounts": () => openAccounts(),
   "toggle-handoff-auto": t => { state.handoffAuto = { ...(state.handoffAuto || {}), [t.dataset.id]: !handoffAuto(t.dataset.id) }; persist(); renderAgentsPage(); renderRoute(); },
-  "connect-manus": async t => {
-    const apiKey = $("manus-key").value;
-    t.disabled = true; $("manus-status").textContent = "Checking the key with Manus…";
-    try {
-      const r = await relay.call("connectManus", { apiKey });
-      $("manus-key").value = "";
-      closeModal(); toast(`Manus is connected${r.email ? ` · ${r.email}` : ""}.`);
-      await refreshAgents(); renderAgentsPage(); if (accountsOpen) loadAccounts();
-    } catch (err) { $("manus-status").textContent = err.message || String(err); }
-    finally { t.disabled = false; }
-  },
   "disconnect-manus": async () => {
     if (!confirm("Disconnect Manus? Relay deletes the API key from your Keychain. The key itself stays valid until you revoke it in Manus.")) return;
     await relay.call("disconnectManus"); await refreshAgents(); renderAgentsPage(); toast("Manus is disconnected.");
@@ -1076,7 +1398,6 @@ const actions = {
     finally { t.disabled = false; }
   },
   "connect-account": async t => {
-    if (t.dataset.id === "manus") return manusForm();
     t.disabled = true;
     try { const r = await relay.call("connectAccount", { id: t.dataset.id }); toast(r.message); await loadAccounts(); }
     catch (err) { toast(err.message || String(err)); }
@@ -1105,7 +1426,7 @@ document.addEventListener("click", event => {
   if (!target) return;
   if (target.dataset.page) { event.preventDefault(); setPage(target.dataset.page); return; }
   if (target.dataset.mode) { setMode(target.dataset.mode); return; }
-  if (target.dataset.prompt) { resetOptimization(); if (target.dataset.promptMode) setMode(target.dataset.promptMode); $("task-prompt").value = target.dataset.prompt; $("task-prompt").focus(); return; }
+  if (target.dataset.prompt) { resetOptimization(); if (target.dataset.promptMode) setMode(target.dataset.promptMode); $("task-prompt").value = target.dataset.prompt; resizeBrief(); $("task-prompt").focus(); return; }
   if (target.dataset.settingsTab) { renderSettings(target.dataset.settingsTab); return; }
   if (target.dataset.skillFilter) { skillFilter = target.dataset.skillFilter; document.querySelectorAll("[data-skill-filter]").forEach(b => b.classList.toggle("active", b === target)); renderSkills(); return; }
   const fn = actions[target.dataset.action];
@@ -1118,9 +1439,12 @@ document.addEventListener("change", event => {
 $("skill-search").addEventListener("input", renderSkills);
 function updateSendButton() {
   const active = currentThread?.runs.find(r => ["planning", "running", "awaiting_approval"].includes(r.status));
+  const label = active ? "Stop current task" : currentThread ? "Send follow-up" : state.settings.reviewPlan ? "Plan task" : "Run task";
+  $("run-label").textContent = active ? "Stop" : currentThread ? "Follow up" : state.settings.reviewPlan ? "Plan" : "Run";
+  $("composer-footnote").hidden = !!active;
   $("run-task").classList.toggle("is-stopping", !!active);
-  $("run-task").setAttribute("aria-label", active ? "Stop current task" : currentThread ? "Send follow-up" : "Run task");
-  $("run-task").title = active ? "Stop current task" : currentThread ? "Send follow-up" : "Run task";
+  $("run-task").setAttribute("aria-label", label);
+  $("run-task").title = label;
   const svg = $("run-task").querySelector("svg");
   if (svg) svg.innerHTML = active ? '<rect x="5" y="5" width="10" height="10" rx="1.5"/>' : '<path d="M4 10h12m-5-5 5 5-5 5"/>';
 }
@@ -1229,6 +1553,7 @@ $("optimize").addEventListener("click", async () => {
     keep.onclick = dismiss;
     use.onclick = () => {
       promptInput.value = edit.value.trim();
+      resizeBrief();
       acceptedOptimization = { text: promptInput.value, metadata: { original: r.original, optimizer: r.optimizer, originalTokens: r.originalTokens, optimizedTokens: counts() } };
       dismiss();
     };
@@ -1254,6 +1579,8 @@ if (composerShell) {
 // Dropping a file elsewhere must not navigate the window away from Relay.
 window.addEventListener("dragover", e => e.preventDefault());
 window.addEventListener("drop", e => e.preventDefault());
+$("task-prompt").addEventListener("input", resizeBrief);
+window.addEventListener("resize", resizeBrief);
 $("task-prompt").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); composerAction("enter"); } });
 $("modal-backdrop").addEventListener("mousedown", e => { if (e.target.id === "modal-backdrop") closeModal(); });
 document.addEventListener("keydown", e => {
@@ -1285,19 +1612,20 @@ async function loadAccounts() {
   return accounts;
 }
 function accountRow(a) {
-  const status = a.connected ? `Connected${a.signedInAs ? ` · ${esc(a.signedInAs)}` : ""}`
+  const unavailable = handoffUnavailable(a);
+  const status = unavailable ? "Automatic handoff unavailable" : a.connected ? `Connected${a.signedInAs ? ` · ${esc(a.signedInAs)}` : ""}`
     : a.kind === "app" ? (a.installed ? "Sign in inside the app" : "Not installed")
     : a.watching ? "Waiting for you to finish signing in…"
     : a.authState === "unknown" ? "Sign-in can't be confirmed · use Test connection on the Connected agents page"
     : a.authState === "needs_attention" ? "Needs attention"
     : a.installed ? "Not signed in" : "Not installed";
-  const button = a.connected ? "" : a.id === "gemini" && a.installed && a.authState === "unknown" ? `<button class="primary" data-action="test-agent" data-id="gemini">Test connection</button>` : a.action ? `<button class="${a.kind === "app" ? "outline-button" : "primary"}" data-action="connect-account" data-id="${esc(a.id)}">${esc(a.actionLabel || "Connect")}</button>` : "";
-  return `<div class="account-row ${a.connected ? "is-connected" : ""}"><div><strong>${esc(a.account)}</strong><small>${esc(a.provider)} · ${esc(a.via)}</small>${a.connected && a.authMethod ? `<small>${esc(a.authMethod)}</small>` : ""}<small class="account-status">${status}</small></div>${button}</div>`;
+  const button = unavailable || a.connected ? "" : a.id === "gemini" && a.installed && a.handoff === "unknown" ? `<button class="primary" data-action="test-agent" data-id="gemini">Test connection</button>` : a.action ? `<button class="${a.kind === "app" ? "outline-button" : "primary"}" data-action="connect-account" data-id="${esc(a.id)}">${esc(a.actionLabel || "Connect")}</button>` : "";
+  return `<div class="account-row ${a.connected ? "is-connected" : ""}"><div><strong>${esc(a.account)}</strong><small>${esc(a.provider)} · ${esc(a.via)}</small>${a.connected && a.authMethod ? `<small>${esc(a.authMethod)}</small>` : ""}<small class="account-status">${status}</small>${unavailable && a.handoffNote ? `<small class="field-help">${esc(a.handoffNote)}</small>` : ""}</div>${button}</div>`;
 }
 function drawAccounts() {
   const cli = accounts.filter(a => a.kind === "cli"), apps = accounts.filter(a => a.kind === "app");
   const missing = cli.filter(a => ["codex", "gemini"].includes(a.id) && !a.installed);
-  const body = `<p>Sign in once with the accounts you already pay for. Relay then hands work to those agents under your own plans: no API keys, nothing extra to pay.</p>
+  const body = `<p>Use each provider’s official sign-in. Eligible account plans and usage limits are set by the provider. Local Build never asks for an API key or switches to API billing.</p>
     ${missing.length ? `<div class="install-recommended"><div><strong>Install ${esc(missing.map(a => a.name).join(" and "))}</strong><small>Free command-line agents. Relay downloads them from the official sources into ~/.local (no admin password), then opens each sign-in.</small></div><button class="primary" data-action="install-recommended">Install</button></div>` : ""}
     <div class="account-list">${cli.map(accountRow).join("") || "<p>Checking…</p>"}</div>
     <h3 class="account-sub">Desktop apps</h3><div class="account-list">${apps.map(accountRow).join("")}</div>`;
@@ -1316,6 +1644,11 @@ async function openAccounts() {
 // ───────────────────────── Live events from the app ─────────────────────────
 
 relay.on(event => {
+  if (event.type === "buildloop") {
+    refreshBuildSessions();
+    if (event.id === openBuildId) refreshOpenBuild();
+    return;
+  }
   if (event.type === "thread") {
     const t = event.thread;
     const summary = { id: t.id, title: t.title, mode: t.mode, status: t.runs[t.runs.length - 1]?.status || "done", updatedAt: t.updatedAt };

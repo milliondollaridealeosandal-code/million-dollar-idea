@@ -93,7 +93,7 @@ if (stage && grid && cards) {
 }
 
 function setNextNote(title, detail) {
-  if (nextNode) nextNode.innerHTML = `<span class="home-next-label">NEXT EVENT</span><strong>${esc(title)}</strong><small>${esc(detail)}</small>`;
+  if (nextNode) nextNode.innerHTML = `<span class="home-next-label">NEXT EVENT</span><strong>${esc(title)}</strong><small>${esc(detail)}</small><span class="home-next-links"><a href="https://www.instagram.com/milliondollaridea.co/" target="_blank" rel="noopener">Get date drops on Instagram ↗</a><a href="contact.html">Host an event with MDI</a></span>`;
 }
 
 // Load live events.
@@ -103,7 +103,7 @@ import('./firebase-client.js?v=20261121-1').then(client => {
       .then(result => {
         const events = (result.events || []).filter(e => e.status === 'published');
         if (events.some(e => Date.parse(e.endDatetime) > Date.now())) render(events, true);
-        else setNextNote('No upcoming events right now', 'New dates will appear here when they are published. The preview shows the kind of events MDI hosts.');
+        else setNextNote('New dates drop soon', 'Networking nights, workshops, demo days and investor sessions. The preview shows the kind of events MDI hosts.');
       })
       .catch(() => setNextNote('Live events could not be loaded', 'See the Events page for the latest dates. The preview shows example events.'));
   }

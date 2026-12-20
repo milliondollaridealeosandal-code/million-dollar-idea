@@ -7,7 +7,7 @@ service firebase.storage {
         && request.auth.uid == uid
         && request.auth.token.mdiAdmin == true
         && request.auth.token.email_verified == true
-        && request.auth.token.email == 'milliondollaridea.admin@gmail.com'
+        && request.auth.token.email == 'milliondollaridea.leosandal@gmail.com'
         && request.resource != null
         && request.resource.size < 2 * 1024 * 1024
         && request.resource.contentType in ['image/png', 'image/jpeg', 'image/webp'];

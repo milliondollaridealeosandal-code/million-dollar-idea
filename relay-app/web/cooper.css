@@ -1,0 +1,71 @@
+#open-cooper {
+  align-self: center; padding: 5px 10px; border: 1px solid var(--line); border-radius: 999px;
+  color: var(--text); background: var(--panel); font: inherit; cursor: pointer;
+}
+#cooper {
+  --cp-surface:#141513; --cp-panel:#1a1c19; --cp-field:#20231f; --cp-line:#353b33;
+  --cp-text:#eef2eb; --cp-dim:#aab4a7; --cp-accent:#c4e4ac;
+  box-sizing:border-box; margin:auto; width:min(740px,calc(100vw - 28px)); max-height:calc(100vh - 28px);
+  overflow:auto; padding:22px; border:1px solid var(--cp-line); border-radius:18px; color:var(--cp-text);
+  background:var(--cp-surface); color-scheme:dark; font:14px/1.45 -apple-system,BlinkMacSystemFont,sans-serif;
+}
+#cooper::backdrop { background:#080a08bb; }
+#cooper [hidden], #cooper p:empty, #cooper div:empty { display:none; }
+#cooper h2,#cooper h3,#cooper p { margin:0; }
+#cooper .cooper-header,#cooper .cooper-header-controls,#cooper .cooper-settings-row,#cooper form {
+  display:flex; align-items:center; gap:10px;
+}
+#cooper .cooper-header { justify-content:space-between; margin-bottom:16px; }
+#cooper h2 { font-size:22px; line-height:1.2; font-weight:650; }
+#cooper .cooper-header p,#cooper #cooper-call-hint { color:var(--cp-dim); font-size:13px; }
+#cooper-route { border:1px solid var(--cp-line); border-radius:999px; padding:4px 9px; color:var(--cp-dim); font-size:12px; }
+#cooper[data-route="online"] #cooper-route { color:var(--cp-accent); }
+#cooper .cooper-main { display:grid; grid-template-columns:minmax(214px,.9fr) minmax(0,1.2fr); gap:12px; }
+#cooper .cooper-call-card,#cooper .cooper-transcript { min-width:0; background:var(--cp-panel); border:1px solid var(--cp-line); border-radius:12px; }
+#cooper .cooper-call-card { display:grid; justify-items:center; align-content:center; padding:16px 12px 18px; min-height:214px; text-align:center; }
+#cooper .cooper-signal { width:108px;height:42px;display:grid;place-items:center;margin-bottom:12px;color:var(--cp-dim);background:#10120f;border:1px solid var(--cp-line);border-radius:999px; }
+#cooper .cooper-signal svg { width:78px;height:30px; }
+#cooper[data-phase="listening"] .cooper-signal { color:var(--cp-accent);border-color:#607552; }
+#cooper[data-phase="speaking"] .cooper-signal { color:#f1d7aa;border-color:#6b5a41; }
+#cooper-state { font-size:21px; font-weight:650; }
+#cooper-call-hint { margin-top:4px !important; }
+#cooper .cooper-call-actions { margin-top:13px; }
+#cooper .cooper-transcript { padding:14px; overflow-wrap:anywhere; }
+#cooper h3 { font-size:14px; font-weight:650; }
+#cooper #cooper-empty,#cooper #cooper-partial { margin-top:8px; color:var(--cp-dim); }
+#cooper-log { max-height:clamp(114px,24vh,240px); overflow:auto; margin:8px -4px 0 0; padding-right:5px; }
+#cooper-log p { padding:7px 0; border-top:1px solid var(--cp-line); }
+#cooper .cooper-notice { color:var(--cp-accent); }
+#cooper :is(button,input,select) {
+  box-sizing:border-box; border:1px solid var(--cp-line); border-radius:7px;
+  background:var(--cp-field); color:inherit; font:inherit; min-height:33px; padding:5px 9px;
+}
+#cooper :is(button,summary,select) { cursor:pointer; }
+#cooper :disabled { opacity:.65; cursor:default; }
+#cooper :focus-visible,#open-cooper:focus-visible { outline:2px solid var(--cp-accent,#c4e4ac); outline-offset:2px; }
+#cooper #cooper-close { width:36px; border-color:transparent; font-size:21px; line-height:1; }
+#cooper :is(#cooper-call,#cooper-end) { min-height:44px; min-width:134px; border-radius:999px; font-weight:650; }
+#cooper #cooper-call { background:var(--cp-accent); color:#182016; border-color:transparent; }
+#cooper #cooper-end { background:#452828; color:#ffe0db; border-color:#704244; }
+#cooper :is(fieldset,details) { min-width:0; border:0; border-top:1px solid var(--cp-line); margin:13px 0 0; padding:8px 0 0; }
+#cooper :is(legend,summary) { font-weight:620; }
+#cooper legend { padding-right:8px; }
+#cooper .cooper-settings-row { flex-wrap:wrap; }
+#cooper-mode { display:inline-flex; gap:3px; }
+#cooper-mode [aria-pressed="true"] { background:#394338; border-color:#6f826b; }
+#cooper .cooper-agent-picker { display:flex; align-items:center; gap:6px; min-width:0; }
+#cooper-agent { max-width:185px; }
+#cooper-device,#cooper .cooper-kind { font-size:12px; color:var(--cp-dim); }
+#cooper details p,#cooper-description,#cooper-connect { color:var(--cp-dim); margin-top:6px; overflow-wrap:anywhere; }
+#cooper form { margin:7px 0; flex-wrap:wrap; }
+#cooper input { flex:1; min-width:86px; }
+#cooper :is(#cooper-handoff,#cooper-error,#cooper-unavailable) { margin-top:8px; padding:7px 9px; border-left:2px solid var(--cp-accent); color:var(--cp-text); background:var(--cp-field); overflow-wrap:anywhere; }
+#cooper :is(#cooper-error,#cooper-unavailable) { border-color:#efafa0; }
+@media (max-width:560px) {
+  #cooper { padding:14px; }
+  #cooper .cooper-main { grid-template-columns:1fr; gap:9px; }
+  #cooper .cooper-call-card { min-height:154px; padding:11px; }
+  #cooper .cooper-signal { width:96px; height:36px; margin-bottom:6px; }
+  #cooper .cooper-call-actions { margin-top:8px; }
+  #cooper-transcript-title { line-height:1.1; }
+}

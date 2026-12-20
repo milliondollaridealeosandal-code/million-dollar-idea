@@ -34,9 +34,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             backing: .buffered, defer: false)
         window.title = "Relay"
         window.appearance = NSAppearance(named: .darkAqua)
-        window.backgroundColor = NSColor(red: 0.043, green: 0.063, blue: 0.051, alpha: 1)
+        window.isOpaque = false
+        window.backgroundColor = .clear
         window.minSize = NSSize(width: 980, height: 640)
-        window.contentView = webView
+        let glass = NSVisualEffectView(frame: .zero)
+        glass.material = .hudWindow
+        glass.blendingMode = .behindWindow
+        glass.state = .followsWindowActiveState
+        window.contentView = glass
+        webView.translatesAutoresizingMaskIntoConstraints = false
+        glass.addSubview(webView)
+        NSLayoutConstraint.activate([
+            webView.leadingAnchor.constraint(equalTo: glass.leadingAnchor),
+            webView.trailingAnchor.constraint(equalTo: glass.trailingAnchor),
+            webView.topAnchor.constraint(equalTo: glass.topAnchor),
+            webView.bottomAnchor.constraint(equalTo: glass.bottomAnchor)
+        ])
         window.center()
         window.setFrameAutosaveName("RelayMainWindow")
         window.isReleasedWhenClosed = false
@@ -175,6 +188,22 @@ if let i = CommandLine.arguments.firstIndex(of: "--optimize-prompt"), CommandLin
         }
     }
     dispatchMain()
+}
+
+// `Relay --cooper "what you'd say"` answers one utterance with Cooper's offline brain and prints JSON. No window, no
+// network: only commands, Relay's saved tasks and Cooper's saved notes ($RELAY_DATA_DIR in tests).
+if let i = CommandLine.arguments.firstIndex(of: "--cooper"), CommandLine.arguments.count > i + 1 {
+    let text = CommandLine.arguments[i + 1]
+    MainActor.assumeIsolated {
+        let store = Store()
+        let session = CooperSession()
+        let recent = store.listThreadSummaries().sorted { $0.updatedAt > $1.updatedAt }.prefix(3).map { (title: $0.title, status: $0.status) }
+        let reply = session.handle(text, context: CooperContext(recent: Array(recent)), notes: CooperNotes(root: store.root), statuses: [],
+                                   startHandoff: { _, _ in throw BridgeError("Offline.") }, stopRun: { _ in })
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        print(String(data: try! encoder.encode(reply), encoding: .utf8)!)
+    }
+    exit(0)
 }
 
 let app = NSApplication.shared

@@ -15,6 +15,8 @@ cat > "$T/data/threads/thr_seeded.json" <<'JSON'
 JSON
 for f in fake-claude fake-agent fake-codex fake-gemini fake-manus fake-cb; do cp "tests/$f" "$T/$f"; chmod +x "$T/$f"; done
 : > "$T/claude-prompts.log"; : > "$T/claude-args.log"
+# Gemini CLI set to "Sign in with Google" (the only Gemini sign-in Relay hands work to); the test switches it.
+echo '{"security":{"auth":{"selectedType":"oauth-personal"}}}' > "$T/gemini-settings.json"; rm -f "$T/fake-codex-auth"
 
 # A stand-in Manus API on a local port: no real Manus account or credits are touched.
 "$T/fake-manus" 18766 "$T/manus.log" & MANUS_PID=$!
@@ -24,7 +26,7 @@ trap 'kill $MANUS_PID 2>/dev/null' EXIT
 RELAY_AUTOTEST="$PWD/tests/autotest.js" RELAY_AUTOTEST_LOG="$T/log.txt" RELAY_AUTOTEST_OUT="$T/shots" \
 RELAY_DATA_DIR="$T/data" RELAY_CLAUDE_PATH="$T/fake-claude" RELAY_CLAUDE_SETTINGS="$T/claude-settings.json" \
 RELAY_CODEX_PATH="$T/fake-codex" RELAY_GEMINI_PATH="$T/fake-gemini" RELAY_CB_PATH="$T/fake-cb" RELAY_CARDBOARD_PATH=/nonexistent \
-RELAY_MANUS_BASE="http://127.0.0.1:18766" RELAY_TEST_KEYCHAIN="$T/keychain.json" \
+RELAY_MANUS_BASE="http://127.0.0.1:18766" RELAY_TEST_KEYCHAIN="$T/keychain.json" RELAY_GEMINI_SETTINGS="$T/gemini-settings.json" \
 RELAY_TEST_VOICE=fake RELAY_STALL_SECONDS=8 RELAY_TEST_AGENTS="claude,codex,gemini,manus,handoff:chatgpt,handoff:cardboard" \
   dist/Relay.app/Contents/MacOS/Relay &
 PID=$!
@@ -52,6 +54,17 @@ if [ "$RUNS" -gt 0 ] && [ "$BAD" -eq 0 ]; then echo "PASS all $RUNS Claude Code 
 # The prompt log must show real calls, or the suite's "interrupted run was not re-run" check proved nothing.
 if [ -s "$T/claude-prompts.log" ]; then echo "PASS prompt log recorded $(wc -l < "$T/claude-prompts.log" | tr -d ' ') prompts"
 else echo "FAIL no prompts recorded"; FAILS+=("missing prompt log"); fi
+
+# Cooper offline: one command and one saved fact, with networking denied by the macOS sandbox for the whole process.
+CD="$T/cooper-offline"; rm -rf "$CD"; mkdir -p "$CD"
+NONET='(version 1)(allow default)(deny network*)'
+cooper() { RELAY_DATA_DIR="$CD" /usr/bin/sandbox-exec -p "$NONET" dist/Relay.app/Contents/MacOS/Relay --cooper "$1"; }
+C1=$(cooper "what can you do"); C2=$(cooper "Remember that the investor demo is on Friday"); C3=$(cooper "what do you know about the demo"); C4=$(cooper "what is the capital of France")
+NET=$(/usr/bin/sandbox-exec -p "$NONET" /usr/bin/curl -s -m 5 -o /dev/null -w '%{http_code}' https://example.com 2>/dev/null || true)
+if [[ "$C1" == *'"kind":"answer"'*'remember that'* ]] && [[ "$C2" == *'"notesChanged":true'* ]] && [[ "$C3" == *'investor demo is on Friday'* ]] \
+   && [[ "$C4" == *'"kind":"offline"'* ]] && [ "$NET" = "000" ] && grep -q 'investor demo' "$CD/cooper/notes.json"; then
+  echo "PASS Cooper offline with networking denied: a command, a saved fact recalled, and an unsupported question refused (network check: $NET)"
+else echo "FAIL Cooper offline: $C1 | $C2 | $C3 | $C4 | net=$NET"; FAILS+=("cooper offline"); fi
 
 echo "----"
 if [ ${#FAILS[@]} -eq 0 ]; then

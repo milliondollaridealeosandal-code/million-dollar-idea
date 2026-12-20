@@ -53,7 +53,7 @@ enum PromptOptimizer {
             let status = statuses.first { $0.id == id }
             let ready = status?.ready == true
             let cost = id == "codex" ? "Uses your ChatGPT plan · each optimization is one Codex call (about 21,000 tokens with Codex's own instructions)"
-                                     : "Uses your Manus credits · runs as a task in Manus's cloud, so it takes longer"
+                                     : "Runs as a task in Manus's cloud"
             return Choice(id: id, model: nil, name: id == "codex" ? "Codex (ChatGPT)" : "Manus", ready: ready,
                           detail: ready ? cost : (status?.detail ?? "Not connected"))
         }
@@ -165,6 +165,9 @@ enum PromptOptimizer {
         guard agents.contains(optimizer) else { throw BridgeError("Pick Relay rules, Codex or Manus to optimize the prompt.") }
         if optimizer == "relay" { return compactResult(original) }
         let name = optimizer == "codex" ? "Codex" : "Manus"
+        if let status = await registry.freshStatuses().first(where: { $0.id == optimizer }), HandoffPolicy.blocked(status) {
+            throw BridgeError("Automatic handoff unavailable for \(name). \(status.handoffNote ?? "")")
+        }
         guard let status = await registry.freshStatuses().first(where: { $0.id == optimizer }), status.ready else {
             throw BridgeError("\(name) isn't connected. Connect it in Connected agents first.")
         }

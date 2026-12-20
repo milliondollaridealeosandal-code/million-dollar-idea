@@ -65,13 +65,14 @@ const CATEGORY_TILES = [
   ['investor', 'Investor events', '#7ce0c3', '<path d="M8 5h9M8 9h9M8 5c4 0 6 1.5 6 4s-2 4-6 4l7 6"/>'],
   ['community', 'Community', '#ffd45c', '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>'],
 ];
+const CATEGORY_HINTS = { all: 'Every MDI event', networking: 'Meet founders', workshop: 'Learn by doing', showcase: 'Show what you built', mentorship: 'Guidance from operators', 'demo-day': 'Pitch on stage', investor: 'Meet investors', community: 'Founder meetups' };
 function renderCategoryGrid() {
   const grid = $('#categoryGrid'); if (!grid) return;
   const selected = $('#categoryFilter').value;
   const upcoming = events.filter(event => event.status === 'published' && Date.parse(event.endDatetime || event.startDatetime) > Date.now());
   grid.innerHTML = CATEGORY_TILES.map(([id, name, color, icon]) => {
     const count = upcoming.filter(event => id === 'all' || event.category === id).length;
-    return `<button type="button" class="ev-cat" data-category="${id}" aria-pressed="${selected === id}" style="--cat:${color}"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg><span><strong>${esc(name)}</strong><small>${count ? `${count} event${count === 1 ? '' : 's'}` : 'Coming soon'}</small></span></button>`;
+    return `<button type="button" class="ev-cat" data-category="${id}" aria-pressed="${selected === id}" style="--cat:${color}"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg><span><strong>${esc(name)}</strong><small>${count ? `${count} event${count === 1 ? '' : 's'}` : esc(CATEGORY_HINTS[id] || 'New dates soon')}</small></span></button>`;
   }).join('');
 }
 function filtered() {
@@ -133,6 +134,8 @@ function renderCards() {
   list.innerHTML = visibleEvents.map(event => `<article class="event-card">${event.coverPath ? `<img class="event-card-cover" src="${esc(event.coverPath)}" alt="" loading="lazy" decoding="async">` : ''}<div class="event-card-top"><span class="event-type ${esc(event.eventType)}"><i></i>${esc(labels[event.eventType])}</span><span>${esc(categories[event.category] || event.category)}</span></div><h2>${esc(event.title)}</h2><p>${esc(plainText(event.shortDescription))}</p><div class="event-card-meta"><span>◷ ${esc(dateTime(event.startDatetime, event.timezone))} – ${esc(timeOnly(event.endDatetime, event.timezone))}</span><span>${esc(event.eventType === 'online' ? 'Online · Google Meet' : event.venueName || 'Venue to be announced')}</span><span class="event-price">${esc(priceLabel(event))}${plansOf(event).length > 1 ? ` · ${plansOf(event).length} plans` : ''}</span></div><div class="event-card-actions"><button class="primary" type="button" data-details="${esc(event.slug)}">${event.registered ? 'View registration' : 'View details'}</button><button type="button" data-details="${esc(event.slug)}">${event.registered ? 'Registered ✓' : 'Register'}</button></div></article>`).join('');
   $('#eventCount').textContent = String(events.filter(event => event.status === 'published').length).padStart(2, '0');
   $('#eventsEmpty').hidden = visibleEvents.length !== 0;
+  const formats = $('#eventFormats');
+  if (formats) formats.hidden = Boolean(loadError) || events.some(event => event.status === 'published' && Date.parse(event.endDatetime || event.startDatetime) > Date.now());
   if (!visibleEvents.length) {
     const none = !events.length;
     $('#eventsEmpty h2').textContent = none ? 'New events are on the way' : 'No events match';

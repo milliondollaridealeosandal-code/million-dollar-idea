@@ -1,6 +1,6 @@
 # MDI launch checklist
 
-Last reviewed: 20 November 2026. ✅ = done in the code, ⬜ = still to do.
+Last reviewed: 20 November 2026 (rechecked live services the same day). ✅ = done in the code, ⬜ = still to do.
 
 ---
 
@@ -9,7 +9,7 @@ Last reviewed: 20 November 2026. ✅ = done in the code, ⬜ = still to do.
 ### Public pages (anyone can open)
 | Page | What it does | Status |
 |---|---|---|
-| `index.html` Home | Hero, founder journey, MDI groups, Relay, 3D events preview, 20%-off offer, principles | ✅ Built |
+| `index.html` Home | Hero, founder journey, MDI groups, 3D animated Relay feature tour (7 features, real Relay screens), 3D events preview, 20%-off pass (no prices), principles | ✅ Built |
 | `founder-connect.html` | Browse verified founders' startups and apply to join | ✅ Built. Stays empty until the new database rules are deployed and you approve founders |
 | `events.html` | Calendar and list, next-event card, plans, registration with Razorpay | ✅ Built. No events published yet |
 | `pre-register.html` | Pay ₹2 to lock in 20% off the first subscription | ✅ Built. Needs Razorpay keys |
