@@ -1,5 +1,7 @@
 /* About page: team cards */
 .about-team .about-people { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+/* Founder card spans the top row; the two co-founders sit side by side below. */
+.about-team .about-people article:first-child { grid-column: 1 / -1; }
 .about-team .about-people article {
   position: relative;
   display: grid;
@@ -58,3 +60,34 @@
   .about-avatar { width: 46px; height: 46px; border-radius: 14px; font-size: 15px; }
 }
 @media (prefers-reduced-motion: reduce) { .about-team .about-people article { transition: none; } }
+/* LinkedIn profile link on each team card */
+.about-linkedin {
+  position: relative;
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  margin-top: 16px;
+  padding: 0 14px;
+  border: 1px solid rgba(226, 233, 220, .16);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .03);
+  color: #dfe6d8;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color .2s ease, background-color .2s ease, color .2s ease;
+}
+.about-linkedin svg { width: 15px; height: 15px; color: #7fb2ff; }
+.about-linkedin b { font-weight: 500; opacity: .6; transition: transform .2s ease; }
+.about-linkedin:hover { border-color: color-mix(in srgb, var(--tone, #c5f277) 55%, transparent); background: color-mix(in srgb, var(--tone, #c5f277) 10%, transparent); color: #fff; }
+.about-linkedin:hover b { transform: translate(2px, -2px); }
+.about-linkedin:focus-visible { outline: 2px solid var(--tone, #c5f277); outline-offset: 3px; }
+@media (max-width: 560px) { .about-linkedin { min-height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .about-linkedin, .about-linkedin b { transition: none; } }
+/* Keep the LinkedIn buttons level across cards, even when a name wraps. */
+.about-team .about-people article { display: flex; flex-direction: column; align-items: flex-start; }
+.about-team .about-people .about-person-top { align-self: stretch; }
+.about-team .about-people .about-linkedin { margin-top: auto; }
+.about-team .about-people .about-roles { margin-bottom: 16px !important; }
